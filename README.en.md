@@ -24,7 +24,7 @@ The design is in [docs/SPEC.md](docs/SPEC.md).
 
 | | Contains | State |
 |---|---|---|
-| M1 | Engine (Linux) | in work |
+| M1 | Engine (Linux) | done |
 | M2 | Patched MaaCore (Linux) | |
 | M3 | Server and page (Linux) | |
 | M4 | App and packages (Linux) | |

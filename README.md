@@ -24,7 +24,7 @@ MaaCPFS（MAA Cross-Platform Full Stack）是围绕 [MaaCore](https://github.com
 
 | | 内容 | 状态 |
 |---|---|---|
-| M1 | 运行引擎（Linux） | 进行中 |
+| M1 | 运行引擎（Linux） | 完成 |
 | M2 | MaaCore 补丁（Linux） | |
 | M3 | 服务和网页（Linux） | |
 | M4 | 应用和安装包（Linux） | |
