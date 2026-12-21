@@ -1,0 +1,432 @@
+//! The log lines of a run, written from MaaCore's callbacks.
+//!
+//! The wording is that of maa-cli, so a log reads as it did with maa-webui; ported from maa-cli 0.7.8,
+//! `crates/maa-cli/src/run/callback/mod.rs` (AGPL-3.0-only, see CREDITS.md). Messages maa-cli shows only with more
+//! verbosity (debug, trace) give no line here.
+
+use serde::Serialize;
+use serde_json::{Map, Value};
+
+use crate::{
+    protocol::{Task, msg},
+    report::Report,
+    summary::{Exploration, Reason, Summary},
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Level {
+    Info,
+    Warn,
+    Error,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Line {
+    pub level: Level,
+    pub text: String,
+}
+
+impl Line {
+    pub fn info(text: impl Into<String>) -> Self {
+        Self { level: Level::Info, text: text.into() }
+    }
+
+    pub fn warn(text: impl Into<String>) -> Self {
+        Self { level: Level::Warn, text: text.into() }
+    }
+
+    pub fn error(text: impl Into<String>) -> Self {
+        Self { level: Level::Error, text: text.into() }
+    }
+}
+
+/// What a callback leads to.
+#[derive(Debug)]
+pub enum Outcome {
+    Line(Line),
+    /// MaaCore sends nothing to the internet itself: it hands over the report of a drop, and the caller sends it.
+    Report(Report),
+}
+
+/// Follows one run and turns each callback into lines.
+#[derive(Default)]
+pub struct Reader {
+    summary: Summary,
+    out: Vec<Outcome>,
+}
+
+impl Reader {
+    /// A task of the list has got its number.
+    pub fn appended(&mut self, task_id: i32, task: &Task) {
+        self.summary.insert(task_id, &task.name, &task.kind);
+    }
+
+    pub fn message(&mut self, code: i32, details: &Value) -> Vec<Outcome> {
+        if let Some(message) = details.as_object() {
+            // `None`: a field is missing or of another type, which maa-cli notes only in its debug output.
+            let _ = match code {
+                msg::INIT_FAILED => {
+                    self.error("InitializationError");
+                    Some(())
+                }
+                msg::ALL_TASKS_COMPLETED => {
+                    self.info("AllTasksCompleted");
+                    Some(())
+                }
+                msg::CONNECTION_INFO => self.connection(message),
+                msg::TASK_CHAIN_START | msg::TASK_CHAIN_COMPLETED | msg::TASK_CHAIN_STOPPED | msg::TASK_CHAIN_ERROR => self.task_chain(code, message),
+                msg::SUB_TASK_ERROR => self.sub_task_error(message),
+                msg::SUB_TASK_START => self.sub_task_start(message),
+                msg::SUB_TASK_EXTRA_INFO => self.extra_info(message),
+                msg::REPORT_REQUEST => self.report(message),
+                _ => None,
+            };
+        }
+        std::mem::take(&mut self.out)
+    }
+
+    /// The summary at the end of a run, a line each.
+    pub fn summary(&self) -> Vec<Line> {
+        self.summary.to_string().lines().map(Line::info).collect()
+    }
+
+    fn info(&mut self, text: impl Into<String>) {
+        self.out.push(Outcome::Line(Line::info(text)));
+    }
+
+    fn warn(&mut self, text: impl Into<String>) {
+        self.out.push(Outcome::Line(Line::warn(text)));
+    }
+
+    fn error(&mut self, text: impl Into<String>) {
+        self.out.push(Outcome::Line(Line::error(text)));
+    }
+
+    fn pretty(&mut self, head: &str, message: &Map<String, Value>) {
+        let json = serde_json::to_string_pretty(message).unwrap_or_default();
+        for line in format!("{head}: {json}").lines() {
+            self.info(line);
+        }
+    }
+
+    fn connection(&mut self, message: &Map<String, Value>) -> Option<()> {
+        let details = message.get("details");
+        match message.get("what")?.as_str()? {
+            "ConnectFailed" => {
+                let text = format!("Failed to connect to android device, {}, Please check your connect configuration: {}", message.get("why")?.as_str()?, serde_json::to_string_pretty(details?).unwrap_or_default());
+                for line in text.lines() {
+                    self.error(line);
+                }
+            }
+            "UnsupportedResolution" => self.error("UnsupportedResolution"),
+            "ResolutionError" => self.error("ResolutionAcquisitionFailure"),
+            "Connected" => self.info("Connected"),
+            "Disconnect" => self.warn("Disconnected"),
+            "Reconnecting" => self.warn(format!("Reconnect {} times", details?.get("times")?.as_i64()?)),
+            "Reconnected" => self.info("ReconnectSuccess"),
+            "ScreencapFailed" => self.error("ScreencapFailed"),
+            "FastestWayToScreencap" => self.info(format!("FastestWayToScreencap {} {}", details?.get("method")?.as_str()?, details?.get("cost")?.as_i64()?)),
+            "TouchModeNotAvailable" => self.error("TouchModeNotAvailable"),
+            _ => {}
+        }
+        Some(())
+    }
+
+    fn task_chain(&mut self, code: i32, message: &Map<String, Value>) -> Option<()> {
+        let chain = message.get("taskchain")?.as_str()?;
+        match code {
+            msg::TASK_CHAIN_START => {
+                self.info(format!("{chain} Start"));
+                self.summary.start(message.get("taskid")?.as_i64()? as i32);
+            }
+            msg::TASK_CHAIN_COMPLETED => {
+                self.info(format!("{chain} Completed"));
+                self.summary.end(Reason::Completed);
+            }
+            msg::TASK_CHAIN_STOPPED => {
+                self.warn(format!("{chain} Stopped"));
+                self.summary.end(Reason::Stopped);
+            }
+            _ => {
+                self.error(format!("{chain} Error"));
+                self.summary.end(Reason::Error);
+            }
+        }
+        Some(())
+    }
+
+    fn sub_task_error(&mut self, message: &Map<String, Value>) -> Option<()> {
+        let why = || message.get("why")?.as_str();
+        match message.get("subtask")?.as_str()? {
+            "StartGameTask" => self.error("FailedToStartGame"),
+            "AutoRecruitTask" => self.error(format!("{} HasReturned", why()?)),
+            "RecognizeDrops" => self.error("FailedToRecognizeDrops"),
+            "ReportToPenguinStats" => self.error(format!("FailedToReportToPenguinStats, {}", why()?)),
+            "CheckStageValid" => self.error("TheEX"),
+            _ => {}
+        }
+        Some(())
+    }
+
+    fn sub_task_start(&mut self, message: &Map<String, Value>) -> Option<()> {
+        if message.get("subtask")?.as_str()? != "ProcessTask" {
+            return Some(());
+        }
+        let details = message.get("details")?.as_object()?;
+        let times = || details.get("exec_times")?.as_i64();
+        match details.get("task")?.as_str()? {
+            "StartButton2" | "AnnihilationConfirm" => {
+                // maa-cli names the sanity only inside a Fight task that has told its series.
+                let started = self.summary.fight().and_then(|fight| fight.series().inspect(|_| fight.start()));
+                match started {
+                    Some((series, sanity)) => self.info(format!("Mission started ({series} times, use {sanity} sanity)")),
+                    None => self.info("Mission started"),
+                }
+            }
+            "StoneConfirm" => {
+                let times = times()?;
+                if let Some(fight) = self.summary.fight() {
+                    fight.stone = times;
+                }
+                self.info(format!("Use {times} stones"));
+            }
+            "AbandonAction" => self.warn("PRTS error"),
+            "RecruitRefreshConfirm" => {
+                if let Some(recruit) = self.summary.recruit() {
+                    recruit.refresh();
+                }
+                self.info("Refresh Tags");
+            }
+            "RecruitConfirm" => {
+                if let Some(recruit) = self.summary.recruit() {
+                    recruit.confirm();
+                }
+                self.info("Recruit");
+            }
+            "InfrastDormDoubleConfirmButton" => self.warn("InfrastDormDoubleConfirmed"),
+            "StartExplore" => {
+                let times = times()?;
+                if let Some(roguelike) = self.summary.roguelike() {
+                    roguelike.start();
+                }
+                self.info(format!("Start exploration {times} times"));
+            }
+            "ExitThenAbandon" => {
+                self.exploration(Exploration::Abandoned);
+                self.info("Exploration Abandoned");
+            }
+            "ExitThenConfirm" => self.info("ExplorationConfirmed"),
+            "MissionCompletedFlag" => self.info("MissionCompleted"),
+            "MissionFailedFlag" => {
+                // A failed battle is not always the end of an exploration; a later message sets the state again.
+                if message.get("taskchain")?.as_str()? == "Roguelike" {
+                    self.exploration(Exploration::Failed);
+                }
+                self.info("MissionFailed");
+            }
+            "StageTraderEnter" => self.info("StageTraderEnter"),
+            "StageSafeHouseEnter" => self.info("StageSafeHouseEnter"),
+            "StageCombatOpsEnter" | "StageCombatDpsEnter" => self.info("StageCombatOpsEnter"),
+            "StageEmergencyOps" | "StageEmergencyDps" => self.info("EmergencyOpsEnter"),
+            "StageDreadfulFoe" | "StageDreadfulFoe-5Enter" => self.info("DreadfulFoe"),
+            "StageTraderInvestSystemFull" => self.warn("TraderInvestSystemFull"),
+            "GamePass" => self.info("RoguelikeGamePass"),
+            "OfflineConfirm" => self.warn("GameOffline"),
+            "BattleStartAll" => self.info("MissionStart"),
+            "StageTraderSpecialShoppingAfterRefresh" => self.info("RoguelikeSpecialItemBought"),
+            _ => {}
+        }
+        Some(())
+    }
+
+    fn exploration(&mut self, state: Exploration) {
+        if let Some(roguelike) = self.summary.roguelike() {
+            roguelike.set_state(state);
+        }
+    }
+
+    fn extra_info(&mut self, message: &Map<String, Value>) -> Option<()> {
+        if let chain @ ("Depot" | "OperBox") = message.get("taskchain")?.as_str()? {
+            self.pretty(chain, message);
+        }
+        let what = message.get("what")?.as_str()?;
+        let details = message.get("details")?;
+        let number = |key: &str| details.get(key)?.as_i64();
+        let word = |key: &str| details.get(key)?.as_str();
+        match what {
+            "FightTimes" => {
+                let series = (number("series")?, number("sanity_cost")?);
+                if let Some(fight) = self.summary.fight() {
+                    fight.set_series(series);
+                }
+            }
+            "StageDrops" => {
+                let mut drops = std::collections::BTreeMap::new();
+                for drop in details.get("drops")?.as_array()? {
+                    drops.insert(drop.get("itemName")?.as_str()?.to_owned(), drop.get("quantity")?.as_i64()?);
+                }
+                let items: Vec<String> = drops.iter().map(|(item, count)| format!("{item} × {count}")).collect();
+                self.info(format!("Drops: {}", or_none(items)));
+                if let Some(fight) = self.summary.fight() {
+                    fight.drops.push(drops);
+                }
+                let stage = details.get("stage")?.get("stageCode")?.as_str()?;
+                if let Some(fight) = self.summary.fight() {
+                    fight.stage.get_or_insert_with(|| stage.to_owned());
+                }
+            }
+            "SanityBeforeStage" => self.info(format!("Current sanity: {}/{}", number("current_sanity")?, number("max_sanity")?)),
+            "UseMedicine" => {
+                let (count, expiring) = (number("count")?, details.get("is_expiring")?.as_bool()?);
+                if let Some(fight) = self.summary.fight() {
+                    fight.use_medicine(count, expiring);
+                }
+                self.info(if expiring { format!("Use {count} expiring medicine") } else { format!("Use {count} medicine") });
+            }
+            "EnterFacility" => self.info(format!("EnterFacility {} #{}", word("facility")?, number("index")?)),
+            "ProductIncorrect" => self.warn("ProductIncorrect"),
+            "ProductUnknown" => self.error("ProductUnknown"),
+            "ProductChanged" => self.info("ProductChanged"),
+            "NotEnoughStaff" => self.error("NotEnoughStaff"),
+            "ProductOfFacility" => {
+                let (facility, index, product) = (word("facility")?, number("index")?, word("product")?);
+                if let Some(infrast) = self.summary.infrast() {
+                    infrast.set_product(facility, index, product);
+                }
+                self.info(format!("ProductOfFacility: {product}"));
+            }
+            "CustomInfrastRoomOperators" => {
+                let (facility, index, names, candidates) = (word("facility")?, number("index")?, texts(details.get("names")?)?, texts(details.get("candidates")?)?);
+                if let Some(infrast) = self.summary.infrast() {
+                    infrast.set_operators(facility, index, names.clone(), candidates);
+                }
+                self.info(format!("CustomInfrastRoomOperators: {}", or_none(names)));
+            }
+            "RecruitSpecialTag" | "RecruitRobotTag" => self.info(format!("RecruitingTips: {}", word("tag")?)),
+            "RecruitResult" => {
+                let (level, tags) = (details.get("level")?.as_u64()? as usize, texts(details.get("tags")?)?);
+                if let Some(recruit) = self.summary.recruit() {
+                    recruit.push(level, tags.clone());
+                }
+                self.info(format!("RecruitResult: {} {}", "★".repeat(level), or_none(tags)));
+            }
+            "RecruitTagsSelected" => self.info(format!("RecruitTagsSelected: {}", or_none(texts(details.get("tags")?)?))),
+            "RecruitTagsRefreshed" => self.info(format!("RecruitTagsRefreshed: {} times", number("count")?)),
+            "StageInfo" => self.info(format!("StartCombat {}", word("name")?)),
+            "StageInfoError" => self.error("StageInfoError"),
+            "RoguelikeInvestment" => {
+                let (count, total, deposit) = (number("count")?, number("total")?, number("deposit")?);
+                if let Some(roguelike) = self.summary.roguelike() {
+                    roguelike.invest(count);
+                }
+                self.info(format!("Deposit {count} / {total} / {deposit} originium ingots"));
+            }
+            "RoguelikeSettlement" => {
+                let exp = number("exp")?;
+                if let Some(roguelike) = self.summary.roguelike() {
+                    roguelike.set_exp(exp);
+                }
+                self.info(format!("Gain {exp} exp during this exploration"));
+            }
+            "BattleFormation" => self.info(format!("BattleFormation {}", or_none(texts(details.get("formation")?)?))),
+            "BattleFormationSelected" => self.info(format!("BattleFormationSelected {}", word("selected")?)),
+            "CopilotAction" => self.info(format!("CurrentSteps {} {}", word("action")?, word("target")?)),
+            "SSSStage" => self.info(format!("CurrentStage {}", word("stage")?)),
+            "SSSSettlement" => self.info(format!("SSSSettlement {}", word("why")?)),
+            "SSSGamePass" => self.info("SSSGamePass"),
+            "UnsupportedLevel" => self.error("UnsupportedLevel"),
+            _ => {}
+        }
+        Some(())
+    }
+
+    fn report(&mut self, message: &Map<String, Value>) -> Option<()> {
+        let word = |key: &str| Some(message.get(key)?.as_str()?.to_owned());
+        let headers = message.get("headers")?.as_object()?.iter().filter_map(|(name, value)| Some((name.clone(), value.as_str()?.to_owned()))).collect();
+        let report = Report { subtask: word("subtask")?, url: word("url")?, body: word("body")?, headers };
+        self.info(format!("{}: {}", report.subtask, report.url));
+        self.out.push(Outcome::Report(report));
+        Some(())
+    }
+}
+
+fn texts(value: &Value) -> Option<Vec<String>> {
+    Some(value.as_array()?.iter().filter_map(|text| Some(text.as_str()?.to_owned())).collect())
+}
+
+fn or_none(items: Vec<String>) -> String {
+    if items.is_empty() { "none".to_owned() } else { items.join(", ") }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn read(reader: &mut Reader, code: i32, details: Value) -> Vec<String> {
+        reader
+            .message(code, &details)
+            .into_iter()
+            .map(|outcome| match outcome {
+                Outcome::Line(line) => format!("{:?} {}", line.level, line.text),
+                Outcome::Report(report) => format!("-> {}", report.url),
+            })
+            .collect()
+    }
+
+    fn reader(kind: &str, name: &str) -> Reader {
+        let mut reader = Reader::default();
+        reader.appended(1, &Task { id: "a".into(), kind: kind.into(), name: name.into(), params: Map::new() });
+        read(&mut reader, msg::TASK_CHAIN_START, json!({"taskchain": kind, "taskid": 1}));
+        reader
+    }
+
+    #[test]
+    fn a_battle() {
+        let mut reader = reader("Fight", "活动作战");
+        let info = |what: &str, details: Value| json!({"taskchain": "Fight", "what": what, "details": details});
+        let step = |task: &str| json!({"taskchain": "Fight", "subtask": "ProcessTask", "details": {"task": task, "exec_times": 1}});
+        assert_eq!(read(&mut reader, 20003, info("SanityBeforeStage", json!({"current_sanity": 52, "max_sanity": 210}))), ["Info Current sanity: 52/210"]);
+        assert_eq!(read(&mut reader, 20001, step("StartButton2")), ["Info Mission started"]);
+        assert!(read(&mut reader, 20003, info("FightTimes", json!({"series": 4, "sanity_cost": 48}))).is_empty());
+        assert_eq!(read(&mut reader, 20001, step("StartButton2")), ["Info Mission started (4 times, use 48 sanity)"]);
+        assert_eq!(read(&mut reader, 20003, info("UseMedicine", json!({"count": 2, "is_expiring": true}))), ["Info Use 2 expiring medicine"]);
+        let drops = json!({"stage": {"stageCode": "UR-5"}, "drops": [{"itemName": "糖", "quantity": 1}, {"itemName": "固源岩", "quantity": 6}]});
+        assert_eq!(read(&mut reader, 20003, info("StageDrops", drops)), ["Info Drops: 固源岩 × 6, 糖 × 1"]);
+        assert_eq!(read(&mut reader, 10002, json!({"taskchain": "Fight", "taskid": 1})), ["Info Fight Completed"]);
+        let summary: Vec<String> = reader.summary().into_iter().map(|line| line.text).collect();
+        assert_eq!(summary[..2], ["Summary", "----------------------------------------"]);
+        assert!(summary[2].starts_with("[活动作战] ") && summary[2].ends_with(" Completed"), "{}", summary[2]);
+        assert_eq!(summary[3..], ["Fight UR-5 4 times, used 2 medicine (2 expiring), drops:", "1. 固源岩 × 6, 糖 × 1", "total drops: 固源岩 × 6, 糖 × 1"]);
+    }
+
+    #[test]
+    fn a_report_is_handed_over_with_its_headers() {
+        let mut reader = Reader::default();
+        let request = json!({"subtask": "ReportToPenguinStats", "url": "https://example.org/report", "headers": {"X-A": "1"}, "body": "{}"});
+        assert_eq!(read(&mut reader, 30000, request), ["Info ReportToPenguinStats: https://example.org/report", "-> https://example.org/report"]);
+    }
+
+    #[test]
+    fn unknown_and_broken_messages_give_no_line() {
+        let mut reader = Reader::default();
+        for (code, details) in [(9999, json!({})), (10001, json!({"taskid": 1})), (20003, json!({"taskchain": "Fight", "what": "StageDrops", "details": {}})), (2, json!("text")), (20001, json!({"subtask": "ProcessTask", "details": {"task": "Other"}}))] {
+            assert!(read(&mut reader, code, details).is_empty());
+        }
+    }
+
+    #[test]
+    fn recruiting_and_the_depot() {
+        let mut reader = reader("Recruit", "");
+        let info = |what: &str, details: Value| json!({"taskchain": "Recruit", "what": what, "details": details});
+        assert_eq!(read(&mut reader, 20003, info("RecruitResult", json!({"level": 3, "tags": ["近战位", "生存"]}))), ["Info RecruitResult: ★★★ 近战位, 生存"]);
+        assert_eq!(read(&mut reader, 20003, info("RecruitTagsSelected", json!({"tags": []}))), ["Info RecruitTagsSelected: none"]);
+        read(&mut reader, 20001, json!({"subtask": "ProcessTask", "details": {"task": "RecruitConfirm"}}));
+        let summary: Vec<String> = reader.summary().into_iter().map(|line| line.text).collect();
+        assert_eq!(summary[3..], ["Detected tags:", "1. ★★★ 近战位, 生存, Recruited", "Recruited 1 times"]);
+        let depot = read(&mut reader, 20003, json!({"taskchain": "Depot", "what": "DepotInfo", "details": {"done": true}}));
+        assert_eq!(depot, ["Info Depot: {", "Info   \"taskchain\": \"Depot\",", "Info   \"what\": \"DepotInfo\",", "Info   \"details\": {", "Info     \"done\": true", "Info   }", "Info }"]);
+    }
+}

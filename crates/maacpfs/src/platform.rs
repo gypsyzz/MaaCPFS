@@ -1,0 +1,145 @@
+//! A worker and everything it starts, as one thing that can be frozen, woken and ended.
+
+pub use imp::{ProcessTree, end_own_tree};
+
+#[cfg(unix)]
+mod imp {
+    use std::io;
+
+    use tokio::process::{Child, Command};
+
+    /// End this worker and everything it started; for a worker whose server is gone. Does nothing in a process that does
+    /// not lead its group, such as a worker started by hand.
+    pub fn end_own_tree() {
+        unsafe {
+            if libc::getpgrp() == libc::getpid() {
+                libc::killpg(libc::getpgrp(), libc::SIGKILL);
+            }
+        }
+    }
+
+    /// A process group. The adb server leaves it by itself (it makes a session of its own), so it is never frozen or ended.
+    pub struct ProcessTree(libc::pid_t);
+
+    impl ProcessTree {
+        pub fn prepare(command: &mut Command) {
+            command.process_group(0);
+        }
+
+        pub fn of(child: &Child) -> io::Result<Self> {
+            let id = child.id().ok_or_else(|| io::Error::other("the worker has already ended"))?;
+            Ok(Self(id as libc::pid_t))
+        }
+
+        fn signal(&self, signal: libc::c_int) {
+            // Fails only when nothing of the group is left.
+            unsafe { libc::killpg(self.0, signal) };
+        }
+
+        pub fn freeze(&self) {
+            self.signal(libc::SIGSTOP);
+        }
+
+        pub fn thaw(&self) {
+            self.signal(libc::SIGCONT);
+        }
+
+        pub fn kill(&self) {
+            self.signal(libc::SIGKILL);
+        }
+    }
+}
+
+#[cfg(windows)]
+mod imp {
+    use std::{io, mem, ptr};
+
+    use tokio::process::{Child, Command};
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, HANDLE},
+        System::{
+            JobObjects::{AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation, QueryInformationJobObject, SetInformationJobObject, TerminateJobObject},
+            Threading::{CREATE_NO_WINDOW, OpenProcess, PROCESS_SUSPEND_RESUME},
+        },
+    };
+
+    #[link(name = "ntdll", kind = "raw-dylib")]
+    unsafe extern "system" {
+        fn NtSuspendProcess(process: HANDLE) -> i32;
+        fn NtResumeProcess(process: HANDLE) -> i32;
+    }
+
+    /// Nothing to do: the job object ends with the server and takes the worker with it.
+    pub fn end_own_tree() {}
+
+    /// `JOBOBJECT_BASIC_PROCESS_ID_LIST` with room for many processes.
+    #[repr(C)]
+    struct ProcessIds {
+        assigned: u32,
+        listed: u32,
+        ids: [usize; 1024],
+    }
+
+    /// A job object. It ends with this process, and takes the worker and what the worker started with it.
+    pub struct ProcessTree(HANDLE);
+
+    unsafe impl Send for ProcessTree {}
+    unsafe impl Sync for ProcessTree {}
+
+    impl ProcessTree {
+        pub fn prepare(command: &mut Command) {
+            command.creation_flags(CREATE_NO_WINDOW);
+        }
+
+        pub fn of(child: &Child) -> io::Result<Self> {
+            let process = child.raw_handle().ok_or_else(|| io::Error::other("the worker has already ended"))?;
+            unsafe {
+                let job = CreateJobObjectW(ptr::null(), ptr::null());
+                if job.is_null() {
+                    return Err(io::Error::last_os_error());
+                }
+                let tree = Self(job);
+                let mut limits: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = mem::zeroed();
+                limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                if SetInformationJobObject(job, JobObjectExtendedLimitInformation, (&raw const limits).cast(), size_of_val(&limits) as u32) == 0 || AssignProcessToJobObject(job, process.cast()) == 0 {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(tree)
+            }
+        }
+
+        fn each(&self, action: unsafe extern "system" fn(HANDLE) -> i32) {
+            let mut list: Box<ProcessIds> = Box::new(unsafe { mem::zeroed() });
+            if unsafe { QueryInformationJobObject(self.0, JobObjectBasicProcessIdList, (&raw mut *list).cast(), size_of::<ProcessIds>() as u32, ptr::null_mut()) } == 0 {
+                return;
+            }
+            for id in &list.ids[..(list.listed as usize).min(list.ids.len())] {
+                unsafe {
+                    let process = OpenProcess(PROCESS_SUSPEND_RESUME, 0, *id as u32);
+                    if !process.is_null() {
+                        action(process);
+                        CloseHandle(process);
+                    }
+                }
+            }
+        }
+
+        pub fn freeze(&self) {
+            self.each(NtSuspendProcess);
+        }
+
+        pub fn thaw(&self) {
+            self.each(NtResumeProcess);
+        }
+
+        pub fn kill(&self) {
+            unsafe { TerminateJobObject(self.0, 1) };
+        }
+    }
+
+    impl Drop for ProcessTree {
+        fn drop(&mut self) {
+            unsafe { CloseHandle(self.0) };
+        }
+    }
+}

@@ -1,0 +1,9 @@
+/target/
+# Runtime state and machine-specific settings never belong in the repository
+/data/
+/local/
+*.local.*
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store

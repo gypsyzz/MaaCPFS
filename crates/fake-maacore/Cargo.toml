@@ -1,0 +1,17 @@
+[package]
+name = "fake-maacore"
+description = "A stand-in for MaaCore for the tests: the public interface, no game"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+serde_json.workspace = true
+
+[lints]
+workspace = true

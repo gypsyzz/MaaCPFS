@@ -1,0 +1,128 @@
+use std::{io::Write, path::PathBuf, process::ExitCode};
+
+use anyhow::{Context, Result};
+use clap::{Parser, Subcommand};
+use jiff::ZonedDateTime;
+use maacpfs::{
+    engine::{self, Event, Options, Run},
+    import,
+    lines::Line,
+    worker,
+};
+use tokio::io::{AsyncBufReadExt, BufReader};
+
+/// MaaCPFS: a local server, an app and a remote web page around MaaCore.
+#[derive(Parser)]
+#[command(version, about)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Run one list of tasks; started by the server, never by hand.
+    #[command(hide = true)]
+    Worker { run_file: PathBuf },
+    /// Run the list of a maa-cli config folder, as maa-webui writes it, without maa-cli.
+    ///
+    /// While it runs, a line on the standard input is a command: `pause`, `resume`, `stop`, `click <x> <y>`,
+    /// `screencap <file>`.
+    Run {
+        /// The folder with `profiles/default.json` and `tasks/run.json`.
+        #[arg(long)]
+        maa_config: PathBuf,
+        /// maa-cli's data folder with MaaCore and its resources.
+        #[arg(long)]
+        maa_data: PathBuf,
+        /// maa-cli's cache folder with the tasks that change between releases.
+        #[arg(long)]
+        maa_cache: PathBuf,
+        /// The folder for MaaCore's log and caches.
+        #[arg(long)]
+        state: PathBuf,
+        /// Run only the tasks of this type or name; may be given several times.
+        #[arg(long)]
+        only: Vec<String>,
+        /// Write every callback of MaaCore to this file, a JSON array `[number, details]` a line.
+        #[arg(long)]
+        record: Option<PathBuf>,
+    },
+    /// The version of a MaaCore library and the number of our patch in it.
+    Core { library: PathBuf },
+}
+
+fn main() -> Result<ExitCode> {
+    match Cli::parse().command {
+        // Without the async runtime: MaaCore has threads of its own.
+        Command::Worker { run_file } => std::process::exit(worker::run(&run_file)),
+        Command::Core { library } => {
+            let library = unsafe { maacpfs_core::Library::load(&library) }?;
+            println!("MaaCore {}, patch {}", library.version(), library.patch());
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Run { maa_config, maa_data, maa_cache, state, only, record } => {
+            let state = std::path::absolute(state)?;
+            let installation = import::installation(&std::path::absolute(maa_data)?, &std::path::absolute(maa_cache)?);
+            let plan = import::plan(&std::path::absolute(maa_config)?, &installation, state.clone(), &only)?;
+            let options = Options::new(std::env::current_exe().context("the path of this program")?, state.join("run"));
+            let record = record.map(std::fs::File::create).transpose()?;
+            tokio::runtime::Runtime::new()?.block_on(run(plan, options, record))
+        }
+    }
+}
+
+async fn run(plan: maacpfs::protocol::Plan, options: Options, mut record: Option<std::fs::File>) -> Result<ExitCode> {
+    let (run, mut events) = engine::start(plan, options).await?;
+    let mut input = BufReader::new(tokio::io::stdin()).lines();
+    let mut listening = true;
+    loop {
+        tokio::select! {
+            event = events.recv() => match event {
+                Some(Event::Line(line)) => print(&line),
+                Some(Event::Message { code, details }) => {
+                    if let Some(file) = &mut record {
+                        writeln!(file, "{}", serde_json::json!([code, details]))?;
+                    }
+                }
+                Some(Event::Ended(ended)) => {
+                    // The standard input may still be read by a thread that never ends.
+                    std::process::exit(ended.code.unwrap_or(1));
+                }
+                Some(_) => {}
+                None => return Ok(ExitCode::FAILURE),
+            },
+            line = input.next_line(), if listening => match line {
+                Ok(Some(line)) => command(&run, &line).await,
+                _ => listening = false,
+            },
+            _ = tokio::signal::ctrl_c() => run.stop(),
+        }
+    }
+}
+
+async fn command(run: &Run, line: &str) {
+    match line.split_whitespace().collect::<Vec<_>>()[..] {
+        ["pause"] => {
+            if let Err(why) = run.pause().await {
+                print(&Line::warn(format!("cannot pause: {why}")));
+            }
+        }
+        ["resume"] => run.resume().await,
+        ["stop"] => run.stop(),
+        ["click", x, y] => {
+            if let (Ok(x), Ok(y)) = (x.parse(), y.parse()) {
+                run.click(x, y);
+            }
+        }
+        ["screencap", file] => match run.screencap().await {
+            Some(png) => print(&Line::info(format!("screencap: {} bytes, {:?}", png.len(), std::fs::write(file, &png)))),
+            None => print(&Line::warn("no picture")),
+        },
+        _ => print(&Line::warn(format!("unknown command: {line}"))),
+    }
+}
+
+fn print(line: &Line) {
+    println!("{} {:<5} {}", ZonedDateTime::now().strftime("%Y-%m-%dT%H:%M:%S%:z"), format!("{:?}", line.level).to_uppercase(), line.text);
+}

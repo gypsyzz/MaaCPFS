@@ -1,0 +1,253 @@
+//! The worker: a short-lived process that loads MaaCore, runs one list of tasks and reports every callback (SPEC 3).
+
+use std::{
+    io::{BufRead, BufReader, Write},
+    net::{Shutdown, TcpStream},
+    path::Path,
+    sync::{
+        Arc, Mutex, PoisonError,
+        atomic::{AtomicBool, Ordering},
+    },
+    thread,
+    time::Duration,
+};
+
+use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
+use maacpfs_core::{Assistant, InstanceOption, Library, StaticOption};
+use serde_json::Value;
+
+use crate::{
+    platform,
+    protocol::{Connection, FromWorker, InstanceOptions, Mode, Plan, RunFile, ToWorker, exit, msg},
+};
+
+/// A worker whose server is gone stops MaaCore; when MaaCore does not stop within this time, the process ends itself.
+const ORPHAN_LIMIT: Duration = Duration::from_secs(20);
+
+/// The way to the server. A message is with the system when `send` returns, so the last ones before a crash of MaaCore
+/// still arrive.
+#[derive(Clone)]
+struct Out(Arc<Mutex<TcpStream>>);
+
+impl Out {
+    fn send(&self, message: FromWorker) {
+        let mut line = serde_json::to_vec(&message).expect("a message is always JSON");
+        line.push(b'\n');
+        // It fails only when the server is gone, which the reader notices.
+        let _ = self.0.lock().unwrap_or_else(PoisonError::into_inner).write_all(&line);
+    }
+}
+
+#[derive(Default)]
+struct Shared {
+    go: AtomicBool,
+    stop: AtomicBool,
+    /// The server has gone away.
+    orphan: AtomicBool,
+    task_error: AtomicBool,
+    assistant: Mutex<Option<Arc<Assistant>>>,
+}
+
+impl Shared {
+    fn assistant(&self) -> Option<Arc<Assistant>> {
+        self.assistant.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn set_assistant(&self, assistant: Option<Arc<Assistant>>) {
+        let before = std::mem::replace(&mut *self.assistant.lock().unwrap_or_else(PoisonError::into_inner), assistant);
+        // Outside the lock: destroying the instance calls back.
+        drop(before);
+    }
+}
+
+struct Failure {
+    code: i32,
+    why: String,
+}
+
+fn failure(code: i32) -> impl FnOnce(maacpfs_core::Error) -> Failure {
+    move |error| Failure { code, why: error.to_string() }
+}
+
+/// Run the worker with this run file and return its exit code.
+pub fn run(file: &Path) -> i32 {
+    let run = match read_run_file(file) {
+        Ok(run) => run,
+        Err(why) => {
+            eprintln!("run file {}: {why}", file.display());
+            return exit::NO_SERVER;
+        }
+    };
+    let stream = match TcpStream::connect(&run.channel).and_then(|stream| stream.set_nodelay(true).and(Ok(stream))) {
+        Ok(stream) => stream,
+        Err(error) => {
+            eprintln!("no server at {}: {error}", run.channel);
+            return exit::NO_SERVER;
+        }
+    };
+    let (Ok(reading), Ok(writing)) = (stream.try_clone(), stream.try_clone()) else { return exit::NO_SERVER };
+    let out = Out(Arc::new(Mutex::new(writing)));
+    out.send(FromWorker::Hello { token: run.token });
+
+    let shared = Arc::new(Shared::default());
+    let view = run.plan.mode == Mode::View;
+    thread::spawn({
+        let (shared, out) = (Arc::clone(&shared), out.clone());
+        move || read_commands(reading, &shared, &out, view)
+    });
+    while !shared.go.load(Ordering::SeqCst) && !shared.stop.load(Ordering::SeqCst) {
+        thread::sleep(Duration::from_millis(5));
+    }
+
+    let code = match work(&run.plan, &shared, &out) {
+        Ok(code) => code,
+        Err(Failure { code, why }) => {
+            out.send(FromWorker::Failed { why });
+            code
+        }
+    };
+    // The last reference: MaaCore ends its instance here.
+    shared.set_assistant(None);
+    if shared.orphan.load(Ordering::SeqCst) {
+        platform::end_own_tree();
+    }
+    out.send(FromWorker::End { ok: code == exit::DONE });
+    let _ = stream.shutdown(Shutdown::Write);
+    code
+}
+
+fn read_run_file(file: &Path) -> Result<RunFile, String> {
+    let text = std::fs::read(file).map_err(|error| error.to_string())?;
+    let run = serde_json::from_slice(&text).map_err(|error| error.to_string())?;
+    let _ = std::fs::remove_file(file);
+    Ok(run)
+}
+
+fn read_commands(stream: TcpStream, shared: &Shared, out: &Out, view: bool) {
+    for line in BufReader::new(stream).lines() {
+        let Ok(line) = line else { break };
+        let assistant = shared.assistant();
+        match serde_json::from_str(&line) {
+            Ok(ToWorker::Go) => shared.go.store(true, Ordering::SeqCst),
+            Ok(ToWorker::Stop) => shared.stop.store(true, Ordering::SeqCst),
+            Ok(ToWorker::Screencap) => {
+                let picture = assistant.and_then(|assistant| if view { assistant.screencap() } else { assistant.last_image() });
+                out.send(FromWorker::Image { png: picture.map(|png| BASE64.encode(png)) });
+            }
+            Ok(ToWorker::Click { x, y }) => {
+                if let Some(assistant) = assistant {
+                    assistant.click(x, y);
+                }
+            }
+            Err(error) => eprintln!("unknown command from the server: {error}"),
+        }
+    }
+    // The server is gone: nobody else ends what MaaCore has started.
+    shared.orphan.store(true, Ordering::SeqCst);
+    shared.stop.store(true, Ordering::SeqCst);
+    thread::sleep(ORPHAN_LIMIT);
+    platform::end_own_tree();
+    std::process::abort();
+}
+
+fn work(plan: &Plan, shared: &Arc<Shared>, out: &Out) -> Result<i32, Failure> {
+    let stopped = || shared.stop.load(Ordering::SeqCst);
+    if stopped() {
+        return Ok(exit::STOPPED);
+    }
+    let library = load(plan)?;
+    out.send(FromWorker::Ready { core: library.version(), patch: library.patch() });
+
+    if let Connection::Adb { extras: Some(extras), .. } = &plan.connection {
+        library.set_connection_extras(&extras.name, &Value::Object(extras.settings.clone()).to_string()).map_err(failure(exit::NO_CONNECTION))?;
+    }
+    let assistant = Arc::new(new_assistant(library, shared, out).map_err(failure(exit::NOT_LOADED))?);
+    set_options(&assistant, &plan.options, &plan.connection).map_err(failure(exit::NOT_LOADED))?;
+    shared.set_assistant(Some(Arc::clone(&assistant)));
+
+    // Before the connection, as maa-cli does: a task MaaCore refuses ends the run before the device is touched.
+    for task in &plan.tasks {
+        let params = Value::Object(task.params.clone()).to_string();
+        let task_id = assistant.append_task(&task.kind, &params).map_err(|_| Failure { code: exit::NOT_LOADED, why: format!("MaaCore refused the task {} with the params {params}", if task.name.is_empty() { &task.kind } else { &task.name }) })?;
+        out.send(FromWorker::Appended { id: task.id.clone(), task_id });
+    }
+    if stopped() {
+        return Ok(exit::STOPPED);
+    }
+    if connect(&assistant, &plan.connection).is_err() {
+        return Err(Failure { code: exit::NO_CONNECTION, why: "no connection to the device".into() });
+    }
+    out.send(FromWorker::Connected { uuid: assistant.uuid().unwrap_or_default() });
+
+    if plan.mode == Mode::Run && !stopped() {
+        assistant.start().map_err(failure(exit::NOT_LOADED))?;
+    }
+    while !stopped() && (plan.mode == Mode::View || assistant.running()) {
+        thread::sleep(Duration::from_millis(50));
+    }
+    let code = match (stopped(), shared.task_error.load(Ordering::SeqCst)) {
+        (true, _) => exit::STOPPED,
+        (false, true) => exit::TASK_ERROR,
+        (false, false) => exit::DONE,
+    };
+    // MaaCore answers a stop once the step under way has ended.
+    let _ = assistant.stop();
+    Ok(code)
+}
+
+fn load(plan: &Plan) -> Result<Arc<Library>, Failure> {
+    // Safety: the server names MaaCore's library here, from its own installation folder.
+    let library = unsafe { Library::load(&plan.library) }.map_err(failure(exit::NOT_LOADED))?;
+    std::fs::create_dir_all(&plan.user_dir).map_err(|error| Failure { code: exit::NOT_LOADED, why: format!("{}: {error}", plan.user_dir.display()) })?;
+    library.set_user_dir(&plan.user_dir).map_err(failure(exit::NOT_LOADED))?;
+    match &plan.gpu_ocr {
+        Some(gpu) => library.set_static_option(StaticOption::GpuOcr, gpu),
+        None => library.set_static_option(StaticOption::CpuOcr, "1"),
+    }
+    .map_err(failure(exit::NOT_LOADED))?;
+    for folder in &plan.resources {
+        library.load_resource(folder).map_err(failure(exit::NOT_LOADED))?;
+    }
+    Ok(Arc::new(library))
+}
+
+fn new_assistant(library: Arc<Library>, shared: &Arc<Shared>, out: &Out) -> maacpfs_core::Result<Assistant> {
+    let (shared, out) = (Arc::downgrade(shared), out.clone());
+    Assistant::new(library, move |code, details| {
+        if code == msg::TASK_CHAIN_ERROR
+            && let Some(shared) = shared.upgrade()
+        {
+            shared.task_error.store(true, Ordering::SeqCst);
+        }
+        let details = serde_json::from_str(details).unwrap_or_else(|_| Value::String(details.to_owned()));
+        out.send(FromWorker::Msg { code, details });
+    })
+}
+
+fn set_options(assistant: &Assistant, options: &InstanceOptions, connection: &Connection) -> maacpfs_core::Result<()> {
+    let flag = |value: bool| if value { "1" } else { "0" };
+    let touch_mode = if matches!(connection, Connection::PlayCover { .. }) { Some("MacPlayTools") } else { options.touch_mode.as_deref() };
+    if let Some(mode) = touch_mode {
+        assistant.set_option(InstanceOption::TouchMode, mode)?;
+    }
+    for (option, value) in [(InstanceOption::DeploymentWithPause, options.deployment_with_pause), (InstanceOption::AdbLiteEnabled, options.adb_lite_enabled), (InstanceOption::KillAdbOnExit, options.kill_adb_on_exit)] {
+        if let Some(value) = value {
+            assistant.set_option(option, flag(value))?;
+        }
+    }
+    if let Some(client) = &options.client_type {
+        assistant.set_option(InstanceOption::ClientType, client)?;
+    }
+    Ok(())
+}
+
+fn connect(assistant: &Assistant, connection: &Connection) -> maacpfs_core::Result<()> {
+    match connection {
+        Connection::Adb { adb_path, address, config, .. } => assistant.connect(adb_path, address, config),
+        Connection::PlayCover { address, config } => assistant.connect("", address, config),
+        #[cfg(windows)]
+        Connection::Window { window, screencap, mouse, keyboard } => unsafe { assistant.attach_window(*window as usize as *mut _, *screencap, *mouse, *keyboard) },
+        #[cfg(not(windows))]
+        Connection::Window { .. } => Err(maacpfs_core::Error::Refused("the window (only on Windows)".into())),
+    }
+}

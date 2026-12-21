@@ -1,0 +1,11 @@
+//! MaaCPFS: a local server, an app and a remote web page around MaaCore. See `docs/SPEC.md`.
+
+pub mod engine;
+pub mod import;
+pub mod lines;
+pub mod platform;
+pub mod prepare;
+pub mod protocol;
+mod report;
+mod summary;
+pub mod worker;

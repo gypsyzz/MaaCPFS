@@ -1,0 +1,395 @@
+# MaaCPFS: specification
+
+The design of MaaCPFS, and the contract between its parts: change it first, then the code. MaaCPFS stands for "cross-platform full stack": a local server, an app and a remote web page, not a web front end alone. It is not made by the MAA team.
+
+It takes over the functions of [maa-webui](https://github.com/gypsyzz/maa-webui), whose `docs/DESIGN.md` describes them in detail; "DESIGN" below means that file, "today" means maa-webui 0.2.2. Section 14 says what is built.
+
+## 1. What it is
+
+One program for Windows, macOS and Linux, in a new repository, that does what today's maa-webui does, built directly on the MaaCore library, without maa-cli. It has three faces, the way Transmission has a daemon, a desktop client and a web page:
+
+- a **local server** on the machine that reaches the game: it owns the settings, the timers, the log and MaaCore;
+- an **app** on that same machine: a window and a tray icon, the first-run setup, and the settings that must never be reachable from the network;
+- the **remote web UI**: today's page, served by the server to any browser that is allowed to reach it.
+
+Fixed points:
+
+1. MaaCore is MAA's, with a small patch of ours that is put on every MAA release again and never becomes a separate MaaCore (section 9). The program also works with MaaCore exactly as MAA publishes it, then without the functions the patch adds.
+2. Same functions as today's web UI. Parity with the Windows GUI is not the goal.
+3. Every connection method MAA supports: emulators on Windows, PlayCover and emulators on macOS, Docker and Waydroid on Linux, a real device over adb, and the game's Windows client.
+4. Code may be taken from MAA's repositories (the main one with the Windows GUI, and the Mac GUI), with credit (section 10).
+5. A new project with its own repository. maa-webui stays what it is, for Linux and on maa-cli, until this one can take over (section 13).
+6. Rust with Tauri. Linux first, then Windows, then macOS.
+
+Not in this specification: changes to MaaCore beyond section 9, features the Windows GUI has and today's web UI does not, a server that runs on the phone itself (MAA does publish MaaCore for Android, so it stays possible), user accounts, and opening the page to the internet.
+
+## 2. Parts
+
+```text
+                    browser on a phone or another computer
+                                   │  HTTP (LAN, VPN)
+┌──────────── the machine that reaches the game ────────────────────────────┐
+│  app (window + tray) ── HTTP, loopback ──►  server  ── one worker per run ─┼─► MaaCore ─► device
+│        local-only settings ───────────────►    │                           │
+│                                                └── adb, emulator, Docker ──┼─► device
+└────────────────────────────────────────────────────────────────────────────┘
+```
+
+| Part | What it is | Lives |
+|---|---|---|
+| Server | one long-running process for all profiles: HTTP API, the page's files, store, scheduler, log, updates, device start and stop | always, also without the app (headless Linux) |
+| Worker | a short-lived process that loads MaaCore, runs one list of tasks and reports every MaaCore callback | one per run |
+| App | a window on the same page plus a tray icon; starts the server when none answers; holds the local-only settings screens | while the user is logged in; optional |
+| Page | a copy of maa-webui's front end, unchanged apart from section 5.5 | in any browser |
+
+The parts meet only at two contracts: the HTTP API (section 8 of maa-webui's `docs/DESIGN.md`, plus the additions in 4.3) and the worker protocol (3.2). Any part can later be rewritten in another language without touching the others.
+
+MaaCore is never loaded into the server. Reasons: a crash in MaaCore must not take the server down; MaaCore and its OCR models hold several hundred MB that should be freed after a run; its user folder, resources and static options are set once per process, and profiles differ in them; and pausing a run means freezing a process.
+
+## 3. Worker
+
+### 3.1 What it does with MaaCore
+
+MaaCore's public interface is 26 C functions on Linux (`AsstCaller.h`; Windows adds the two window functions). In order:
+
+1. Load the library from the installed MaaCore folder: the patched one when it is there and belongs to this version (section 9), else MAA's own (`MaaCore.dll`, `libMaaCore.dylib`, `libMaaCore.so`).
+2. `AsstSetUserDir` (the profile's `state/`, where MaaCore writes `debug/asst.log`), `AsstSetStaticOption` (OCR on the CPU or a GPU).
+3. `AsstLoadResource` once per resource layer, in this order: the installed resource; the hot update (MaaResource); the tasks MAA's server changes between releases; for clients other than Official and Bilibili, `global/<client>` of each; with PlayCover, `platform_diff/iOS` of each (as the Mac GUI does); last, the web UI's own generated task files (the longer waits, the permit reading, the tasks of our crafting code).
+4. `AsstSetConnectionExtras` for the MuMu and LDPlayer screenshot modes, when set.
+5. `AsstCreateEx` with the callback; `AsstSetInstanceOption` for touch mode (MaaCore's own spelling: `adb`, `minitouch`, `maatouch`), deployment with pause, ADB Lite, kill adb on exit, client type.
+6. `AsstAppendTask` per task. Before the connection, as maa-cli does it: a task MaaCore refuses ends the run before the device is touched.
+7. Connect: `AsstAsyncConnect(adb path, address, config)`, or on Windows `AsstAsyncAttachWindow(window, screenshot method, mouse method, keyboard method)`.
+8. `AsstStart`, wait until `AsstRunning` says no.
+9. `AsstStop`, also when told to; `AsstDestroy`; exit.
+
+The web UI's own files loading last is new (maa-cli loads its user resource before the client folders). It should let the longer waits also apply where a client folder sets a step today; to be confirmed on a non-Official client.
+
+### 3.2 Protocol
+
+The server starts `maacpfs worker <run file>`. The run file (JSON, written per run, removed after) holds everything from 3.1: folders, options, the connection, and the tasks as `{"id", "type", "params"}`.
+
+Messages travel on a channel of their own: a loopback connection the server opens for that run, with a one-time token from the run file. The worker's stdout and stderr stay plain text and go to the log as today, because MaaCore prints there.
+
+| Worker → server | Meaning |
+|---|---|
+| `{"t": "hello", "token": ""}` | the first message; whoever does not know the token is sent away |
+| `{"t": "ready", "core": "v6.23.5", "patch": 1}` | library and resources loaded; `patch` is the number of our patch, 0 with MAA's own library |
+| `{"t": "appended", "id": "k3f9a1", "task_id": 3}` | MaaCore's number for a task of the list |
+| `{"t": "connected", "uuid": ""}` | connected; when it fails, `failed` comes instead |
+| `{"t": "failed", "why": ""}` | something before the start failed; the exit code says which step |
+| `{"t": "msg", "code": 10002, "details": {…}}` | every MaaCore callback, its JSON untouched |
+| `{"t": "image", "png": "<base64>"}` | answer to `screencap`; `null` without a picture |
+| `{"t": "end", "ok": true}` | all done, MaaCore's instance destroyed, about to exit |
+
+A message is with the system before the callback returns, so the last ones before a crash of MaaCore still arrive.
+
+| Server → worker | Meaning |
+|---|---|
+| `{"cmd": "go"}` | begin. Sent once the server has the worker's process under control, so nothing it starts can escape a stop or a pause |
+| `{"cmd": "stop"}` | `AsstStop`, then exit |
+| `{"cmd": "screencap"}`, `{"cmd": "click", "x": 0, "y": 0}` | for devices without adb (5.4). In a run, `screencap` gives MaaCore's latest picture; in a view, a new one |
+
+Exit codes: 0 all tasks completed; 1 a task ended with an error; 2 no connection; 3 library, resource or a task refused; 4 stopped; 5 no server.
+
+- **Stop:** `stop`, and after 20 s the worker and everything it started are killed (process group on Linux and macOS, a Job Object on Windows).
+- **Pause** (DESIGN 9.8, unchanged for the page): the worker's whole process tree is frozen, by SIGSTOP to its group on Linux and macOS and by suspending every process of its Job Object on Windows; 5 minutes at most, then it continues by itself.
+- **Orphans:** a worker whose channel closes stops MaaCore and ends itself with everything it started, after 20 s by force; a frozen worker whose server dies is ended by the system (Linux and macOS send SIGHUP and SIGCONT to a stopped group that has lost its parent). On Windows the job object ends it with the server. This replaces `lockhold.py` and systemd's `KillMode`.
+- **Views:** started with `"mode": "view"` a worker connects, runs nothing, and only answers `screencap` and `click` (5.4).
+
+### 3.3 What takes maa-cli's place
+
+| maa-cli did | Now |
+|---|---|
+| `maa run` with a profile file and a task file | worker and run file |
+| copied `client_type` into StartUp, Fight and CloseDown; made a relative base plan file absolute | the renderer; it also names the `server` for the reports of Fight and Recruit, as maa-cli does on its main branch |
+| printed one line per callback (`Fight Start`, `Recruit Completed`) | the server writes the lines from the callbacks: first with the same wording, so the log does not change; the Chinese GUI wording of the parked `gui-log` branch becomes a second set of texts, no parser needed |
+| stdout read for depot stock, drops and the end of a base shift; `asst.log` read for the recruitment permits | the same facts taken from the callback JSON (`SubTaskExtraInfo` and the task chain messages) |
+| `maa install`, `maa update` | the server's own updater (4.4) |
+| `maa hot-update`, and the changed tasks fetched before a run | the server's own updater (4.4) |
+| sent the drop reports (企鹅物流, 一图流): MaaCore only writes them and hands them over with `ReportRequest` | the server sends them, beside the run |
+| `maa self update` | gone |
+| decided which task types exist | MaaCore decides: a type it does not know is refused by `AsstAppendTask`, reported as a clear error. Types maa-cli 0.7.8 lacks (卫戍协议) become possible, though adding them is outside this specification |
+| its Waydroid preset | already replaced in 0.2.x |
+| carried the preload library into MaaCore's process | gone, with the library (section 9) |
+
+## 4. Server
+
+### 4.1 Profiles
+
+One server holds every profile (today: one process per instance plus a gateway). The addresses stay as the gateway has them: `/` lists the profiles, `/<slug>/` is one. Each profile keeps what an instance has today: `config.json`, `queue.json`, `state.json`, `depot.json`, `permits.json`, logs, 作业, its own timers and timer switch, one run at a time. Profiles run side by side, each with its own worker. The installation lock becomes a lock inside the server: runs share it, an update of MaaCore or the resources takes it alone. Two profiles on one device stay possible and unguarded, as today.
+
+### 4.2 Folders
+
+| | Data folder |
+|---|---|
+| Linux | `$XDG_DATA_HOME/maacpfs`, else `~/.local/share/maacpfs` |
+| Windows | `%LOCALAPPDATA%\MaaCPFS`; a `data` folder beside the program wins when present (portable use, as MAA itself) |
+| macOS | `~/Library/Application Support/MaaCPFS` |
+
+```text
+server.json            local-only settings: address and port, remote access, password hash, per profile the device's start and stop
+profiles/<slug>/       as an instance's data/ today; state/ is MaaCore's user folder, resource/ the generated task files
+core/<version>/        MaaCore and its resource, as unpacked from MAA's release, and beside MAA's library our patched one; core/current names the one in use
+hot/                   MaaResource
+cache/                 activity list, stage table, changed tasks, release checks
+adb/                   Google's platform tools, only when downloaded on request
+```
+
+### 4.3 HTTP API
+
+Everything in DESIGN section 8 stays, path by path, under `/<slug>/api/…`. Additions:
+
+- `GET /api/state` gains `capabilities` (5.5).
+- `GET /api/instances` (the gateway's list) is answered by the server itself.
+- `/local/api/…`: profiles (add, rename, remove), each profile's device start and stop, adb location, emulator folders, remote access, password, quit. Accepted only from the loopback address and with the app's token (a random value in a file only the user can read). Nothing under it is reachable from the remote page. This keeps the standing rule that commands, container names and paths are never settable through the page.
+
+The request guards of today (Host, Origin, the own header, now `X-MaaCPFS`, `Sec-Fetch-Site`) stay.
+
+### 4.4 Updates of MaaCore and the resources
+
+- **MaaCore:** the version from `https://api.maa.plus/MaaAssistantArknights/api/version/stable.json`, the package for this system from MAA's release (`MAA-<v>-win-x64.zip`, `-win-arm64.zip`, `-macos-runtime-universal.zip`, `-linux-x86_64.tar.gz`, `-linux-aarch64.tar.gz`; 190 to 280 MiB each in v6.23.5), its SHA-256 checked against the digest GitHub reports, unpacked into `core/<version>/`, then `core/current` switched. The previous version stays for going back. Mirrors as in MAA's own updaters.
+- **The patched library** for that version and system, about 4 MB, from this project's releases, checked by digest and laid beside MAA's own (9.4).
+- **Resources:** MaaResource as a download checked by ETag (no git needed), and MAA's changed tasks from `api.maa.plus` by ETag, as the Mac GUI fetches them.
+- The page's buttons, the daily automatic update, the label in the top row and their rules stay as they are. Only what happens behind `POST /api/update` changes: `cli` disappears as a target.
+
+### 4.5 Scheduler, store, catalog, 牛杂, 自动战斗, stages, drops
+
+Same behaviour as in maa-webui. They do not touch maa-cli today, apart from the points in 3.3.
+
+## 5. Connections
+
+### 5.1 Kinds
+
+| Kind | Systems | What it is | MaaCore call |
+|---|---|---|---|
+| `adb` | all | anything that speaks adb: emulators, Docker (Redroid), Waydroid, AVD, a real device by cable or Wi-Fi | `AsstAsyncConnect` |
+| `playcover` | macOS, Apple Silicon | the iOS game under PlayCover with MaaTools switched on; touch mode `MacPlayTools`, address `localhost:<port>` | `AsstAsyncConnect` |
+| `window` | Windows | the game's own Windows client, by its window | `AsstAsyncAttachWindow` |
+
+### 5.2 Settings per kind
+
+**`adb`**
+- Address, adb location, touch mode (`minitouch`, `maatouch`, `adb`), ADB Lite, kill adb on exit, deployment with pause: as today.
+- Connection config: the names of MaaCore's own `resource/config.json` (18 in v6.23.5), offered per system as MAA's GUIs offer them. Windows: General, BlueStacks, MuMuEmulator12, LDPlayer, Nox, XYAZ, WSA, Compatible, SecondResolution, GeneralWithoutScreencapErr. macOS: CompatMac, Compatible. Linux: General, CompatPOSIXShell, Waydroid.
+- Windows extras, as in the GUI: MuMu 截图增强 (install folder, instance number, bridge mode) and 雷电截图增强 (install folder, instance number, process id), passed with `AsstSetConnectionExtras`.
+- **Find it for me** (Windows): the running emulator by its process name (`HD-Player`, `dnplayer`, `Nox`, `MuMuPlayer`, `MuMuNxDevice`, `MEmu`), its own adb beside it, the addresses from `adb devices`, else the GUI's list of usual ports per emulator. BlueStacks under Hyper-V: the port read from `bluestacks.conf` at every start.
+- adb itself: the emulator's own when found; else one on `PATH`; else Google's platform tools, downloaded when the user asks (the GUI's 强制替换 ADB).
+
+**`playcover`**
+- Screenshot mode as in the Mac GUI: 系统屏幕捕捉 (config `MacSCK`, needs the system's screen recording permission), 优化加速模式 (`MacBGR`), 默认兼容模式.
+- Requirements are MAA's: the PlayCover fork with MaaTools, and the game window neither minimised, full screen nor on another display in the screen-capture mode.
+
+**`window`**
+- Screenshot method (FramePool, PrintWindow, ScreenDC, DesktopDup of the window), mouse method (Seize, SendMessage with cursor position, SendMessage with window position), keyboard method (Seize, SendMessage, PostMessage): the choices and numbers of the Windows GUI.
+- The server must run in the logged-in desktop session, never as a Windows service.
+
+### 5.3 Starting and stopping the device
+
+What 退出容器 and the container settings do today for Docker and Waydroid, widened. All of it is set in the app only (4.3).
+
+| Device | Start | Stop |
+|---|---|---|
+| Docker container (Linux) | as today | as today |
+| Waydroid (Linux) | as today | as today |
+| Windows emulator | program or shortcut, extra arguments, seconds to wait (the GUI's 启动设置) | per emulator, as the GUI does: MuMu `MuMuManager api -v <n> shutdown_player`, LDPlayer console `quit --index <n>`, Nox and 逍遥 through their consoles, BlueStacks by window or port; else the process that owns the adb port |
+| PlayCover game (macOS) | open its app from PlayCover's folder, as the Mac GUI does | MaaTools `TERM` |
+| Mac emulator | open the app | quit the app |
+| Real device, the Windows client | none | none |
+
+The rule that the game is never started by itself stays: an emulator or container may be started before a run as today, but the game only by a 开始唤醒 task. With PlayCover the device is the game, so it is opened only for a run whose list has 开始唤醒.
+
+### 5.4 Screenshot and touch outside a run
+
+- `adb` devices: through adb directly, as today (tap, swipe, long press, back key).
+- `playcover` and `window`: there is no adb. The server keeps a view worker (3.2) while somebody has the screenshot panel open, ended two minutes after the last request and at once when a run starts. During a run the run's own worker answers with MaaCore's latest picture.
+- MaaCore's interface has a tap but no swipe, long press or key. On these two kinds the page therefore offers the tap only at first. The MaaTools protocol (PlayCover) and Windows input can carry the rest later.
+- While a run is paused its worker is frozen, so on these two kinds the page has no picture and no tap during a pause; the game is on the same screen as the app, where the user can click it directly. To check: whether a second connection may be opened beside the frozen one.
+
+### 5.5 Capabilities
+
+`GET /api/state` → `"capabilities": {"touch": ["tap", "swipe", "key"], "device_power": true, "core_patch": 1, "system": "windows", "kind": "adb"}`. The page hides or greys what a profile cannot do, with the reason, through the `usable` and `reason` it already shows for 牛杂 entries. This and the connection form per kind are the only changes to the page.
+
+## 6. App
+
+- **Window:** the system's own web view (WebView2, WKWebView, WebKitGTK) on `http://127.0.0.1:<port>/`. No second user interface is written.
+- **Tray icon:** open, open in the browser, the state of each profile, stop all timers, quit. Closing the window leaves the server running, by default.
+- **Start with the system:** optional; a login item, not a service.
+- **First run:** language; download MaaCore (the size is shown first); find or download adb; first profile: kind, find it for me, connection test with a picture of the screen.
+- **Local settings** (through `/local/api`): profiles, device start and stop, emulator folders, adb, remote access, whether the page may touch the device (today's `MAA_WEBUI_TOUCH`, off by default), updates of the program.
+- **macOS:** asks for the screen recording permission when the screen-capture mode is chosen. To confirm on a Mac: that the permission given to the app also covers the worker it starts.
+- **Without the app** (headless Linux): the same settings by `maacpfs config …` or by editing `server.json`; a systemd user unit as today.
+
+## 7. Remote web UI
+
+- Out of the box the server listens on `127.0.0.1` only.
+- **Let other devices open the page** (app only): listens on the chosen LAN address; the app shows the address and a QR code.
+- A password can be set there. With one, the page asks once per browser (cookie, HttpOnly, SameSite=Strict, attempts limited). Without one it behaves as today: open to the LAN. The app asks for a password when remote access is switched on, and it may be left empty.
+- The server never opens a port on the router and never listens on a public address by itself. From outside: VPN or SSH, as today.
+
+## 8. Functions carried over
+
+| Today | In this design |
+|---|---|
+| 一键长草: list, forms, 单次运行, Link Start!, 停止, 周计划, 任务完成后, import of a maa-cli task file | unchanged; runs go to a worker |
+| 定时执行, 强制定时启动, timer switch per profile | unchanged |
+| 自动战斗: 作业 by code from prts.plus, 肉鸽 and the other modes with shared settings | unchanged |
+| 牛杂: shops, 自动提升潜能, 干员培养, 缺口材料合成, event entries | unchanged |
+| 库存合成, 合成数量, 双芯片 and their operator rules | on every system with the patched MaaCore; greyed with MAA's own (section 9) |
+| Screenshot, taps, swipes, 返回键, 仅查看, 暂停 / 继续 | unchanged on adb devices; tap only on PlayCover and the Windows client (5.4) |
+| Log, 清空, event stream | unchanged; the lines are written from callbacks |
+| Depot stock, drops, 招聘许可, next base plan, longer waits | unchanged for the user; simpler inside (3.3) |
+| 账号切换, client types, GPU OCR | unchanged |
+| MAA updates, daily automatic update, the web UI's own update with its label | same page; other machinery (4.4, 12) |
+| Profile list, names, 主题, 语言 | unchanged; profiles are managed in the app |
+| Docker and Waydroid start and stop, 退出容器 | unchanged, plus the devices of 5.3 |
+| `scripts/install.sh`, six systemd units, `local.env` | replaced by packages and one server; headless Linux keeps a script and one unit |
+
+## 9. The patch to MaaCore
+
+### 9.1 What it is for
+
+合成数量, 库存合成 (with 双芯片), taking the workshop operator out at the end, never crafting without an operator or over the limit, and not skipping rested operators are not settings of MaaCore. In maa-webui a preloaded C library replaces seven of MaaCore's internal functions while it runs. That works on Linux only, and it cannot notice when a function changes under the same name. Here the same behaviour is written into MaaCore's own source and compiled with it, for every system. A changed function then stops the build instead of a run.
+
+### 9.2 Its shape
+
+Kept in a folder of this repository, `core-patch/`, not as a fork:
+
+| Part | Content |
+|---|---|
+| `core-patch/files/` | our own source files, copied into `src/MaaCore/Task/MaaCPFS/`. MaaCore's build takes up new files by itself. About all of our code is here |
+| `core-patch/patches/` | the few lines changed in MAA's files, about 15 in four of them |
+| `core-patch/base` | the MAA release the patches were last written against |
+
+The changed lines:
+
+- `CustomTask.cpp`: the entry `MiniGame@MaterialSynthesis@Begin` reads a `count`, and our crafting task is registered beside MAA's mini-games. That is the pattern MAA uses itself for 自动提升潜能 and the event shop.
+- `MaterialSynthesisTaskPlugin.h` and `.cpp`: the places where the count, the ingredient check and the last look before 加工 come in. Without a `count` they do what MAA's code does.
+- `InfrastAbstractTask.cpp`: a room label that is no room of the base counts as empty.
+
+No new task type is added to `Assistant.cpp`: MAA adds its own at the same place, and that was the only conflict seen (9.3).
+
+Our own files also export one C function that gives the number of the patch. Its absence tells the worker that this is MAA's own library.
+
+### 9.3 Does it hold across releases
+
+Tried in December 2026 with a stand-in of 15 to 16 lines at these places, merged three-way into every later stable release:
+
+| Written on | Clean on |
+|---|---|
+| v6.17.2 (September), without the room label, which MAA added in v6.20.0 | 19 of 19 later releases, up to v6.23.5 |
+| v6.20.0 (October), all places | 13 of 13 |
+
+MAA made 229 commits to MaaCore between v6.17.2 and v6.23.5. MAA's crafting plugin has existed since 2026-09-05, and its source has had two later commits (formatting, and longer waits). The trial shows that the text merges. It was not compiled and not run.
+
+### 9.4 From an MAA release to the user
+
+1. A scheduled job in this repository sees a new stable MAA release, puts the patch on it and builds MaaCore with MAA's own build presets and ready-made dependencies for all five packages. MAA's own jobs take about 10 to 30 minutes a system.
+2. Checks: the library loads, reports the version and the patch number, takes the installed resource, and does a crafting run against an adb stand-in that shows real screens.
+3. Only the library is published (9 MB without debug data, about 4 MB to download, measured on the Linux library), with its digest and the source it was built from. Everything else comes from MAA's own package of the same version. M2 confirms that the patched library runs beside MAA's other libraries.
+4. If the patch does not apply, or a check fails, nothing is published and an issue is opened.
+
+On the user's machine the update of MaaCore waits for the patched library of that version, for a day at most. After that it goes ahead with MAA's own, the crafting functions are greyed with the reason, and the patched library is added when it appears.
+
+The crafting functions are available at once with every new version: crafting turns materials into others, nothing is lost. A clean build does not prove that the game still behaves as the code expects, so the rules of DESIGN 7.1 and 7.2 are what protects a run: never without an operator or over the limit, never more than asked, and the run ends when a page is not recognised.
+
+### 9.5 What becomes simpler
+
+- **No plan handshake.** Today the library asks by a printed line and the web UI answers with a file, because the stock comes from the depot scan and the library cannot see it. Compiled into MaaCore, our task runs MAA's depot scan (`DepotRecognitionTask`, whose result a derived class may read) and works out the need itself. The server gives it the targets, the order and the recipes before the run.
+- Results come as MaaCore callbacks with data, not as printed lines.
+- No `LD_PRELOAD`, no environment variables, no mangled names.
+
+The rules of DESIGN 7.1 and 7.2 stay as they are, dry mode included.
+
+### 9.6 Towards MAA
+
+The pieces are offered to MAA one by one: the room label first (a plain fix), then the count, then 库存合成. What MAA takes leaves the patch. The patch never carries anything that is not needed for section 8.
+
+## 10. Code taken from MAA
+
+| From | Files | Used for | Licence |
+|---|---|---|---|
+| maa-cli | `run/callback/mod.rs`, `run/callback/summary.rs` | the wording of the log and of the summary (ported) | AGPL-3.0 |
+| | `run/mod.rs`, `config/asst.rs`, `config/task/mod.rs` | the order of the calls, the resource folders, the params that depend on the client type (read for how they work) | AGPL-3.0 |
+| MAA main repository | `src/MaaCore` | the patched library (section 9) | AGPL-3.0 |
+| | `src/Python/asst/updater.py`, `downloader.py`, `emulator.py` | version check, download with mirrors, BlueStacks Hyper-V port (rewritten from Python) | AGPL-3.0 |
+| | `src/MaaWpfGui/Helper/WinAdapter.cs`, `EmulatorHelper.cs` | finding and stopping Windows emulators (rewritten from C#) | AGPL-3.0 |
+| | `src/MaaWpfGui/ViewModels/UserControl/Settings/ConnectSettingsUserControlModel.cs` | configs, usual ports, MuMu and LDPlayer extras, window options (rewritten from C#) | AGPL-3.0 |
+| MaaMacGui | `MAAViewModel.swift`, `Maa.swift`, `MaaToolsClient.swift`, `ConnectionSettingsView.swift`, `OTAFetcher.swift` | Mac configs, PlayCover start and stop, the iOS resource layer, changed tasks (rewritten from Swift) | none stated in that repository |
+
+- The new project is AGPL-3.0 as maa-webui is, so code from maa-cli, the main repository and maa-webui itself fits.
+- The binding to MaaCore is our own (`crates/maacpfs-core`): maa-cli's crates `maa-sys` and `maa-core` are not published, and they cannot look for the extra function of our patch (9.2).
+- GitHub reports no licence file for MaaMacGui; its README calls it a submodule of the main repository. Its Swift code cannot be copied into this project anyway and is read for how it works; MAA's maintainers are asked before the macOS release.
+- The patched library is a changed MaaCore: AGPL-3.0 asks for its source, so every release names the MAA commit and the state of `core-patch/` it was built from. MAA's terms (2.2, 2.3) keep the MAA logo out of the licence and forbid claiming to work with the MAA team without their permission: own name, own icon, and a line saying this is not made by MAA.
+- Credit: a header in each file naming the source file and commit, a `CREDITS.md`, and a section in both READMEs.
+
+## 11. Language and tools
+
+**Rust, with Tauri for the app.** maa-cli is written in Rust too, and Tauri brings the window, the tray icon, the installers and updates in one. Whatever the language, MaaCore is reached through its public C functions.
+
+Two programs from one workspace:
+
+| Program | Holds | Needs on Linux |
+|---|---|---|
+| `maacpfs` | server, worker and command line | nothing beyond the C library, so it runs headless |
+| `maacpfs-app` | the Tauri window and tray icon, which starts `maacpfs` when it is not running | WebKitGTK, and an AppIndicator library for the tray icon |
+
+- Some Linux desktops show no tray icons (GNOME without an extension). Everything the tray offers is therefore also in the window.
+- The patch to MaaCore is C++, as MaaCore is. It is built by its own job and does not enter the Rust build.
+- Linux is where it is developed and where M1 to M4 are finished before Windows begins. The parts that differ by system (process trees, folders, finding and starting devices) sit behind one interface from the start, and the build for Windows and macOS runs from the first day, so that nothing Linux-only gets into the common code unnoticed.
+
+Carried over from maa-webui as files: the page with its style and scripts and the catalog (17,000 lines together), the front-end tests (`tests/js/`), the recognition tasks of the crafting code (`native/synthesis_tasks.json`), and DESIGN.md as the contract.
+
+Written again: of the backend's 12,100 lines of Python about 9,000, in Rust (the other 3,100 are the installer, the systemd handling, the gateway, the locks and the update by git, which this design replaces); and the preload library's 3,000 lines of C, as C++ inside MaaCore, where a good part of it falls away (9.5).
+
+**How "same functions" is proven.** The Python tests cannot run against a Rust server, so the old program serves as the reference: both servers get copies of the same data folder, and a test compares (a) the answers of every path of DESIGN section 8, (b) the tasks and parameters each would hand to MaaCore for the same list, weekday and settings, (c) the generated task files. Every difference is either fixed or written down as intended. The crafting code is compared by dry runs of both on the same device and by the cases that `tests/fake_maacore.c` describes today.
+
+## 12. Packages and the program's own updates
+
+| System | Package | Note |
+|---|---|---|
+| Windows x64 | zip (portable) and an installer | arm64 later; unsigned programs get a SmartScreen warning |
+| macOS, universal | `.app` in a `.dmg` | without an Apple Developer ID (99 USD a year) the user must allow it by hand |
+| Linux x86-64, aarch64 | AppImage and `.deb` with the app, both made by Tauri; `tar.gz` with `maacpfs` alone, an install script and a systemd unit for headless use | the first packages to be made |
+
+- MaaCore is not inside the package; the first run downloads MAA's package and our patched library.
+- Own updates: from this project's GitHub releases, on a click, never by itself, digest checked, the old version kept for going back, refused while a run is active or a timer is due within ten minutes. This replaces the update by `git`.
+
+## 13. maa-webui and the move
+
+- maa-webui stays its own project: Linux, on maa-cli. While this one is being written it gets fixes only.
+- The page is copied once, at a named commit of maa-webui. Later fixes to the page there are carried over by hand until the move.
+- The two never run on the same device at the same time.
+- `maacpfs migrate <checkout>` turns `data/` and `instances/<name>/` into profiles with the same slugs, names, lists, timers and switches; reads ports and options from `local.env` and `gateway.env` into `server.json`; and names the systemd units to remove. All timers arrive switched off. It copies: the old checkout stays usable, nothing is deleted.
+- MaaCore as maa-cli installed it can be adopted in place.
+- Committed files carry no personal names, addresses, host paths or container names; machine settings stay out of git; README in Chinese with an English version.
+
+## 14. Milestones
+
+| | Milestone | Contains | State |
+|---|---|---|---|
+| M1 | Engine, Linux | worker and protocol, tasks handed to MaaCore, callbacks, log lines, stop and pause, with MAA's own library; comparison runs | in work |
+| M2 | Patched MaaCore, Linux | our crafting code as C++, the few changed lines, the patch number, the build job for x86-64, dry runs, then real crafting | |
+| M3 | Server, Linux | every path of the API, store, scheduler, profiles, 牛杂, 自动战斗, updates of both libraries, the page on it, the comparison test, `migrate` | |
+| M4 | App and packages, Linux | Tauri window and tray, first run, remote access and password, own updates, AppImage, `.deb`, headless install | |
+| M5 | Windows | process control and paths, emulator configs, extras, find it for me, start and stop per emulator, the Windows client, the patched library | |
+| M6 | macOS | PlayCover, Mac emulators, the app bundle and its permissions, the patched library | |
+
+The code is built and tested on all three systems from the start, with a stand-in for MaaCore (`crates/fake-maacore`). Windows and macOS with the real game need testers: a Windows PC with MuMu, LDPlayer, BlueStacks or the game's Windows client, and an Apple Silicon Mac with PlayCover.
+
+## 15. Open questions
+
+- **adb location:** today it can be typed in the page. Planned: only in the app's local settings, with the other paths.
+- **Windows:** an adb server that MaaCore starts would belong to the worker's job object, and be frozen and ended with it. Planned: the server starts adb itself, before the run.
+- **PlayCover and the Windows client:** whether a second connection may be opened beside a frozen worker (5.4).
+- **MaaMacGui's licence** (section 10).
+
+## 16. Risks
+
+- **MaaCore's internals change.** The patch and the generated task files depend on them. A conflict or a build error is seen before anything is published. A change in how a step behaves is not; it shows as a crafting run that ends early, and is fixed then. If MAA rewrites its crafting plugin, our part has to be written again.
+- **The patch grows.** Every further change to MAA's lines makes the next release harder. The rule: new behaviour goes into our own files, and into MAA's lines only where there is no other way.
+- **Two sources for one MaaCore.** The patched library is published by this project, so its build job and releases must be guarded like the program itself.
+- **A rewrite loses details.** maa-webui's behaviour is in 9,000 lines that were corrected by real runs. The comparison test (section 11) and DESIGN.md are the guard against that; what neither covers shows only in use.
+- **Windows:** freezing a process tree is less common there than on Linux and needs care; emulators change their consoles between versions (MAA's code carries several fallbacks for that reason).
+- **macOS:** permissions and signing decide whether the app is usable at all for other people; PlayCover support is called experimental by MAA itself.
+- **Sleep:** desktops and laptops sleep. A timer that falls into sleep is missed, as when the server is off today.
+- **Memory:** every running profile holds its own MaaCore, a few hundred MB each.
