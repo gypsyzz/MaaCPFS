@@ -11,3 +11,4 @@
 # The page (web/): its packages and its build output
 /web/node_modules/
 /web/dist/
+__pycache__/
