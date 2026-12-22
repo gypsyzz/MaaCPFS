@@ -1195,6 +1195,10 @@ fn a_young_release_waits_for_its_patched_library() {
     assert!(server.log_texts(&slug).iter().any(|line| line.starts_with("info MaaCore v9.9.9 waits for its patched library (at most until ") && line.ends_with("; v0 stays in use")), "{:?}", server.log_texts(&slug));
     assert_eq!(std::fs::read_to_string(core.join("current")).unwrap(), "v0");
     assert!(core.join("v9.9.9").join(maacpfs_core::LIBRARY_FILE).is_file(), "kept unpacked for the next update");
+    // No resources installed yet: 更新 MaaCore brings them too, once.
+    let first = "info the resources are not installed yet: installing them as well";
+    assert!(server.has_line(&slug, first) && server.has_line(&slug, "info MaaResource updated (2026-12-22 10:00:00.000)"), "{:?}", server.log_texts(&slug));
+    assert!(server.data.path().join("hot/resource/version.json").is_file());
 
     published.lock().unwrap().patched = true;
     assert_eq!(server.update(&slug, "core")["exit_code"], 0);
@@ -1203,6 +1207,7 @@ fn a_young_release_waits_for_its_patched_library() {
     }
     assert_eq!(std::fs::read_to_string(core.join("current")).unwrap(), "v9.9.9");
     assert!(core.join("v0").is_dir(), "the version before stays for going back");
+    assert_eq!(server.log_texts(&slug).iter().filter(|line| *line == first).count(), 1, "the resources were there the second time");
 }
 
 #[test]

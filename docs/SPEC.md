@@ -160,6 +160,7 @@ The request guards of today (Host, Origin, the own header `X-MAA-WebUI: 1`, JSON
 - **Where from:** `update_sources` in `server.json` may change each address (`maa_api`, `github_api`, `maa_repo`, `own_repo`, `resource_zip`, `resource_version`), for mirrors and for the tests' stand-ins.
 - **Resources:** MaaResource as GitHub's archive of its main branch, downloaded when its `resource/version.json` (read from raw.githubusercontent.com) is newer than the one in `hot/`, as MAA's Windows GUI does, unpacked beside it and swapped in whole (no git needed). MAA's changed tasks: the six `tasks.json` files maa-cli fetches from `<maa_api>/resource/…`, by ETag, into `cache/changed/resource/`; by `hot-update`, and before a run when the last fetch is more than 10 minutes old (maa-cli's interval), a failure being one warning line while the files from before are used.
 - The page's buttons, the daily automatic update, the label in the top row and their rules stay as they are. Only what happens behind `POST /api/update` changes: `cli` disappears as a target.
+- 更新 MaaCore also installs the resources (MaaResource and the changed tasks) when none are installed yet, as MAA's own installer comes with them: without them every task added since MaaCore's release is missing (an event's mini-game in 牛杂, seen 2026-12-22).
 
 ### 4.5 Scheduler, store, catalog, 牛杂, 自动战斗, stages, drops
 

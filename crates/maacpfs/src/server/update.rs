@@ -407,6 +407,18 @@ impl Updater<'_> {
     // Resources -------------------------------------------------------------------------------------------------
 
     /// The `hot-update` target: the changed tasks, then MaaResource.
+    /// 更新 MaaCore: the first one also installs the resources (MaaResource and the changed tasks), as MAA's own
+    /// installer comes with them. Without them every task added since MaaCore's release is missing, an event's
+    /// mini-game for one (seen 2026-12-22: BlackFlowTemporary@Begin refused by 牛杂).
+    pub fn core_target(&self) -> Step<()> {
+        self.core()?;
+        if !self.data.join("hot/resource/version.json").is_file() {
+            self.info("the resources are not installed yet: installing them as well");
+            return self.hot_update();
+        }
+        Ok(())
+    }
+
     pub fn hot_update(&self) -> Step<()> {
         let (updated, problems) = self.changed_tasks();
         for problem in &problems {

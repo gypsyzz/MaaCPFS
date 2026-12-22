@@ -218,7 +218,7 @@ pub fn start_update(app: &Arc<App>, profile: &Arc<Profile>, target: &str, label:
             let stopped = || stop_requested(&worker);
             let updater = update::Updater { data: &data, sources: &sources, say: &say, stopped: &stopped };
             match which.as_str() {
-                "core" => updater.core(),
+                "core" => updater.core_target(),
                 "hot-update" => updater.hot_update(),
                 _ => updater.all(),
             }
