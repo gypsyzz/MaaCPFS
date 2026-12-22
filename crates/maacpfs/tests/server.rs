@@ -1663,6 +1663,18 @@ fn the_windows_packages_update_themselves() {
     assert_eq!(std::fs::read(&waiting).unwrap(), b"MZ the installer");
     let progress = selfupdate::progress(&data);
     assert_eq!((progress["status"].clone(), progress["step"].clone()), (json!("running"), json!("restart")), "{progress}");
+
+    // Another version starts instead: the installer stays, for a look at what went wrong. The new one removes it.
+    selfupdate::after_start(&data);
+    assert_eq!(selfupdate::progress(&data)["status"], "failed");
+    assert!(waiting.is_file());
+    selfupdate::install(&data, &sources, "99.0.0", &Kind::Installer(program)).unwrap();
+    let file = data.join("cache/webui_update.json");
+    let restarting = std::fs::read_to_string(&file).unwrap().replace("\"to\": \"99.0.0\"", &format!("\"to\": \"{}\"", env!("CARGO_PKG_VERSION")));
+    std::fs::write(&file, restarting).unwrap();
+    selfupdate::after_start(&data);
+    assert_eq!(selfupdate::progress(&data)["status"], "done");
+    assert!(!waiting.exists(), "no installer is left behind");
 }
 
 /// SPEC 4.3: programs, their arguments and folders are set on the computer itself, never from another device.

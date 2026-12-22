@@ -338,6 +338,10 @@ pub fn after_start(data: &Path) {
     if !done {
         stored["reason"] = json!(format!("{} started instead of {}", env!("CARGO_PKG_VERSION"), stored["to"].as_str().unwrap_or_default()));
     }
+    // The installer has done its work: one of every update would pile up in the downloads.
+    if done && let Some(setup) = stored.as_object_mut().and_then(|stored| stored.remove("installer")) {
+        let _ = std::fs::remove_file(setup.as_str().unwrap_or_default());
+    }
     let _ = doc::write_json(&progress_path(data), &stored);
 }
 
