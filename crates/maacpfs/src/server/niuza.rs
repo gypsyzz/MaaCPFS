@@ -1,0 +1,410 @@
+//! 牛杂 and 自动战斗's entries (maa-webui DESIGN 7, its `niuza.py`): the open entries of MAA's activity list first, then
+//! the catalog's, each marked usable or not for the installed resource; and the one-off task of an entry. 合成数量
+//! above 0 becomes the count of our patch (SPEC 9.2).
+
+use std::{
+    collections::HashSet,
+    path::PathBuf,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
+
+use jiff::{Timestamp, civil::DateTime};
+use serde_json::{Map, Value, json};
+
+use super::{
+    catalog::Catalog,
+    doc,
+    error::{ApiError, ApiResult},
+    render::{get_path, set_path},
+    resource,
+    store::TASK_TYPES,
+};
+use crate::{prepare::Installation, protocol::Task};
+
+pub const DEFAULT_ACTIVITY_URL: &str = "https://api.maa.plus/MaaAssistantArknights/api/gui/StageActivityV2.json";
+const TTL: Duration = Duration::from_secs(6 * 3600);
+const RETRY: Duration = Duration::from_secs(600);
+pub const COUNT_MAX: i64 = 999;
+
+fn utc_iso(at: Timestamp) -> String {
+    at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+/// MAA's activity list (`StageActivityV2.json`), with a file cache: fetched again after 6 hours, from the cache while
+/// fetching fails, tried again 10 minutes after a failure. Shared by every profile.
+pub struct ActivitySource {
+    url: String,
+    cache: PathBuf,
+    state: Mutex<ActivityState>,
+}
+
+#[derive(Default)]
+struct ActivityState {
+    loaded: bool,
+    data: Option<Value>,
+    fetched_at: Option<Timestamp>,
+    last_failure: Option<Instant>,
+}
+
+/// What the source has: the data, when it was fetched, `remote`, `cache` or `none`, and the error of a failed fetch.
+pub struct Activity {
+    pub data: Option<Value>,
+    pub fetched_at: Option<Timestamp>,
+    pub source: &'static str,
+    pub error: String,
+}
+
+fn fetch(url: &str) -> Result<Value, String> {
+    let config = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(15))).user_agent(concat!("MaaCPFS/", env!("CARGO_PKG_VERSION"))).build();
+    let mut response = ureq::Agent::new_with_config(config).get(url).call().map_err(|error| error.to_string())?;
+    let text = response.body_mut().read_to_string().map_err(|error| error.to_string())?;
+    let data: Value = serde_json::from_str(&text).map_err(|error| error.to_string())?;
+    if !data.is_object() {
+        return Err("the activity file is not a JSON object".into());
+    }
+    Ok(data)
+}
+
+impl ActivitySource {
+    pub fn new(url: String, cache: PathBuf) -> Self {
+        Self { url, cache, state: Mutex::new(ActivityState::default()) }
+    }
+
+    /// Blocking: call it off the async threads.
+    pub fn get(&self, force: bool) -> Activity {
+        let mut state = self.state.lock().expect("activity lock");
+        if !state.loaded {
+            state.loaded = true;
+            if let Ok(stored) = doc::read_json(&self.cache)
+                && let (Some(at), true) = (stored["fetched_at"].as_str().and_then(|at| at.parse::<Timestamp>().ok()), stored["data"].is_object())
+            {
+                state.data = Some(stored["data"].clone());
+                state.fetched_at = Some(at);
+            }
+        }
+        let now = Timestamp::now();
+        let fresh = state.fetched_at.is_some_and(|at| now.duration_since(at).as_secs() < i64::try_from(TTL.as_secs()).unwrap_or(i64::MAX));
+        let backoff = state.last_failure.is_some_and(|at| at.elapsed() < RETRY);
+        let mut error = String::new();
+        if force || (!fresh && !backoff) {
+            match fetch(&self.url) {
+                Ok(data) => {
+                    state.data = Some(data.clone());
+                    state.fetched_at = Some(now);
+                    state.last_failure = None;
+                    let _ = doc::write_json(&self.cache, &json!({"fetched_at": utc_iso(now), "url": self.url, "data": data}));
+                    return Activity { data: Some(data), fetched_at: Some(now), source: "remote", error };
+                }
+                Err(reason) => {
+                    state.last_failure = Some(Instant::now());
+                    error = format!("fetching the activity list failed: {reason}");
+                }
+            }
+        }
+        match &state.data {
+            Some(data) => Activity { data: Some(data.clone()), fetched_at: state.fetched_at, source: "cache", error },
+            None => Activity { data: None, fetched_at: None, source: "none", error },
+        }
+    }
+}
+
+/// A time of the activity list (local time of its `TimeZone`) in UTC; None when missing or bad.
+fn parse_time(token: &Value, key: &str, hours: i64) -> Option<Timestamp> {
+    let local = DateTime::strptime("%Y/%m/%d %H:%M:%S", token[key].as_str()?).ok()?;
+    let offset = jiff::tz::Offset::from_seconds(i32::try_from(hours * 3600).ok()?).ok()?;
+    local.to_zoned_datetime(offset.to_time_zone()).ok().map(|time| time.timestamp())
+}
+
+/// An entry of the activity list: value, display, tip, start, expiry, the MaaCore version it needs.
+struct Parsed {
+    value: String,
+    display: String,
+    tip: Option<String>,
+    start: Option<Timestamp>,
+    expire: Option<Timestamp>,
+    minimum: Option<String>,
+}
+
+/// The GUI's ParseMiniGameEntry: a string, or an object with Display/DisplayKey/Value/Tip/UtcStartTime/UtcExpireTime/
+/// TimeZone. A missing time is open-ended on that side.
+fn parse_entry(token: &Value) -> Option<Parsed> {
+    if let Some(text) = token.as_str() {
+        return Some(Parsed { value: text.to_owned(), display: text.to_owned(), tip: None, start: None, expire: None, minimum: None });
+    }
+    let object = token.as_object()?;
+    let text = |key: &str| object.get(key).filter(|value| !value.is_null() && *value != "" && *value != false).map(|value| value.as_str().map(str::to_owned).unwrap_or_else(|| value.to_string()));
+    let value = text("Value").or_else(|| text("value")).unwrap_or_default();
+    let display = text("Display").or_else(|| text("DisplayKey").map(|key| if value.is_empty() { key } else { value.clone() })).unwrap_or_else(|| if value.is_empty() { token.to_string() } else { value.clone() });
+    let value = if value.is_empty() { display.clone() } else { value };
+    let hours = match object.get("TimeZone") {
+        None | Some(Value::Null) => 0,
+        Some(zone) => zone.as_i64().or_else(|| zone.as_str().and_then(|text| text.trim().parse().ok()))?,
+    };
+    Some(Parsed { value, display, tip: text("Tip"), start: parse_time(token, "UtcStartTime", hours), expire: parse_time(token, "UtcExpireTime", hours), minimum: text("MinimumRequired") })
+}
+
+/// The entries of the client's `miniGame` block open now, as catalog-style entries.
+pub fn open_entries(data: Option<&Value>, client_type: &str, now: Timestamp) -> Vec<Value> {
+    let key = if client_type == "Bilibili" { "Official" } else { client_type };
+    let Some(block) = data.and_then(|data| data.get(key)).filter(|block| block.is_object()) else {
+        return Vec::new();
+    };
+    let tokens = match &block["miniGame"] {
+        Value::Null => return Vec::new(),
+        Value::Array(items) => items.clone(),
+        other => vec![other.clone()],
+    };
+    let mut entries = Vec::new();
+    for token in &tokens {
+        let Some(Parsed { value, display, tip, start, expire, minimum }) = parse_entry(token) else { continue };
+        // A missing expiry is a past one: such an entry never shows (as the GUI's MinValue).
+        if !(start.is_none_or(|start| start < now) && expire.is_some_and(|expire| now < expire)) {
+            continue;
+        }
+        let mut entry = json!({
+            "value": value, "label": {"zh": display, "en": display}, "category": "current_event", "build": "plain", "check_task": value,
+            "spends_currency": false, "fields": [], "start": start.map(utc_iso), "expire": expire.map(utc_iso), "minimum_required": minimum,
+        });
+        if let Some(tip) = tip {
+            entry["tip"] = json!({"zh": tip, "en": tip});
+        }
+        entries.push(entry);
+    }
+    entries
+}
+
+/// Open activity entries first, then the catalog's; an activity entry the catalog knows takes the catalog's texts,
+/// build and fields.
+pub fn merge(catalog: &Catalog, activity: Vec<Value>) -> Vec<Value> {
+    let known: Vec<&Value> = catalog.minigames["entries"].as_array().into_iter().flatten().collect();
+    let mut used: Vec<String> = Vec::new();
+    let mut merged = Vec::new();
+    for entry in activity {
+        let value = entry["value"].as_str().unwrap_or_default().to_owned();
+        if used.contains(&value) {
+            continue;
+        }
+        match known.iter().find(|item| item["value"] == value.as_str()) {
+            Some(item) => {
+                let mut combined = (*item).clone();
+                for key in ["start", "expire", "minimum_required"] {
+                    combined[key] = entry[key].clone();
+                }
+                combined["category"] = json!("current_event");
+                merged.push(combined);
+            }
+            None => merged.push(entry),
+        }
+        used.push(value);
+    }
+    merged.extend(known.into_iter().filter(|item| !used.iter().any(|value| item["value"] == value.as_str())).cloned());
+    for entry in &mut merged {
+        entry["page"] = json!(catalog.page_of(&entry["category"]));
+    }
+    merged
+}
+
+/// Every task name of the installed resource's task files.
+pub fn task_names(installation: &Installation) -> HashSet<String> {
+    let mut names = HashSet::new();
+    for folder in resource::dirs(installation) {
+        let mut files = Vec::new();
+        collect(&folder.join("tasks"), &mut files);
+        for file in files {
+            if let Ok(Value::Object(tasks)) = doc::read_json(&file) {
+                names.extend(tasks.keys().cloned());
+            }
+        }
+    }
+    names
+}
+
+fn collect(folder: &std::path::Path, files: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            collect(&path, files);
+        } else if path.extension().is_some_and(|extension| extension == "json") {
+            files.push(path);
+        }
+    }
+}
+
+/// DESIGN 7: the exact name, or for `A@B@C` without one, the base name `B@C`.
+pub fn has_task(name: &str, names: &HashSet<String>) -> bool {
+    names.contains(name) || (name.matches('@').count() >= 2 && name.split_once('@').is_some_and(|(_, base)| names.contains(base)))
+}
+
+pub fn annotate(entries: &mut [Value], names: &HashSet<String>) {
+    for entry in entries {
+        let check = entry["check_task"].as_str().filter(|check| !check.is_empty());
+        let kind = entry["task_type"].as_str().unwrap_or_default();
+        let reason = match check {
+            Some(_) if names.is_empty() => "no MAA resource found".to_owned(),
+            Some(check) if !has_task(check, names) => format!("task '{check}' is not in the installed resource"),
+            _ if matches!(entry["build"].as_str(), Some("task" | "copilot")) && !TASK_TYPES.contains(&kind) => format!("this MaaCore does not know task type '{kind}'"),
+            _ => String::new(),
+        };
+        entry["usable"] = json!(reason.is_empty());
+        entry["reason"] = json!(reason);
+    }
+}
+
+/// `GET /api/niuza`: the entries for this client, with where the activity list came from.
+pub fn listing(catalog: &Catalog, activity: &Activity, client_type: &str, names: &HashSet<String>) -> Value {
+    let mut entries = merge(catalog, open_entries(activity.data.as_ref(), client_type, Timestamp::now()));
+    annotate(&mut entries, names);
+    let mut result = json!({"entries": entries, "fetched_at": activity.fetched_at.map(utc_iso), "source": activity.source});
+    if !activity.error.is_empty() {
+        result["error"] = json!(activity.error);
+    }
+    result
+}
+
+/// `options.count` of 合成数量: 0 (MaaCore as it is) to 999.
+pub fn synthesis_count(options: &Map<String, Value>) -> ApiResult<i64> {
+    match options.get("count") {
+        None => Ok(0),
+        Some(value) => doc::whole(value).filter(|count| (0..=COUNT_MAX).contains(count)).ok_or_else(|| ApiError::invalid(format!("options.count must be a whole number from 0 to {COUNT_MAX}"), "options.count")),
+    }
+}
+
+fn fill_defaults(fields: &Value, options: &Map<String, Value>) -> Map<String, Value> {
+    let mut filled = options.clone();
+    let whole = Value::Object(options.clone());
+    for field in fields.as_array().into_iter().flatten() {
+        let key = field["key"].as_str().unwrap_or_default();
+        if !key.is_empty() && get_path(&whole, key).is_none() {
+            set_path(&mut filled, key, field.get("default").cloned().unwrap_or(Value::Null));
+        }
+    }
+    filled
+}
+
+/// The one-off task of an entry that is not a 作业 (DESIGN 7); `count`: 合成数量's number, when above 0.
+pub fn build_task(entry: &Value, options: &Map<String, Value>, client_type: &str, catalog: &Catalog) -> ApiResult<(Task, i64)> {
+    let value = entry["value"].as_str().unwrap_or_default();
+    let task = |kind: &str, params: Map<String, Value>| Task { id: format!("niuza-{value}"), kind: kind.to_owned(), name: String::new(), params };
+    if entry["build"] == "task" {
+        let kind = entry["task_type"].as_str().unwrap_or_default();
+        let params = if options.is_empty() { catalog.task_defaults(kind).as_object().cloned().unwrap_or_default() } else { options.clone() };
+        return Ok((task(kind, params), 0));
+    }
+    let opts = fill_defaults(&entry["fields"], options);
+    let mut params = Map::new();
+    params.insert("task_names".into(), json!([value]));
+    let mut count = 0;
+    match entry["build"].as_str() {
+        Some("event_shop") => {
+            let custom = match opts.get("custom") {
+                None | Some(Value::Null) => "",
+                Some(Value::String(text)) => text.as_str(),
+                Some(_) => return Err(ApiError::invalid("options.custom must be a string", "options.custom")),
+            };
+            let mut blacklist: Vec<String> = custom.split(';').map(str::trim).filter(|item| !item.is_empty()).map(str::to_owned).collect();
+            let presets = match opts.get("presets") {
+                None | Some(Value::Null) => Vec::new(),
+                Some(Value::Array(items)) => items.clone(),
+                Some(_) => return Err(ApiError::invalid("options.presets must be a list", "options.presets")),
+            };
+            for key in presets.iter().filter_map(Value::as_str) {
+                let keyword = catalog.minigames["event_shop_presets"].as_array().into_iter().flatten().find(|preset| preset["key"] == key).and_then(|preset| preset["keyword"][client_type].as_str());
+                if let Some(keyword) = keyword.filter(|keyword| !keyword.is_empty()) {
+                    blacklist.push(keyword.to_owned());
+                }
+            }
+            let mut unique: Vec<String> = Vec::new();
+            for item in blacklist {
+                if !unique.contains(&item) {
+                    unique.push(item);
+                }
+            }
+            if !unique.is_empty() {
+                params.insert("params".into(), json!({"event_shop": {"blacklist": unique}}));
+            }
+        }
+        Some("auto_raise_potential") => {
+            if get_path(&Value::Object(opts.clone()), "use_normal_token") == Some(&Value::Bool(true)) {
+                params.insert("params".into(), json!({"auto_raise_potential": {"use_normal_token": true}}));
+            }
+        }
+        Some("material_synthesis") => {
+            count = synthesis_count(&opts)?;
+            if count > 0 {
+                params.insert("maacpfs".into(), json!({"count": count}));
+            }
+        }
+        Some("secret_front") => {
+            let ending = match opts.get("ending") {
+                None | Some(Value::Null) => "A".to_owned(),
+                Some(Value::String(ending)) if ending.is_empty() => "A".to_owned(),
+                Some(Value::String(ending)) if ending.chars().all(|character| character.is_ascii_alphanumeric()) => ending.clone(),
+                Some(_) => return Err(ApiError::invalid("options.ending must be an ending letter", "options.ending")),
+            };
+            let event = match opts.get("event") {
+                None | Some(Value::Null) => String::new(),
+                Some(Value::String(event)) => event.clone(),
+                Some(_) => return Err(ApiError::invalid("options.event must be a string", "options.event")),
+            };
+            let name = if event.is_empty() { format!("{value}@Begin@Ending{ending}") } else { format!("{value}@Begin@Ending{ending}@{event}") };
+            params.insert("task_names".into(), json!([name]));
+        }
+        _ => {}
+    }
+    Ok((task("Custom", params), count))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn open_activity_entries_in_utc() {
+        let data = json!({"Official": {"miniGame": [
+            {"Display": "活动商店", "Value": "SS@Store@Begin", "UtcStartTime": "2026/12/01 16:00:00", "UtcExpireTime": "2026/12/31 03:59:59", "TimeZone": 8, "Tip": "买"},
+            {"Display": "旧", "Value": "Old@Begin", "UtcStartTime": "2026/01/01 16:00:00", "UtcExpireTime": "2026/02/01 03:59:59", "TimeZone": 8},
+            "Endless@Begin",
+        ]}});
+        let now: Timestamp = "2026-12-22T04:00:00Z".parse().unwrap();
+        let entries = open_entries(Some(&data), "Bilibili", now);
+        assert_eq!(entries.len(), 1, "an entry without times has none open");
+        assert_eq!(entries[0]["expire"], "2026-12-30T19:59:59Z");
+        assert_eq!(entries[0]["tip"], json!({"zh": "买", "en": "买"}));
+        let merged = merge(Catalog::get(), entries);
+        assert_eq!(merged[0]["value"], "SS@Store@Begin");
+        assert_eq!(merged[0]["category"], "current_event");
+        assert_eq!(merged[0]["build"], "event_shop", "the catalog's build for a value it knows");
+        assert_eq!(merged.iter().filter(|entry| entry["value"] == "SS@Store@Begin").count(), 1);
+        assert_eq!(merged.iter().find(|entry| entry["value"] == "Copilot").unwrap()["page"], "battle");
+    }
+
+    #[test]
+    fn usable_by_the_resource() {
+        let names: HashSet<String> = ["SS@Store@Begin".to_owned(), "MaterialSynthesis@Begin".to_owned()].into();
+        assert!(has_task("MiniGame@MaterialSynthesis@Begin", &names));
+        let mut entries = vec![json!({"check_task": "GreenTicket@Store@Begin"}), json!({"check_task": "SS@Store@Begin"}), json!({"build": "task", "task_type": "Nope"})];
+        annotate(&mut entries, &names);
+        assert_eq!(entries[0]["reason"], "task 'GreenTicket@Store@Begin' is not in the installed resource");
+        assert_eq!(entries[1]["usable"], true);
+        assert_eq!(entries[2]["reason"], "this MaaCore does not know task type 'Nope'");
+    }
+
+    #[test]
+    fn the_tasks_of_entries() {
+        let catalog = Catalog::get();
+        let entry = |value: &str| catalog.entry(value).unwrap().clone();
+        let options = |value: Value| value.as_object().unwrap().clone();
+        let (shop, _) = build_task(&entry("SS@Store@Begin"), &options(json!({"custom": "a; b;a", "presets": []})), "Official", catalog).unwrap();
+        assert_eq!(Value::Object(shop.params), json!({"task_names": ["SS@Store@Begin"], "params": {"event_shop": {"blacklist": ["a", "b"]}}}));
+        let (craft, count) = build_task(&entry("MiniGame@MaterialSynthesis@Begin"), &options(json!({"count": 3})), "Official", catalog).unwrap();
+        assert_eq!((count, craft.params["maacpfs"].clone()), (3, json!({"count": 3})));
+        let (plain, count) = build_task(&entry("MiniGame@MaterialSynthesis@Begin"), &options(json!({})), "Official", catalog).unwrap();
+        assert_eq!((count, plain.params.contains_key("maacpfs")), (0, false));
+        assert_eq!(build_task(&entry("MiniGame@MaterialSynthesis@Begin"), &options(json!({"count": 1000})), "Official", catalog).unwrap_err().field.as_deref(), Some("options.count"));
+        let (front, _) = build_task(&entry("MiniGame@SecretFront"), &options(json!({"ending": "B", "event": "x"})), "Official", catalog).unwrap();
+        assert_eq!(front.params["task_names"], json!(["MiniGame@SecretFront@Begin@EndingB@x"]));
+        let (rogue, _) = build_task(&entry("Roguelike"), &Map::new(), "Official", catalog).unwrap();
+        assert_eq!((rogue.kind.as_str(), Value::Object(rogue.params)), ("Roguelike", catalog.task_defaults("Roguelike")));
+    }
+}

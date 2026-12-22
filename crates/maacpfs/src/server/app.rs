@@ -24,12 +24,12 @@ use tokio_stream::{Stream, StreamExt, wrappers::BroadcastStream};
 
 use super::{
     catalog::Catalog,
-    device, doc,
+    copilot, device, doc,
     error::{ApiError, ApiResult},
     guards::{self, Guard},
     install::{self, InstallLock},
     log::Level,
-    names, page,
+    names, niuza, page,
     profile::Profile,
     render, resource,
     run::{self, Start},
@@ -49,11 +49,15 @@ pub struct ServerSettings {
     pub main: Option<String>,
     /// Taps, swipes and the back key from the screenshot panel (maa-webui's `MAA_WEBUI_TOUCH`), for every profile.
     pub touch: bool,
+    /// MAA's activity list (牛杂's event entries).
+    pub activity_url: String,
+    /// prts.plus, where 作业 come from.
+    pub copilot_url: String,
 }
 
 impl Default for ServerSettings {
     fn default() -> Self {
-        Self { host: "127.0.0.1".into(), port: 6001, allowed_hosts: Vec::new(), main: None, touch: false }
+        Self { host: "127.0.0.1".into(), port: 6001, allowed_hosts: Vec::new(), main: None, touch: false, activity_url: niuza::DEFAULT_ACTIVITY_URL.into(), copilot_url: copilot::DEFAULT_URL.into() }
     }
 }
 
@@ -70,6 +74,12 @@ impl ServerSettings {
             settings.allowed_hosts = stored["allowed_hosts"].as_array().into_iter().flatten().filter_map(|host| host.as_str().map(str::to_owned)).collect();
             settings.main = stored["main"].as_str().map(str::to_owned);
             settings.touch = stored["touch"] == true;
+            if let Some(url) = stored["activity_url"].as_str() {
+                settings.activity_url = url.to_owned();
+            }
+            if let Some(url) = stored["copilot_url"].as_str() {
+                settings.copilot_url = url.trim_end_matches('/').to_owned();
+            }
         }
         settings
     }
@@ -87,6 +97,7 @@ pub struct App {
     pub program: PathBuf,
     /// Runs share the MaaCore installation; an update takes it alone.
     pub install: Arc<InstallLock>,
+    pub activity: Arc<niuza::ActivitySource>,
     adding: tokio::sync::Mutex<()>,
 }
 
@@ -104,6 +115,7 @@ impl App {
 
     /// As `open`, with the program that runs the workers (the tests' own build of `maacpfs`).
     pub fn open_with(data: &Path, settings: ServerSettings, web: Option<PathBuf>, program: PathBuf) -> Arc<App> {
+        let activity = Arc::new(niuza::ActivitySource::new(settings.activity_url.clone(), data.join("cache/StageActivityV2.json")));
         let catalog = Catalog::get();
         let mut profiles = BTreeMap::new();
         let folder = data.join("profiles");
@@ -111,10 +123,10 @@ impl App {
         for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
             let slug = entry.file_name().to_string_lossy().into_owned();
             if entry.path().is_dir() && names::is_slug(&slug) && !names::RESERVED.contains(&slug.as_str()) {
-                profiles.insert(slug.clone(), Profile::open(&slug, &entry.path(), catalog));
+                profiles.insert(slug.clone(), Profile::open(&slug, &entry.path(), catalog, &settings.copilot_url));
             }
         }
-        Arc::new(App { data: data.to_owned(), boot: random_id(), settings, catalog, profiles: RwLock::new(profiles), web, program, install: Arc::new(InstallLock::default()), adding: tokio::sync::Mutex::new(()) })
+        Arc::new(App { data: data.to_owned(), boot: random_id(), settings, catalog, profiles: RwLock::new(profiles), web, program, install: Arc::new(InstallLock::default()), activity, adding: tokio::sync::Mutex::new(()) })
     }
 
     pub fn profile(&self, slug: &str) -> ApiResult<Arc<Profile>> {
@@ -153,7 +165,7 @@ impl App {
             eprintln!("adding the profile {slug} failed: {error}");
             return Err(ApiError::new(500, "the user could not be added").code("add_failed"));
         }
-        let profile = Profile::open(&slug, &path, self.catalog);
+        let profile = Profile::open(&slug, &path, self.catalog, &self.settings.copilot_url);
         self.profiles.write().expect("profiles lock").insert(slug.clone(), profile);
         Ok((slug, name.to_owned()))
     }
@@ -411,6 +423,7 @@ async fn run_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>
     let object = match body.get("kind").and_then(Value::as_str) {
         Some("queue") => start_queue(&app, &profile).await?,
         Some("task") => start_task(&app, &profile, body.get("id")).await?,
+        Some("niuza") => start_niuza(&app, &profile, body.get("value"), body.get("options")).await?,
         _ => return Err(ApiError::invalid("kind must be 'queue', 'task' or 'niuza'", "kind")),
     };
     Ok(axum::Json(object).into_response())
@@ -513,6 +526,92 @@ async fn start_task(app: &Arc<App>, profile: &Arc<Profile>, id: Option<&Value>) 
     }
     let lines = notes.into_iter().map(|note| (Level::Warn, note)).collect();
     run::start(app, profile, &config, Start { kind: "task", label: render::task_label(&task), tasks: entries, lines })
+}
+
+/// The entries of 牛杂 and 自动战斗 for a profile's client type; `force`: fetch the activity list now.
+async fn niuza_listing(app: &Arc<App>, profile: &Profile, force: bool) -> Value {
+    let client_type = profile.store.lock().await.config()["client_type"].as_str().unwrap_or("Official").to_owned();
+    let (activity, data) = (app.activity.clone(), app.data.clone());
+    let catalog = app.catalog;
+    tokio::task::spawn_blocking(move || {
+        let fetched = activity.get(force);
+        let names = install::installed(&data).map(|installed| niuza::task_names(&installed.installation)).unwrap_or_default();
+        niuza::listing(catalog, &fetched, &client_type, &names)
+    })
+    .await
+    .unwrap_or_else(|_| json!({"entries": [], "fetched_at": null, "source": "none"}))
+}
+
+async fn niuza_get(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    Ok(axum::Json(niuza_listing(&app, &profile, false).await).into_response())
+}
+
+async fn niuza_refresh(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    Ok(axum::Json(niuza_listing(&app, &profile, true).await).into_response())
+}
+
+/// A 牛杂 or 自动战斗 entry (DESIGN 7): its options are saved first, then its task runs alone.
+async fn start_niuza(app: &Arc<App>, profile: &Arc<Profile>, value: Option<&Value>, options: Option<&Value>) -> ApiResult<Value> {
+    let value = match value {
+        Some(Value::String(value)) if !value.is_empty() => value.clone(),
+        _ => return Err(ApiError::invalid("value is required", "value")),
+    };
+    let (config, tasks) = {
+        let store = profile.store.lock().await;
+        (store.config().clone(), store.tasks().to_vec())
+    };
+    let options = match options {
+        None | Some(Value::Null) => config["niuza"]["options"].get(&value).cloned().unwrap_or_else(|| json!({})),
+        Some(options) => options.clone(),
+    };
+    let options = options.as_object().cloned().ok_or_else(|| ApiError::invalid("options must be an object", "options"))?;
+    if !profile.is_idle() {
+        return Err(ApiError::conflict("a run is already active"));
+    }
+    let listing = niuza_listing(app, profile, false).await;
+    let entry = listing["entries"].as_array().into_iter().flatten().find(|entry| entry["value"] == value.as_str()).cloned().ok_or_else(|| ApiError::not_found(format!("unknown 牛杂 entry '{value}'")).field("value"))?;
+    if entry["usable"] != true {
+        return Err(ApiError::invalid(format!("{value} cannot run: {}", entry["reason"].as_str().unwrap_or_default()), "value"));
+    }
+    if entry["build"] == "copilot" {
+        return copilot::start(app, profile, &entry, &options).await;
+    }
+    // An entry that shares the list's task (自动肉鸽, DESIGN 7.4) runs that task as 单次运行 does.
+    if entry["shared_with_list"] == true
+        && let Some(shared) = store::shared_task(&tasks, entry["task_type"].as_str().unwrap_or_default())
+    {
+        return start_task(app, profile, Some(&shared["id"])).await;
+    }
+    let client_type = config["client_type"].as_str().unwrap_or("Official").to_owned();
+    let (mut task, count) = niuza::build_task(&entry, &options, &client_type, app.catalog)?;
+    let installed = install::installed(&app.data).ok_or_else(install::not_installed)?;
+    if count > 0 && !installed.patched {
+        return Err(ApiError::invalid(format!("合成数量 above 0 is not available: {}", stock_unavailable(&installed).unwrap_or_default()), "options.count"));
+    }
+    let selected = if entry["page"] == "battle" { "selected_battle" } else { "selected" };
+    let saved = profile.store.lock().await.update_config(&json!({"niuza": {selected: value, "options": {value.as_str(): options}}}), &Value::Null, false)?;
+    let config = saved.map(|change| change.new).unwrap_or(config);
+    // Only `build: task` entries carry the params of a task type; the others are fixed Custom tasks.
+    if entry["build"] == "task"
+        && let Some(fields) = app.catalog.tasks.get(&task.kind).and_then(|schema| schema["fields"].as_array())
+    {
+        task.params = render::sent_params(&task.params, fields);
+    }
+    let lines = if count > 0 { vec![(Level::Info, format!("number to craft: {count}, in batches read back from the page (MaaCPFS's crafting code)"))] } else { Vec::new() };
+    run::start(app, profile, &config, Start { kind: "niuza", label: value, tasks: vec![task], lines })
+}
+
+async fn copilot_load(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    let body = body(&bytes)?;
+    Ok(axum::Json(copilot::load(&app, &profile, &body).await?).into_response())
+}
+
+async fn copilot_summary(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, Query(query): Query<BTreeMap<String, String>>) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    Ok(axum::Json(copilot::summaries(&app, &profile, query.get("ids").map(String::as_str)).await?).into_response())
 }
 
 async fn stop_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
@@ -628,6 +727,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/{slug}/api/run", post(run_request))
         .route("/{slug}/api/stop", post(stop_request))
         .route("/{slug}/api/pause", post(pause_request))
+        .route("/{slug}/api/niuza", get(niuza_get))
+        .route("/{slug}/api/niuza/refresh", post(niuza_refresh))
+        .route("/{slug}/api/copilot/load", post(copilot_load))
+        .route("/{slug}/api/copilot/summary", get(copilot_summary))
         .route("/{slug}/api/connection/test", post(connection_test))
         .route("/{slug}/api/screenshot.png", get(screenshot))
         .route("/{slug}/api/touch", post(touch))

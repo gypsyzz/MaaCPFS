@@ -44,11 +44,16 @@ fn start() -> Server {
 
 /// `touch`: the screenshot panel's input allowed (server.json).
 fn start_with(touch: bool) -> Server {
+    start_full(touch, "http://127.0.0.1:9/activity.json", "http://127.0.0.1:9")
+}
+
+/// With the addresses of MAA's activity list and of prts.plus (by default nothing answers there).
+fn start_full(touch: bool, activity_url: &str, copilot_url: &str) -> Server {
     let data = tempfile::tempdir().unwrap();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     listener.set_nonblocking(true).unwrap();
-    let settings = ServerSettings { host: "127.0.0.1".into(), port, touch, ..ServerSettings::default() };
+    let settings = ServerSettings { host: "127.0.0.1".into(), port, touch, activity_url: activity_url.into(), copilot_url: copilot_url.into(), ..ServerSettings::default() };
     // Small shells of the page, so the tests do not depend on a build of web/.
     let web = data.path().join("web");
     std::fs::create_dir_all(web.join("static")).unwrap();
@@ -654,4 +659,77 @@ fn the_device_through_adb() {
         let missing = server.send("POST", &format!("/{slug}/api/connection/test"), json!({}));
         assert_eq!(missing.body, json!({"ok": false, "steps": [{"name": "adb", "ok": false, "detail": "/nowhere/adb not found"}]}));
     }
+}
+
+/// Stand-ins for MAA's activity list and prts.plus: an event shop open now, a set of two 作业 of which one is gone.
+fn fake_web() -> String {
+    use axum::{extract::Query, routing::get};
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    listener.set_nonblocking(true).unwrap();
+    let day = |offset: i64| jiff::Timestamp::now().checked_add(jiff::SignedDuration::from_hours(offset * 24)).unwrap().to_zoned_datetime(jiff::tz::Offset::constant(8).to_time_zone()).strftime("%Y/%m/%d %H:%M:%S").to_string();
+    let activity = json!({"Official": {"miniGame": [{"Display": "活动商店", "Value": "SS@Store@Begin", "UtcStartTime": day(-1), "UtcExpireTime": day(1), "TimeZone": 8}]}});
+    let job = json!({"status_code": 200, "data": {"content": json!({"stage_name": "1-7", "actions": [], "difficulty": 3, "doc": {"title": "一个作业"}, "opers": [{"name": "能天使", "skill": 3}]}).to_string()}});
+    let router = axum::Router::new()
+        .route("/activity.json", get(move || async move { axum::Json(activity.clone()) }))
+        .route("/copilot/get/{id}", get(move |axum::extract::Path(id): axum::extract::Path<i64>| async move { if id == 101 { axum::Json(job.clone()).into_response() } else { axum::http::StatusCode::NOT_FOUND.into_response() } }))
+        .route("/set/get", get(|Query(query): Query<std::collections::BTreeMap<String, String>>| async move { axum::Json(json!({"status_code": 200, "data": {"name": format!("集 {}", query["id"]), "description": "", "copilot_ids": [101, 102]}})) }));
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async move { axum::serve(tokio::net::TcpListener::from_std(listener).unwrap(), router).await.unwrap() });
+    });
+    base
+}
+
+use axum::response::IntoResponse;
+
+#[test]
+fn niuza_entries_and_copilot() {
+    let web = fake_web();
+    let server = start_full(false, &format!("{web}/activity.json"), &web);
+    let slug = server.add("张三");
+    server.install_fake();
+    std::fs::create_dir_all(server.data.path().join("core/v0/resource/tasks")).unwrap();
+    std::fs::write(server.data.path().join("core/v0/resource/tasks/tasks.json"), json!({"SS@Store@Begin": {}, "MiniGame@MaterialSynthesis@Begin": {}}).to_string()).unwrap();
+
+    let listing = server.get(&format!("/{slug}/api/niuza")).body;
+    assert_eq!(listing["source"], "remote", "{listing}");
+    let entries = listing["entries"].as_array().unwrap();
+    assert_eq!((entries[0]["value"].clone(), entries[0]["category"].clone(), entries[0]["usable"].clone()), (json!("SS@Store@Begin"), json!("current_event"), json!(true)));
+    let green = entries.iter().find(|entry| entry["value"] == "GreenTicket@Store@Begin").unwrap();
+    assert_eq!(green["reason"], "task 'GreenTicket@Store@Begin' is not in the installed resource");
+    assert_eq!(server.get(&format!("/{slug}/api/niuza")).body["source"], "cache", "fetched once for six hours");
+
+    // 合成数量: refused without the patch, the count of our crafting code with it.
+    let craft = json!({"kind": "niuza", "value": "MiniGame@MaterialSynthesis@Begin", "options": {"count": 2}});
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), craft.clone()).body["field"], "options.count");
+    std::fs::copy(common::fake_core(), server.data.path().join("core/v0").join(maacpfs::server::install::patched_file())).unwrap();
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), craft).status, 200);
+    assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0);
+    let calls = || std::fs::read_to_string(server.data.path().join(format!("profiles/{slug}/state/calls.log"))).unwrap();
+    assert!(calls().contains(r#""maacpfs":{"count":2}"#), "{}", calls());
+    let config = server.get(&format!("/{slug}/api/config")).body["config"].clone();
+    assert_eq!((config["niuza"]["selected"].clone(), config["niuza"]["options"]["MiniGame@MaterialSynthesis@Begin"].clone()), (json!("MiniGame@MaterialSynthesis@Begin"), json!({"count": 2})));
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "niuza", "value": "Nope"})).status, 404);
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "niuza", "value": "GreenTicket@Store@Begin"})).body["field"], "value");
+
+    // 作业: a set with one 作业 gone, of both difficulties; the wrong entry; summaries; a run.
+    let loaded = server.send("POST", &format!("/{slug}/api/copilot/load"), json!({"entry": "Copilot", "code": "prts://s5"}));
+    assert_eq!(loaded.status, 200, "{}", loaded.body);
+    assert_eq!(loaded.body["jobs"], json!([{"id": 101, "raid": false}, {"id": 101, "raid": true}]));
+    assert_eq!((loaded.body["skipped"].clone(), loaded.body["set"]["name"].clone()), (json!([102]), json!("集 5")));
+    assert_eq!(loaded.body["items"]["101"]["title"], "一个作业");
+    let wrong = server.send("POST", &format!("/{slug}/api/copilot/load"), json!({"entry": "SSSCopilot", "code": "prts://101"}));
+    assert_eq!((wrong.status, wrong.body["code"].clone(), wrong.body["vars"]["entry"].clone()), (400, json!("wrong_kind"), json!("Copilot")));
+    assert_eq!(server.send("POST", &format!("/{slug}/api/copilot/load"), json!({"entry": "Copilot", "code": "prts://102"})).body["code"], "not_found");
+    assert_eq!(server.send("POST", &format!("/{slug}/api/copilot/load"), json!({"entry": "Copilot", "code": "nope"})).body["code"], "bad_code");
+    let summary = server.get(&format!("/{slug}/api/copilot/summary?ids=101,999")).body;
+    assert_eq!((summary["items"]["101"]["opers"][0]["name"].clone(), summary["items"]["999"].clone()), (json!("能天使"), Value::Null));
+    assert_eq!(server.get(&format!("/{slug}/api/copilot/summary?ids=x")).body["field"], "ids");
+    let battle = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "niuza", "value": "Copilot", "options": {"jobs": [{"id": 101}]}}));
+    assert_eq!(battle.status, 200, "{}", battle.body);
+    assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0);
+    let appended = calls().lines().rev().find(|line| line.starts_with("task Copilot")).unwrap().to_owned();
+    assert!(appended.contains("copilot/101.json"), "{appended}");
+    assert_eq!(server.get(&format!("/{slug}/api/config")).body["config"]["niuza"]["selected_battle"], "Copilot");
 }

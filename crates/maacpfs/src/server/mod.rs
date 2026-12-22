@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod catalog;
+pub mod copilot;
 pub mod device;
 pub mod doc;
 pub mod error;
@@ -12,6 +13,7 @@ pub mod guards;
 pub mod install;
 pub mod log;
 pub mod names;
+pub mod niuza;
 pub mod page;
 pub mod profile;
 pub mod render;

@@ -132,6 +132,8 @@ pub struct Profile {
     pub depot: StdMutex<super::facts::Depot>,
     /// The recruitment permits (`permits.json`).
     pub permits: StdMutex<super::facts::Permits>,
+    /// The 作业 files (`copilot/`) and prts.plus.
+    pub copilots: Arc<super::copilot::Copilots>,
     /// The screenshot panel's pictures and input.
     pub shots: Mutex<super::device::Shots>,
     /// A timer waiting for an update: its time and until when it waits.
@@ -143,7 +145,7 @@ pub struct Profile {
 
 impl Profile {
     /// Opens (or creates) the profile in `folder`. Problems with its files are written to its log.
-    pub fn open(slug: &str, folder: &Path, catalog: &Catalog) -> Arc<Profile> {
+    pub fn open(slug: &str, folder: &Path, catalog: &Catalog, copilot_url: &str) -> Arc<Profile> {
         let _ = std::fs::create_dir_all(folder);
         let about = doc::read_json(&folder.join("profile.json")).unwrap_or(Value::Null);
         let name = about["name"].as_str().unwrap_or_default().to_owned();
@@ -168,6 +170,7 @@ impl Profile {
             permits: StdMutex::new(permits),
             deferred: StdMutex::new(None),
             shots: Mutex::new(super::device::Shots::default()),
+            copilots: Arc::new(super::copilot::Copilots::new(folder.join("copilot"), copilot_url.to_owned())),
             active: StdMutex::new(None),
             events,
         });
@@ -229,7 +232,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path().join("lisi");
         Profile::create(&path, "李四").unwrap();
-        let profile = Profile::open("lisi", &path, Catalog::get());
+        let profile = Profile::open("lisi", &path, Catalog::get(), "");
         assert_eq!(profile.name(), "李四");
         let store = profile.store.try_lock().unwrap();
         assert_eq!(store.tasks()[1]["type"], "Fight");
