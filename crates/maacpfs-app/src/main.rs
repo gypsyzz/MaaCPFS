@@ -274,6 +274,7 @@ pub fn quit(app: &AppHandle) {
 
 fn run(hidden: bool) {
     let data = maacpfs::server::default_data();
+    texts::choose(maacpfs::server::page::machine_ui(&data).0);
     let base = base_of(&data);
     let own = !answers(&base);
     let built = tauri::Builder::default()

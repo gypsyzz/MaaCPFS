@@ -76,7 +76,9 @@ Each placeholder stands in an attribute value or in the text of `<title>`, never
 
 | Placeholder | Where | Value |
 |---|---|---|
-| `__MAACPFS_HTML_LANG__` | `<html lang>` | `zh-CN` or `en` (`?lang=`, else the first of Chinese and English in `Accept-Language`, else Chinese, DESIGN 12.3) |
+| `__MAACPFS_HTML_LANG__` | `<html lang>` | `zh-CN` or `en` (`?lang=`, else the machine's language of 本机设置 → 界面, `lang` in `server.json`, else the first of Chinese and English in `Accept-Language`, else Chinese, DESIGN 12.3) |
+| `__MAACPFS_THEME__` | `<html data-theme>` | `system`, `light` or `dark`: the machine's theme of 本机设置 → 界面 (`theme` in `server.json`) |
+| `__MAACPFS_COLOR_SCHEME__` | `<meta name="color-scheme" content>` | `light dark` for `system`, else the theme |
 | `__MAACPFS_TITLE__` | `<title>` | `<selector.title> · MaaCPFS` in that language |
 | `__MAACPFS_LANG__` | `<body data-lang>` | `zh` or `en` |
 | `__MAACPFS_INSTANCES__` | `<body data-instances>` | JSON array, the list in its order: `[{"slug", "name", "main"}]`, as `GET /api/instances` without the states; the boxes are drawn from it before the first answer |
@@ -90,6 +92,7 @@ Without any profile the selector shows a short welcome in the boxes' place: the 
 | Placeholder | Where | Value |
 |---|---|---|
 | `__MAACPFS_HTML_LANG__` | `<html lang>` | `zh-CN` or `en`, as the selector's |
+| `__MAACPFS_THEME__`, `__MAACPFS_COLOR_SCHEME__` | | as the selector's |
 | `__MAACPFS_TITLE__` | `<title>` | `<login.title> · MaaCPFS` in that language |
 | `__MAACPFS_LANG__` | `<body data-lang>` | `zh` or `en` |
 | `__MAACPFS_STRINGS__` | `<body data-strings>` | JSON object: the catalog's strings whose keys start with `login.`, plus `msg.network_error` |
@@ -100,12 +103,13 @@ Without any profile the selector shows a short welcome in the boxes' place: the 
 | Placeholder | Where | Value |
 |---|---|---|
 | `__MAACPFS_HTML_LANG__` | `<html lang>` | `zh-CN` or `en`, as the selector's |
+| `__MAACPFS_THEME__`, `__MAACPFS_COLOR_SCHEME__` | | as the selector's |
 | `__MAACPFS_TITLE__` | `<title>` | `<local.title> · MaaCPFS` in that language |
 | `__MAACPFS_LANG__` | `<body data-lang>` | `zh` or `en` |
 | `__MAACPFS_STRINGS__` | `<body data-strings>` | JSON object: the catalog's strings whose keys start with `local.` or `login.`, plus `msg.network_error` |
 | `__MAACPFS_VERSION__` | `<body data-version>` | the server's version, shown at the foot |
 
-The app opens the local settings as `/local/#token=<64 hex>`. The page takes the token from the fragment, keeps it in `sessionStorage` and takes it out of the address (`history.replaceState`); without one (or with a wrong one, 401 `token`) it says where to get it: the tray's 本机设置, or the file `local-token` in the data folder. A field is sent when it is changed (`PUT /local/api/settings`, its key alone; empty is `null`, the default), a refusal shows at its field (`field`); after an answer with `restart: true` a bar offers `POST /local/api/restart`, after which the page waits for `GET /api/session` to answer again (up to 30 s) and loads itself again. The page offers no quit (the app's tray has it).
+The app opens the local settings as `/local/#token=<64 hex>`. The page takes the token from the fragment, keeps it in `sessionStorage` and takes it out of the address (`history.replaceState`); without one (or with a wrong one, 401 `token`) it says where to get it: the tray's 本机设置, or the file `local-token` in the data folder. A field is sent when it is changed (`PUT /local/api/settings`, its key alone; empty is `null`, the default), a refusal shows at its field (`field`); after an answer with `restart: true` a bar offers `POST /local/api/restart`, after which the page waits for `GET /api/session` to answer again (up to 30 s) and loads itself again. The page offers no quit (the app's tray has it). Its first section, 界面, sets `lang` (`zh`, `en`, or `null` for the browser's) and `theme` (`system`, `light`, `dark`) for the machine's own screens (the selector, the login, the local settings and the app's tray; each profile's page keeps its own 界面设置); those apply at once (`restart` stays false), the theme in place and a language by loading the page again.
 
 The shell's own loading line and its line for browsers without JavaScript stand there in both languages; `<html lang>` shows one of them.
 

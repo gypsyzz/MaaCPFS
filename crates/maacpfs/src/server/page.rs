@@ -106,18 +106,44 @@ fn html_lang(lang: &str) -> String {
     if lang == "en" { "en".into() } else { "zh-CN".into() }
 }
 
+/// The language and theme of this machine's own screens (the selector, the login, the local settings, the app's tray),
+/// `lang` and `theme` in `server.json`: read at each page, so that a change applies at once. No language: the
+/// browser's.
+pub fn machine_ui(data: &Path) -> (Option<&'static str>, &'static str) {
+    let stored = super::doc::read_json(&data.join("server.json")).unwrap_or(Value::Null);
+    let lang = match stored["lang"].as_str() {
+        Some("zh") => Some("zh"),
+        Some("en") => Some("en"),
+        _ => None,
+    };
+    let theme = match stored["theme"].as_str() {
+        Some("light") => "light",
+        Some("dark") => "dark",
+        _ => "system",
+    };
+    (lang, theme)
+}
+
+fn color_scheme(theme: &str) -> String {
+    if theme == "system" { "light dark".into() } else { theme.into() }
+}
+
 /// The user selector at `/`.
 pub fn selector(app: &App, query: &BTreeMap<String, String>, headers: &HeaderMap) -> Response {
     let Some(shell) = file(app, "selector.html") else {
         return not_built();
     };
-    let lang = asked_lang(query).unwrap_or_else(|| browser_lang(headers));
+    let (machine_lang, theme) = machine_ui(&app.data);
+    let lang = asked_lang(query).or(machine_lang).unwrap_or_else(|| browser_lang(headers));
     let texts = app.catalog.i18n[lang].as_object().cloned().unwrap_or_default();
     let strings: Map<String, Value> = texts.into_iter().filter(|(key, _)| key.starts_with("selector.") || key.starts_with("timers.") || key == "msg.network_error").collect();
     let title = strings.get("selector.title").and_then(Value::as_str).map(|title| format!("{title} · MaaCPFS")).unwrap_or_else(|| "MaaCPFS".into());
     let main = app.settings.main.clone();
     let instances: Vec<Value> = app.listed().iter().map(|profile| json!({"slug": profile.slug, "name": profile.name(), "main": main.as_deref() == Some(profile.slug.as_str())})).collect();
-    html(fill(&String::from_utf8_lossy(&shell), &[("HTML_LANG", html_lang(lang)), ("TITLE", title), ("LANG", lang.into()), ("INSTANCES", Value::Array(instances).to_string()), ("STRINGS", Value::Object(strings).to_string()), ("CAN_ADD", "true".into())]))
+    html(fill(
+        &String::from_utf8_lossy(&shell),
+        &[("HTML_LANG", html_lang(lang)), ("THEME", theme.into()), ("COLOR_SCHEME", color_scheme(theme)), ("TITLE", title), ("LANG", lang.into()), ("INSTANCES", Value::Array(instances).to_string()), ("STRINGS", Value::Object(strings).to_string()), ("CAN_ADD", "true".into())],
+    ))
 }
 
 /// The login page (SPEC 7): `next` is where it goes after a login, a path of this server only.
@@ -125,11 +151,12 @@ pub fn login(app: &App, query: &BTreeMap<String, String>, headers: &HeaderMap) -
     let Some(shell) = file(app, "login.html") else {
         return not_built();
     };
-    let lang = asked_lang(query).unwrap_or_else(|| browser_lang(headers));
+    let (machine_lang, theme) = machine_ui(&app.data);
+    let lang = asked_lang(query).or(machine_lang).unwrap_or_else(|| browser_lang(headers));
     let texts = app.catalog.i18n[lang].as_object().cloned().unwrap_or_default();
     let strings: Map<String, Value> = texts.into_iter().filter(|(key, _)| key.starts_with("login.") || key == "msg.network_error").collect();
     let title = strings.get("login.title").and_then(Value::as_str).map(|title| format!("{title} · MaaCPFS")).unwrap_or_else(|| "MaaCPFS".into());
-    html(fill(&String::from_utf8_lossy(&shell), &[("HTML_LANG", html_lang(lang)), ("TITLE", title), ("LANG", lang.into()), ("STRINGS", Value::Object(strings).to_string()), ("NEXT", safe_next(query.get("next").map(String::as_str)))]))
+    html(fill(&String::from_utf8_lossy(&shell), &[("HTML_LANG", html_lang(lang)), ("THEME", theme.into()), ("COLOR_SCHEME", color_scheme(theme)), ("TITLE", title), ("LANG", lang.into()), ("STRINGS", Value::Object(strings).to_string()), ("NEXT", safe_next(query.get("next").map(String::as_str)))]))
 }
 
 /// The local settings (SPEC 6), for this machine only: the token comes in the address's fragment, never to the server.
@@ -137,11 +164,12 @@ pub fn local(app: &App, query: &BTreeMap<String, String>, headers: &HeaderMap) -
     let Some(shell) = file(app, "local.html") else {
         return not_built();
     };
-    let lang = asked_lang(query).unwrap_or_else(|| browser_lang(headers));
+    let (machine_lang, theme) = machine_ui(&app.data);
+    let lang = asked_lang(query).or(machine_lang).unwrap_or_else(|| browser_lang(headers));
     let texts = app.catalog.i18n[lang].as_object().cloned().unwrap_or_default();
     let strings: Map<String, Value> = texts.into_iter().filter(|(key, _)| key.starts_with("local.") || key.starts_with("login.") || key == "msg.network_error").collect();
     let title = strings.get("local.title").and_then(Value::as_str).map(|title| format!("{title} · MaaCPFS")).unwrap_or_else(|| "MaaCPFS".into());
-    html(fill(&String::from_utf8_lossy(&shell), &[("HTML_LANG", html_lang(lang)), ("TITLE", title), ("LANG", lang.into()), ("STRINGS", Value::Object(strings).to_string()), ("VERSION", env!("CARGO_PKG_VERSION").into())]))
+    html(fill(&String::from_utf8_lossy(&shell), &[("HTML_LANG", html_lang(lang)), ("THEME", theme.into()), ("COLOR_SCHEME", color_scheme(theme)), ("TITLE", title), ("LANG", lang.into()), ("STRINGS", Value::Object(strings).to_string()), ("VERSION", env!("CARGO_PKG_VERSION").into())]))
 }
 
 /// Percent-encoding for a query value: all but the unreserved characters.

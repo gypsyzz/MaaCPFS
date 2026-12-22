@@ -1,10 +1,33 @@
-//! The tray's texts, in the system's language: English when it says so, else Chinese (as the page).
+//! The tray's texts, in the language chosen in 本机设置 (`lang` in server.json), else the system's: English when it
+//! says so, else Chinese (as the page).
 
-use std::sync::OnceLock;
+use std::sync::{
+    OnceLock,
+    atomic::{AtomicU8, Ordering},
+};
+
+/// 0: the system's, 1: Chinese, 2: English.
+static CHOSEN: AtomicU8 = AtomicU8::new(0);
+
+/// The language of 本机设置; None: the system's.
+pub fn choose(lang: Option<&str>) {
+    CHOSEN.store(
+        match lang {
+            Some("zh") => 1,
+            Some("en") => 2,
+            _ => 0,
+        },
+        Ordering::Relaxed,
+    );
+}
 
 fn english() -> bool {
-    static ENGLISH: OnceLock<bool> = OnceLock::new();
-    *ENGLISH.get_or_init(|| ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|name| std::env::var(name).ok()).find(|value| !value.is_empty()).is_some_and(|value| value.to_lowercase().starts_with("en")))
+    static SYSTEM: OnceLock<bool> = OnceLock::new();
+    match CHOSEN.load(Ordering::Relaxed) {
+        1 => false,
+        2 => true,
+        _ => *SYSTEM.get_or_init(|| ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|name| std::env::var(name).ok()).find(|value| !value.is_empty()).is_some_and(|value| value.to_lowercase().starts_with("en"))),
+    }
 }
 
 pub fn get(key: &str) -> &'static str {

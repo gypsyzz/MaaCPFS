@@ -120,6 +120,8 @@ fn settings_doc(app: &App) -> Value {
     ] {
         object.entry(key).or_insert(value);
     }
+    object.entry("lang").or_insert(Value::Null);
+    object.entry("theme").or_insert(json!("system"));
     json!({
         "settings": stored,
         "password": app.password.read().expect("password lock").is_some(),
@@ -159,7 +161,16 @@ async fn put_settings(State(app): State<Arc<App>>, bytes: Bytes) -> ApiResult<Re
         shown.as_object_mut().expect("an object").remove("password");
         shown
     };
-    answer["restart"] = json!(stored != before);
+    // The language and the theme apply at once (page::machine_ui reads them at each page), the rest at the next start.
+    let without_ui = |doc: &Value| {
+        let mut copy = doc.clone();
+        if let Some(object) = copy.as_object_mut() {
+            object.remove("lang");
+            object.remove("theme");
+        }
+        copy
+    };
+    answer["restart"] = json!(without_ui(&stored) != without_ui(&before));
     Ok(axum::Json(answer).into_response())
 }
 
@@ -169,7 +180,7 @@ fn text(value: &Value, key: &str) -> ApiResult<String> {
 
 /// What each local setting may hold; `profile` says whether a slug is a profile's.
 pub fn check(key: &str, value: &Value, profile: &dyn Fn(&str) -> bool) -> ApiResult<()> {
-    const KEYS: [&str; 11] = ["host", "port", "allowed_hosts", "stage_table_urls", "main", "docker", "waydroid", "systemd_run", "activity_url", "copilot_url", "containers"];
+    const KEYS: [&str; 13] = ["host", "port", "allowed_hosts", "stage_table_urls", "main", "lang", "theme", "docker", "waydroid", "systemd_run", "activity_url", "copilot_url", "containers"];
     // null takes a setting away: back to its default.
     if value.is_null() && KEYS.contains(&key) {
         return Ok(());
@@ -192,6 +203,16 @@ pub fn check(key: &str, value: &Value, profile: &dyn Fn(&str) -> bool) -> ApiRes
         "allowed_hosts" | "stage_table_urls" => {
             if !value.as_array().is_some_and(|items| items.len() <= 32 && items.iter().all(|item| item.as_str().is_some_and(|text| !text.is_empty() && text.len() <= 255 && !text.chars().any(char::is_whitespace)))) {
                 return Err(ApiError::invalid(format!("{key} must be a list of names"), key));
+            }
+        }
+        "lang" => {
+            if !value.as_str().is_some_and(|lang| ["zh", "en"].contains(&lang)) {
+                return Err(ApiError::invalid("lang must be zh, en or null (the browser's)", key));
+            }
+        }
+        "theme" => {
+            if !value.as_str().is_some_and(|theme| ["system", "light", "dark"].contains(&theme)) {
+                return Err(ApiError::invalid("theme must be system, light or dark", key));
             }
         }
         "main" => {

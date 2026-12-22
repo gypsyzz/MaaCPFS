@@ -61,7 +61,7 @@ fn start_custom(activity_url: &str, copilot_url: &str, change: impl FnOnce(&mut 
     let web = data.path().join("web");
     std::fs::create_dir_all(web.join("static")).unwrap();
     std::fs::write(web.join("index.html"), r#"<html lang="__MAACPFS_HTML_LANG__" data-theme="__MAACPFS_THEME__"><title>__MAACPFS_TITLE__</title><body data-view="__MAACPFS_VIEW__" data-name="__MAACPFS_NAME__" data-prefix="__MAACPFS_PREFIX__" data-version="__MAACPFS_VERSION__">"#).unwrap();
-    std::fs::write(web.join("selector.html"), r#"<html lang="__MAACPFS_HTML_LANG__"><title>__MAACPFS_TITLE__</title><body data-instances="__MAACPFS_INSTANCES__" data-can-add="__MAACPFS_CAN_ADD__">"#).unwrap();
+    std::fs::write(web.join("selector.html"), r#"<html lang="__MAACPFS_HTML_LANG__" data-theme="__MAACPFS_THEME__"><title>__MAACPFS_TITLE__</title><body data-instances="__MAACPFS_INSTANCES__" data-can-add="__MAACPFS_CAN_ADD__">"#).unwrap();
     std::fs::write(web.join("static/index-abc123.js"), "export {};").unwrap();
     let app = App::open_with(data.path(), settings, Some(web), env!("CARGO_BIN_EXE_maacpfs").into());
     let (ready, started) = mpsc::channel::<tokio::runtime::Handle>();
@@ -162,7 +162,12 @@ fn guards_and_headers() {
     assert_eq!((selector.status, selector.header("location")), (302, Some("/lisi/farm")), "one profile: straight to it");
     let listed = server.get("/?list");
     assert_eq!(listed.status, 200);
-    assert_eq!(listed.body, json!(r#"<html lang="zh-CN"><title>选择实例 · MaaCPFS</title><body data-instances="[{&quot;slug&quot;:&quot;lisi&quot;,&quot;name&quot;:&quot;李四&quot;,&quot;main&quot;:false}]" data-can-add="true">"#));
+    assert_eq!(listed.body, json!(r#"<html lang="zh-CN" data-theme="system"><title>选择实例 · MaaCPFS</title><body data-instances="[{&quot;slug&quot;:&quot;lisi&quot;,&quot;name&quot;:&quot;李四&quot;,&quot;main&quot;:false}]" data-can-add="true">"#));
+    // 本机设置 → 界面: the machine's language and theme, at once, under a ?lang= of the address.
+    std::fs::write(server.data.path().join("server.json"), r#"{"lang": "en", "theme": "dark"}"#).unwrap();
+    let english = server.get("/?list").body;
+    assert!(english.as_str().unwrap().starts_with(r#"<html lang="en" data-theme="dark"><title>Choose an instance · MaaCPFS</title>"#), "{english}");
+    assert!(server.get("/?list&lang=zh").body.as_str().unwrap().starts_with(r#"<html lang="zh-CN" data-theme="dark">"#));
     let script = server.get("/static/index-abc123.js");
     assert_eq!((script.status, script.header("cache-control")), (200, Some("public, max-age=31536000, immutable")));
     assert_eq!(script.header("content-type"), Some("text/javascript; charset=utf-8"));
@@ -1409,6 +1414,10 @@ fn the_password_and_the_local_settings() {
     assert_eq!(from_another_device(port, "GET", "/local/api/settings", None, None).0, 403);
     assert_eq!(local("PUT", "/local/api/settings", Some(json!({"port": 80}))).body["field"], "port");
     assert_eq!(local("PUT", "/local/api/settings", Some(json!({"touch": true}))).body["field"], "touch", "no such setting any more");
+    let ui = local("PUT", "/local/api/settings", Some(json!({"lang": "en", "theme": "dark"}))).body;
+    assert_eq!((ui["restart"].clone(), ui["settings"]["lang"].clone(), ui["settings"]["theme"].clone()), (json!(false), json!("en"), json!("dark")), "applies at once");
+    assert_eq!(local("PUT", "/local/api/settings", Some(json!({"theme": "pink"}))).body["field"], "theme");
+    assert_eq!(local("PUT", "/local/api/settings", Some(json!({"lang": null}))).body["settings"]["lang"], Value::Null, "the browser's again");
     let changed = local("PUT", "/local/api/settings", Some(json!({"allowed_hosts": ["maa.example:1"]}))).body;
     assert_eq!((changed["restart"].clone(), changed["settings"]["allowed_hosts"].clone()), (json!(true), json!(["maa.example:1"])));
 

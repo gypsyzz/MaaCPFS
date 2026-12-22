@@ -516,5 +516,12 @@
   "local.restart.reload": "Reload",
   "local.foot.data": "Data folder",
   "local.foot.version": "Version",
-  "local.commands.container_bad": "A container name has 2 to 128 letters, digits, _ . or -, and starts with a letter or a digit."
+  "local.commands.container_bad": "A container name has 2 to 128 letters, digits, _ . or -, and starts with a letter or a digit.",
+  "local.ui.title": "Appearance",
+  "local.ui.help": "For this machine's own screens: choosing a user, the login, these settings and the tray menu. Each user's pages have their own, in their settings.",
+  "local.ui.lang": "Language",
+  "local.ui.theme": "Theme",
+  "local.ui.auto": "As the system",
+  "local.ui.light": "Light",
+  "local.ui.dark": "Dark"
 }

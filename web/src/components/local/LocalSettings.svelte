@@ -1,6 +1,6 @@
 <script lang="ts">
-  // The local settings at /local/ (SPEC 4.3, 6), for this machine only: 远程访问, 密码, 端口, 操作设备, 用户, then 设备命令
-  // and 高级 folded, and the data folder and the version at the foot. Every request to /local/api carries the app's
+  // The local settings at /local/ (SPEC 4.3, 6), for this machine only: 界面, 远程访问 (the port first), 密码, 用户, then
+  // 设备命令 and 高级 folded, and the data folder and the version at the foot. Every request to /local/api carries the app's
   // token (from the address's fragment, kept for the tab: src/local.ts); without one the page says where to get it.
   //
   // A field is sent once it is changed (PUT /local/api/settings, its key alone; empty is null, the default). The
@@ -114,6 +114,18 @@
     }
   }
 
+  // 界面 (the machine's own screens): applies at once, the theme in place, a language by loading the page again (its
+  // strings come with the page).
+  async function saveUi(changes: Record<string, unknown>) {
+    if (!(await save(changes))) return;
+    if ("theme" in changes) {
+      const theme = String(changes.theme);
+      document.documentElement.dataset.theme = theme;
+      document.querySelector('meta[name="color-scheme"]')?.setAttribute("content", theme === "system" ? "light dark" : theme);
+    }
+    if ("lang" in changes) location.reload();
+  }
+
   // POST /local/api/password: "" when it was taken, else what went wrong.
   async function setPassword(password: string | null): Promise<string> {
     try {
@@ -216,6 +228,24 @@
   {:else if !doc}
     <p class="boot-message">{t("local.loading")}</p>
   {:else}
+    <LocalSection key="ui">
+      <p class="help">{t("local.ui.help")}</p>
+      <Row path="lang" labelKey="local.ui.lang" error={errors.lang}>
+        {#snippet children(id)}<select class="input" {id} value={settings.lang ?? ""} onchange={(event) => saveUi({lang: event.currentTarget.value || null})}>
+            <option value="">{t("local.ui.auto")}</option>
+            <option value="zh">简体中文</option>
+            <option value="en">English</option>
+          </select>{/snippet}
+      </Row>
+      <Row path="theme" labelKey="local.ui.theme" error={errors.theme}>
+        {#snippet children(id)}<select class="input" {id} value={settings.theme ?? "system"} onchange={(event) => saveUi({theme: event.currentTarget.value})}>
+            <option value="system">{t("local.ui.auto")}</option>
+            <option value="light">{t("local.ui.light")}</option>
+            <option value="dark">{t("local.ui.dark")}</option>
+          </select>{/snippet}
+      </Row>
+    </LocalSection>
+
     <RemoteSection {on} {urls} hasPassword={doc.password === true} listening={doc.remote === true} error={errors.host} {save} {setPassword}>
       {#snippet top()}
         <!-- The port first, so that the switch below it says which port it opens. -->

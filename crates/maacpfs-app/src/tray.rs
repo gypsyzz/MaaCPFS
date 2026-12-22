@@ -135,14 +135,20 @@ fn timers_off(base: &str) {
     }
 }
 
+/// What the menu shows: the profiles' lines (None: no answer), a run active, the start with the system, the language.
+type Shown = (Option<Vec<Line>>, bool, bool, Option<&'static str>);
+
 /// Keeps the profiles' lines current: the menu is made again when they change.
 pub fn watch(app: AppHandle) {
-    let mut shown: Option<(Option<Vec<Line>>, bool, bool)> = None;
+    let mut shown: Option<Shown> = None;
     loop {
+        // The language of 本机设置 first: the profiles' lines are worded in it.
+        let lang = maacpfs::server::page::machine_ui(&app.state::<Server>().data).0;
+        crate::texts::choose(lang);
         let base = app.state::<Server>().base();
         let found = profiles(&base);
         let autostart = app.autolaunch().is_enabled().unwrap_or(false);
-        let now = (found.as_ref().map(|(lines, _)| lines.clone()), found.as_ref().is_some_and(|(_, running)| *running), autostart);
+        let now = (found.as_ref().map(|(lines, _)| lines.clone()), found.as_ref().is_some_and(|(_, running)| *running), autostart, lang);
         if shown.as_ref() != Some(&now) {
             let (lines, running) = (now.0.clone(), now.1);
             let handle = app.clone();

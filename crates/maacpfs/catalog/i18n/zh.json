@@ -516,5 +516,12 @@
   "local.restart.reload": "重新加载",
   "local.foot.data": "数据文件夹",
   "local.foot.version": "版本",
-  "local.commands.container_bad": "容器名为 2 到 128 个字母、数字或 _ . -，以字母或数字开头。"
+  "local.commands.container_bad": "容器名为 2 到 128 个字母、数字或 _ . -，以字母或数字开头。",
+  "local.ui.title": "界面",
+  "local.ui.help": "用于本机自己的画面：选择用户、登录、本机设置和托盘菜单。每个用户的页面在其 设置 → 界面设置 中设定。",
+  "local.ui.lang": "语言",
+  "local.ui.theme": "主题",
+  "local.ui.auto": "跟随系统",
+  "local.ui.light": "浅色",
+  "local.ui.dark": "深色"
 }
