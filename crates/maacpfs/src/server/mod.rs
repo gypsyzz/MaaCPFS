@@ -68,6 +68,15 @@ pub async fn serve(data: &Path, host: Option<String>, port: Option<u16>, web: Op
     if !page::multi_user(data) {
         app.single_profile().await;
     }
+    // The program's own releases, once a day from the start, whether or not MaaCore updates by itself (SPEC 12): one
+    // request to GitHub with the ETag of the last answer; a younger check is kept as it is.
+    let checker = app.clone();
+    tokio::spawn(async move {
+        loop {
+            app::check_release(&checker, Some(std::time::Duration::from_secs(24 * 3600))).await;
+            tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+        }
+    });
     // A planned stop of a device's container that came due while the server was down: one delay from now.
     for profile in app.listed() {
         let config = profile.store.lock().await.config().clone();

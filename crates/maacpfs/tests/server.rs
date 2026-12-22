@@ -1316,7 +1316,8 @@ fn doc_json(path: &std::path::Path) -> Value {
 #[test]
 fn the_server_stops_with_an_open_event_stream() {
     let data = tempfile::tempdir().unwrap();
-    std::fs::write(data.path().join("server.json"), r#"{"multi_user": true}"#).unwrap();
+    // Never GitHub: the server looks for its releases at its start.
+    std::fs::write(data.path().join("server.json"), r#"{"multi_user": true, "update_sources": {"github_api": "http://127.0.0.1:9", "maa_api": "http://127.0.0.1:9"}}"#).unwrap();
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let mut server = std::process::Command::new(env!("CARGO_BIN_EXE_maacpfs")).args(["serve", "--data"]).arg(data.path()).args(["--port", &port.to_string()]).stderr(std::process::Stdio::null()).spawn().unwrap();
     let base = format!("http://127.0.0.1:{port}");

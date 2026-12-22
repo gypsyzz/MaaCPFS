@@ -3,7 +3,7 @@
   // the shared panel. A category names its page (DESIGN 6.2); each page saves its selected entry under its own key of
   // config.niuza, and each entry's options under config.niuza.options. An entry that shares the list's task (自动肉鸽,
   // DESIGN 7.4) shows and edits that task's params while the list has one.
-  import {onMount, tick} from "svelte";
+  import {onMount, tick, untrack} from "svelte";
   import {ApiError, errorText, get, post} from "../../lib/api";
   import {errorText as copilotError, jobRows} from "../../lib/copilot";
   import {L, formatTime, t} from "../../lib/i18n.svelte";
@@ -214,6 +214,21 @@
       runTick += 1;
     }
   }
+
+  // An update (MaaCore, the resources) changes which entries the installed resource has: once it has ended, their
+  // usable and reason are asked again, at once when this view is shown, else when it is shown next.
+  let updating = false;
+  $effect(() => {
+    const run = runState.run;
+    const now = run.kind === "update" && run.state !== "idle";
+    if (updating && !now) {
+      untrack(() => {
+        if (active) load(false);
+        else entries = null;
+      });
+    }
+    updating = now;
+  });
 
   onMount(() => {
     const offs = [
