@@ -996,7 +996,10 @@ fn versions_and_links() {
     server.install_fake();
     std::fs::write(server.data.path().join("core/v0/resource/version.json"), json!({"last_updated": "2026-12-20 10:00:00.000", "activity": {"name": "某活动"}}).to_string()).unwrap();
     let state = server.get(&format!("/{slug}/api/state")).body;
-    assert_eq!(state["capabilities"], json!({"touch": ["tap", "swipe", "key"], "device_power": false, "core_patch": 0, "system": std::env::consts::OS, "kind": "adb"}), "MAA's own library");
+    // Administrator rights only matter on Windows, whose test machines have them.
+    let elevation = &state["capabilities"]["elevation"];
+    assert_eq!(elevation.is_null(), !cfg!(windows), "{elevation}");
+    assert_eq!(state["capabilities"], json!({"touch": ["tap", "swipe", "key"], "device_power": false, "core_patch": 0, "system": std::env::consts::OS, "kind": "adb", "elevation": elevation}), "MAA's own library");
     let after = server.get(&format!("/{slug}/api/versions")).body;
     assert_eq!((after["maa_core"].clone(), after["resource"].clone()), (json!("v0"), json!({"last_updated": "2026-12-20 10:00:00.000", "activity": "某活动"})));
     let about = server.get(&format!("/{slug}/api/about")).body;
@@ -1755,4 +1758,52 @@ fn the_emulator_is_closed_after_a_run() {
         assert!(Instant::now() < deadline, "{:?}", server.log_texts(&slug));
         std::thread::sleep(Duration::from_millis(50));
     }
+}
+
+/// 以管理员身份重启 (the PC client): only where the app can ask, only from this machine, not during a run; the server ends
+/// only when the permission was given.
+#[test]
+fn restarting_as_administrator() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let server = start_custom("http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| {
+        let port = settings.port;
+        settings.allowed_hosts.push(format!("maa.example:{port}"));
+    });
+    let port: u16 = server.base.rsplit(':').next().unwrap().parse().unwrap();
+    let slug = server.add("张三");
+    let path = format!("/{slug}/api/restart-elevated");
+    let elevation = || server.get(&format!("/{slug}/api/state")).body["capabilities"]["elevation"].clone();
+    assert_ne!(elevation(), "can");
+    assert_eq!(server.send("POST", &path, json!({})).body["code"], "no_elevation");
+    if elevation() == "has" {
+        return; // GitHub's Windows runners are administrators.
+    }
+
+    let (asked, answer) = (Arc::new(AtomicUsize::new(0)), Arc::new(std::sync::Mutex::new(Err(maacpfs::server::emulator::DECLINED))));
+    let (count, answers) = (asked.clone(), answer.clone());
+    *server.app.elevate.lock().unwrap() = Some(Arc::new(move || {
+        count.fetch_add(1, Ordering::SeqCst);
+        answers.lock().unwrap().map_err(std::io::Error::from_raw_os_error)
+    }));
+    assert_eq!(elevation(), "can");
+    assert_eq!(from_another_device(port, "POST", &path, None, Some("{}")).0, 403);
+    assert_eq!(asked.load(Ordering::SeqCst), 0, "never asked for another device");
+    let declined = server.send("POST", &path, json!({}));
+    assert_eq!((declined.status, declined.body["code"].clone()), (409, json!("elevation_declined")));
+    assert_eq!(server.get("/api/instances").status, 200, "it goes on");
+
+    server.install_fake();
+    server.set_list(&slug, json!([{"type": "Custom", "name": "等一下", "params": {"task_names": ["Wait"], "sleep_ms": 20000}}]));
+    server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"}));
+    server.wait_for(&slug, "running");
+    assert_eq!(server.send("POST", &path, json!({})).status, 409);
+    assert_eq!(asked.load(Ordering::SeqCst), 1, "not during a run");
+    server.send("POST", &format!("/{slug}/api/stop"), json!({}));
+    server.wait_for(&slug, "idle");
+
+    *answer.lock().unwrap() = Ok(());
+    assert_eq!(server.send("POST", &path, json!({})).body, json!({"ok": true}));
+    let app = server.app.clone();
+    let ended = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async move { tokio::time::timeout(Duration::from_secs(2), app.quit.notified()).await });
+    assert!(ended.is_ok(), "the server is told to end");
 }

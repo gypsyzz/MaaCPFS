@@ -27,10 +27,44 @@ use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, Wind
 pub const HIDDEN: &str = "--hidden";
 /// Set for the program started after the app's own update: the process id of the old one, to wait for.
 const AFTER_UPDATE: &str = "MAACPFS_AFTER_UPDATE";
+/// The same for the program started with administrator rights, which gets no environment of ours: `--after=<process id>`,
+/// and the data folder, `--data=<folder>`, as the administrator may be another account with folders of its own.
+const AFTER: &str = "--after=";
+const DATA: &str = "--data=";
+
+/// How the app was started: what its own arguments say.
+#[derive(Debug, Default, PartialEq)]
+struct Start {
+    hidden: bool,
+    after: Option<u32>,
+    data: Option<PathBuf>,
+}
+
+/// The app's arguments; none when there is any other one: then this is the command line.
+fn start_of(arguments: &[std::ffi::OsString]) -> Option<Start> {
+    let mut start = Start::default();
+    for argument in arguments {
+        let argument = argument.to_str()?;
+        if argument == HIDDEN {
+            start.hidden = true;
+        } else if let Some(pid) = argument.strip_prefix(AFTER) {
+            start.after = Some(pid.parse().ok()?);
+        } else {
+            start.data = Some(PathBuf::from(argument.strip_prefix(DATA).filter(|folder| !folder.is_empty())?));
+        }
+    }
+    Some(start)
+}
+
+/// The arguments for the program started with administrator rights in place of this one.
+#[cfg(any(windows, test))]
+fn elevated_arguments(pid: u32, data: &Path, hidden: bool) -> String {
+    format!("{AFTER}{pid} \"{DATA}{}\"{}", data.display(), if hidden { format!(" {HIDDEN}") } else { String::new() })
+}
 
 fn main() -> ExitCode {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
-    if !arguments.is_empty() && arguments != [HIDDEN] {
+    let Some(start) = start_of(&arguments) else {
         maacpfs::platform::attach_parent_console();
         return match maacpfs::cli::main() {
             Ok(code) => code,
@@ -39,10 +73,13 @@ fn main() -> ExitCode {
                 ExitCode::FAILURE
             }
         };
-    }
+    };
     utf8_text();
+    if let Some(pid) = start.after {
+        maacpfs::platform::wait_for_exit(pid, Duration::from_secs(30));
+    }
     wait_for_old();
-    run(!arguments.is_empty());
+    run(start);
     ExitCode::SUCCESS
 }
 
@@ -275,8 +312,19 @@ pub fn quit(app: &AppHandle) {
     });
 }
 
-fn run(hidden: bool) {
-    let data = maacpfs::server::default_data();
+/// 以管理员身份重启 on the page: this program again with administrator rights, its window as this one's.
+#[cfg(windows)]
+fn offer_elevation(app: &AppHandle, data: &Path) {
+    let (app, data) = (app.clone(), data.to_owned());
+    maacpfs::server::app::set_elevate(std::sync::Arc::new(move || {
+        let hidden = app.get_webview_window("main").is_none_or(|window| !window.is_visible().unwrap_or(false));
+        maacpfs::server::emulator::start_elevated(&std::env::current_exe()?, &elevated_arguments(std::process::id(), &data, hidden))
+    }));
+}
+
+fn run(start: Start) {
+    let hidden = start.hidden;
+    let data = start.data.unwrap_or_else(maacpfs::server::default_data);
     texts::choose(maacpfs::server::page::machine_ui(&data).0);
     let base = base_of(&data);
     let own = !answers(&base);
@@ -299,6 +347,8 @@ fn run(hidden: bool) {
             on_server(&handle, "main", WebviewUrl::App("index.html".into())).title("MaaCPFS").inner_size(1280.0, 860.0).min_inner_size(400.0, 480.0).visible(!hidden).build()?;
             tray::build(&handle)?;
             if own {
+                #[cfg(windows)]
+                offer_elevation(&handle, &data);
                 serve_here(handle.clone(), data.clone());
             }
             let base = base.clone();
@@ -321,5 +371,30 @@ fn run(hidden: bool) {
             }
         }),
         Err(error) => eprintln!("the app cannot start: {error}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn start(arguments: &[&str]) -> Option<Start> {
+        start_of(&arguments.iter().map(Into::into).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn the_app_or_the_command_line() {
+        assert_eq!(start(&[]), Some(Start::default()));
+        assert_eq!(start(&["--hidden"]), Some(Start { hidden: true, ..Start::default() }));
+        assert_eq!(start(&["--after=4711", "--data=C:\\My Games\\MaaCPFS\\data"]), Some(Start { hidden: false, after: Some(4711), data: Some("C:\\My Games\\MaaCPFS\\data".into()) }));
+        for line in [&["serve"][..], &["--version"], &["--hidden", "serve"], &["--after=x"], &["--data="], &["serve", "--data", "x"]] {
+            assert_eq!(start(line), None, "{line:?}: the command line's");
+        }
+    }
+
+    #[test]
+    fn the_arguments_for_the_program_as_administrator() {
+        assert_eq!(elevated_arguments(7, Path::new("/a b/data"), true), "--after=7 \"--data=/a b/data\" --hidden");
+        assert_eq!(elevated_arguments(7, Path::new("/a/data"), false), "--after=7 \"--data=/a/data\"");
     }
 }

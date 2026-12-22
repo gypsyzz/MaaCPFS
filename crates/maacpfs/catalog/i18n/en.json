@@ -584,5 +584,9 @@
   "settings.emulator.mumu_placeholder": "Example: C:\\Program Files\\Netease\\MuMuPlayer",
   "settings.emulator.ld_placeholder": "Example: C:\\leidian\\LDPlayer9",
   "settings.emulator.wait_help": "At most this long: the run goes on as soon as Android has booted.",
-  "settings.connection.preset_help_windows": "How the device is reached: an adb device (an emulator, for example), or the Arknights PC client."
+  "settings.connection.preset_help_windows": "How the device is reached: an adb device (an emulator, for example), or the Arknights PC client.",
+  "settings.window.need_admin": "PC connection requires administrator privileges.",
+  "settings.window.restart_admin": "Restart as administrator",
+  "settings.window.restarting_admin": "Restarting as administrator…",
+  "settings.window.admin_declined": "The permission was not given; MaaCPFS was not restarted."
 }

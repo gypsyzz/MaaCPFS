@@ -490,6 +490,7 @@ class RunStore extends Emitter {
   container = $state.raw<{configured: boolean; available?: boolean} | null>(null);
   containerAvailable = $state(false); // docker is there to choose one under 设置 → 容器 (DESIGN 9.2)
   touch = $state(false); // touch input from the screenshot panel is allowed (DESIGN 9.3)
+  elevation = $state<string | null>(null); // administrator rights on Windows: has, can (be asked for here), cannot
   deviceKind = $state("adb"); // what the profile runs on: adb, or window (the game's Windows client)
   system = $state(""); // the server's system: windows, macos, linux (SPEC 5.5 capabilities)
   devicePower = $state(false); // the device is started and stopped by the server: container, Waydroid, emulator
@@ -541,6 +542,7 @@ class RunStore extends Emitter {
     this.containerAvailable = Boolean(doc.container && doc.container.available);
     this.touch = doc.touch === true;
     if (doc.capabilities && typeof doc.capabilities.system === "string") this.system = doc.capabilities.system;
+    this.elevation = (doc.capabilities && doc.capabilities.elevation) || null;
     this.deviceKind = (doc.capabilities && doc.capabilities.kind) || "adb";
     this.devicePower = Boolean(doc.capabilities && doc.capabilities.device_power);
     this.setupHint = doc.setup_hint === true;

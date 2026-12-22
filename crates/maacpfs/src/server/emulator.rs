@@ -442,6 +442,9 @@ pub async fn stop(config: &Value) -> Result<Option<String>, String> {
     }
 }
 
+/// Windows' error number when the user did not allow a start with administrator rights (`ERROR_CANCELLED`).
+pub const DECLINED: i32 = 1223;
+
 /// A running emulator, as `GET /api/emulators` lists it.
 pub struct Found {
     pub emulator: Emulator,
@@ -473,7 +476,7 @@ pub fn running() -> Vec<Found> {
     found
 }
 
-pub use system::{close_window_of, kill, processes};
+pub use system::{close_window_of, elevated, kill, processes, start_elevated};
 
 #[cfg(windows)]
 mod system {
@@ -596,13 +599,24 @@ mod system {
     /// Opens a program or a shortcut (`.lnk`) with its arguments as typed, as Explorer does (MAA's GUI too): no command
     /// line of `cmd`, whose quoting and special characters are its own.
     pub fn start(program: &std::path::Path, arguments: &str) -> std::io::Result<()> {
+        open(program, arguments, None)
+    }
+
+    /// The same with administrator rights: Windows asks the user first, and this returns once they have answered
+    /// (`super::DECLINED` when they said no).
+    pub fn start_elevated(program: &std::path::Path, arguments: &str) -> std::io::Result<()> {
+        open(program, arguments, Some("runas"))
+    }
+
+    fn open(program: &std::path::Path, arguments: &str, verb: Option<&str>) -> std::io::Result<()> {
         use std::os::windows::ffi::OsStrExt;
         use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
         let file: Vec<u16> = program.as_os_str().encode_wide().chain([0]).collect();
         let words: Vec<u16> = arguments.encode_utf16().chain([0]).collect();
+        let verb: Option<Vec<u16>> = verb.map(|verb| verb.encode_utf16().chain([0]).collect());
         let folder: Vec<u16> = program.parent().unwrap_or(program).as_os_str().encode_wide().chain([0]).collect();
         // Above 32: started; else an error number of its own.
-        let answer = unsafe { ShellExecuteW(std::ptr::null_mut(), std::ptr::null(), file.as_ptr(), words.as_ptr(), folder.as_ptr(), SW_SHOWNORMAL) } as usize;
+        let answer = unsafe { ShellExecuteW(std::ptr::null_mut(), verb.as_ref().map_or(std::ptr::null(), |verb| verb.as_ptr()), file.as_ptr(), words.as_ptr(), folder.as_ptr(), SW_SHOWNORMAL) } as usize;
         if answer > 32 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
     }
 
@@ -641,6 +655,10 @@ mod system {
 
     pub fn start(_program: &std::path::Path, _arguments: &str) -> std::io::Result<()> {
         Err(std::io::Error::other("emulators are started on Windows only"))
+    }
+
+    pub fn start_elevated(_program: &std::path::Path, _arguments: &str) -> std::io::Result<()> {
+        Err(std::io::Error::other("only on Windows"))
     }
 
     pub fn elevated() -> bool {

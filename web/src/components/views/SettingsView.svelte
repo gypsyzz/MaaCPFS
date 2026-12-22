@@ -107,6 +107,22 @@
   const owner = onThisMachine(location.hostname);
   const LOCAL_ONLY = "settings.local_only";
 
+  // 以管理员身份重启, as MAA's GUI offers for the PC client: Windows asks on the computer itself, then the server ends and
+  // the new one takes its place.
+  let elevating = $state(false);
+
+  async function restartElevated() {
+    elevating = true;
+    try {
+      if (await config.flush()) await post("/api/restart-elevated");
+      else elevating = false;
+    } catch (error: any) {
+      elevating = false;
+      const declined = Boolean(error.body) && error.body.code === "elevation_declined";
+      toast(declined ? t("settings.window.admin_declined") : errorText(error), declined ? "warn" : "error");
+    }
+  }
+
   // The controls built again from the current config, where the reader was.
   function rebuild() {
     const top = content.scrollTop;
@@ -659,6 +675,12 @@
             {#snippet children(id)}{@render select("connection.preset", presetChoices(runState.system, preset).map((option: string) => (option === "PC" ? {value: option, key: "settings.connection.preset_pc"} : {value: option, text: option})), id, (next) => (preset = next))}{/snippet}
           </Row>
           {#if preset === "PC"}
+            {#if runState.elevation === "can" || runState.elevation === "cannot"}
+              <div class="admin-note">
+                <p class="help">{t("settings.window.need_admin")}</p>
+                {#if runState.elevation === "can" && owner}<button type="button" class="btn" disabled={elevating || !runState.idle} onclick={restartElevated}>{t(elevating ? "settings.window.restarting_admin" : "settings.window.restart_admin")}</button>{/if}
+              </div>
+            {/if}
             <Row path="window.screencap" labelKey="settings.window.screencap" helpKey={Number(live("window.mouse")) === 256 ? "settings.window.printwindow_only" : undefined} error={errors["window.screencap"]}>
               {#snippet children(id)}{@render methodSelect("window.screencap", WINDOW_METHODS.screencap, id, Number(live("window.mouse")) === 256)}{/snippet}
             </Row>

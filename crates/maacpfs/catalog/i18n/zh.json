@@ -584,5 +584,9 @@
   "settings.emulator.mumu_placeholder": "示例：C:\\Program Files\\Netease\\MuMuPlayer",
   "settings.emulator.ld_placeholder": "示例：C:\\leidian\\LDPlayer9",
   "settings.emulator.wait_help": "最长等待时间；Android 启动完成后立即继续。",
-  "settings.connection.preset_help_windows": "连接方式：adb 设备（模拟器等），或明日方舟 PC 端。"
+  "settings.connection.preset_help_windows": "连接方式：adb 设备（模拟器等），或明日方舟 PC 端。",
+  "settings.window.need_admin": "PC 端连接需要管理员权限。",
+  "settings.window.restart_admin": "以管理员身份重启",
+  "settings.window.restarting_admin": "正在以管理员身份重启……",
+  "settings.window.admin_declined": "未获得管理员权限，MaaCPFS 没有重启。"
 }

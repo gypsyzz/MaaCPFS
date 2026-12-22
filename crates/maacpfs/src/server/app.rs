@@ -123,8 +123,19 @@ impl ServerSettings {
     }
 }
 
+/// Starts this program again with administrator rights, for the game's Windows client: the app sets it on Windows
+/// (`set_elevate`), as only it knows how it was started. It returns when the user has answered Windows' question.
+pub type Elevate = Arc<dyn Fn() -> std::io::Result<()> + Send + Sync>;
+
+static ELEVATE: std::sync::OnceLock<Elevate> = std::sync::OnceLock::new();
+
+pub fn set_elevate(elevate: Elevate) {
+    let _ = ELEVATE.set(elevate);
+}
+
 pub struct App {
     pub data: PathBuf,
+    pub elevate: std::sync::Mutex<Option<Elevate>>,
     pub boot: String,
     /// True once the server is shutting down: the event streams end, so that the graceful shutdown can finish.
     pub shutdown: tokio::sync::watch::Sender<bool>,
@@ -186,6 +197,7 @@ impl App {
         }
         Arc::new(App {
             data: data.to_owned(),
+            elevate: std::sync::Mutex::new(ELEVATE.get().cloned()),
             boot: random_id(),
             shutdown: tokio::sync::watch::Sender::new(false),
             password: std::sync::RwLock::new(settings.password.clone()),
@@ -318,7 +330,21 @@ impl App {
             "core_patch": core_patch,
             "system": std::env::consts::OS,
             "kind": if config["connection"]["preset"] == "PC" { "window" } else { "adb" },
+            "elevation": self.elevation(),
         })
+    }
+
+    /// Administrator rights, which the game's Windows client needs: `has`, `can` (this program can ask for them),
+    /// `cannot`; null where there is no such client.
+    fn elevation(&self) -> Option<&'static str> {
+        let can = self.elevate.lock().expect("elevate lock").is_some();
+        if emulator::elevated() {
+            Some("has")
+        } else if can {
+            Some("can")
+        } else {
+            cfg!(windows).then_some("cannot")
+        }
     }
 }
 
@@ -1051,6 +1077,32 @@ async fn emulators(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) 
     Ok(axum::Json(json!({"supported": cfg!(windows), "emulators": listed})).into_response())
 }
 
+/// `POST /api/restart-elevated`: this program again with administrator rights, for the game's Windows client, as MAA's GUI
+/// offers. Only from this machine, where Windows asks the user, and not during a run. The server ends once the new
+/// program has been started; that one waits for it.
+async fn restart_elevated(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, peer: Option<axum::Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>, headers: HeaderMap) -> ApiResult<Response> {
+    app.profile(&slug)?;
+    if !auth::is_local(peer.map(|peer| peer.0.0), host_of(&headers)) {
+        return Err(ApiError::new(403, "only on the computer MaaCPFS runs on: Windows asks for permission there").code("local_only"));
+    }
+    let elevate = app.elevate.lock().expect("elevate lock").clone();
+    let Some(elevate) = elevate.filter(|_| app.elevation() == Some("can")) else {
+        return Err(ApiError::conflict("this program cannot restart itself as administrator; start it so by hand").code("no_elevation"));
+    };
+    if let Some(busy) = app.listed().iter().find(|profile| !profile.is_idle()) {
+        return Err(ApiError::conflict(format!("a run is active ({}); restart when it has ended", busy.name())));
+    }
+    match tokio::task::spawn_blocking(move || elevate()).await {
+        Ok(Ok(())) => {
+            app.quit.notify_one();
+            Ok(axum::Json(json!({"ok": true})).into_response())
+        }
+        Ok(Err(error)) if error.raw_os_error() == Some(emulator::DECLINED) => Err(ApiError::conflict("the permission was not given").code("elevation_declined")),
+        Ok(Err(error)) => Err(ApiError::new(500, format!("cannot restart as administrator: {error}"))),
+        Err(error) => Err(ApiError::new(500, format!("cannot restart as administrator: {error}"))),
+    }
+}
+
 async fn connection_test(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     let config = profile.store.lock().await.config().clone();
@@ -1283,6 +1335,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/{slug}/api/about", get(about))
         .route("/{slug}/api/connection/test", post(connection_test))
         .route("/{slug}/api/emulators", get(emulators))
+        .route("/{slug}/api/restart-elevated", post(restart_elevated))
         .route("/{slug}/api/screenshot.png", get(screenshot))
         .route("/{slug}/api/touch", post(touch))
         .route("/{slug}/api/{*rest}", axum::routing::any(not_found))
