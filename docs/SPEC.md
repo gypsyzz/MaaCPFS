@@ -440,6 +440,8 @@ After M4, `v0.1.0` was published by the release workflow (six packages, each wit
 
 `v0.1.1` (2026-12-22) closes the Linux side: M1 to M4 with what testing 0.1.0 showed (touch input always on; 设置 → 界面 for the machine's own screens; 多用户模式, off by default, with one user and `/` straight to 一键长草; one LAN address, no QR codes; a UTF-8 character set for the app; 更新 MaaCore bringing the resources at the first install; 牛杂 asking again after an update; a daily release check). Windows (M5) comes next.
 
+`v0.1.2` (2026-12-22) carries the first Windows packages, as test builds, so that they can be tried on a real Windows PC (M5's plan, steps 2 to 5). The patched MaaCore for Windows is built but not published yet: until then a Windows install takes MAA's own library, without the crafting functions.
+
 Not seen yet in M4: the AppImage's own update from a real release (it needs a release newer than 0.1.0), the aarch64 packages running, the tray on desktops other than GNOME, a phone scanning the QR codes. Not built: the first run does not show MaaCore's size before its download, and does not find or download adb (with M5, where MAA's own package brings adb).
 
 M5's plan (2026-12-22), in this order, each step checked on GitHub's Windows runners and, from step 2 on, on a Windows PC:

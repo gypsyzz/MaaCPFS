@@ -28,7 +28,7 @@ The design is in [docs/SPEC.md](docs/SPEC.md).
 | M2 | Patched MaaCore (Linux) | done |
 | M3 | Server and page (Linux) | done |
 | M4 | App and packages (Linux) | done: the Linux side is complete with 0.1.1 |
-| M5 | Windows | |
+| M5 | Windows | test builds since 0.1.2, not yet tried on a real PC |
 | M6 | macOS | |
 
 All three systems are built and tested on GitHub Actions from the start, with a stand-in for MaaCore; it is started by hand when a milestone is done, not on every push.
@@ -37,6 +37,7 @@ All three systems are built and tested on GitHub Actions from the start, with a 
 
 Each release has, for x86-64 and for aarch64:
 
+- `MaaCPFS-<version>-windows-<arch>.zip` (a test build): unpack it anywhere and start `MaaCPFS.exe`; everything it keeps is in the `data` folder beside it. `MaaCPFS-<version>-windows-<arch>-setup.exe` installs it for the current user instead. The programs are not signed, so Windows shows a SmartScreen warning.
 - `MaaCPFS-<version>-linux-<arch>.AppImage`: the app with its server inside. Nothing to install: make it executable and start it. It updates itself from 设置 → 软件更新.
 - a `.deb` of the same app, for Debian and Ubuntu; the package manager updates it.
 - `maacpfs-<version>-linux-<arch>.tar.gz`: the server without the app, for a machine without a screen. `./install.sh` puts it into `~/.local/bin` and starts the systemd user unit `maacpfs.service` (`--uninstall` takes both away; the data stays). It updates itself from the page too.
