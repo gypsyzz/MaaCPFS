@@ -225,6 +225,7 @@
   "shot.container_off": "Device not running",
   "shot.empty": "Taking a screenshot…",
   "shot.title": "Screenshot",
+  "shot.touch_off": "Tapping the game through the picture is off: on the computer running MaaCPFS, Settings of this machine → Touching the device (without the app: maacpfs config set touch true).",
   "update.help": "Updates MaaCore (MAA's package and our patched library) and the resources; their output appears below. Not available while a run is active.",
   "update.log_title": "Update output",
   "update.hot-update": "Resource update",

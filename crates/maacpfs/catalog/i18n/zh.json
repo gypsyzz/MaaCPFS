@@ -225,6 +225,7 @@
   "shot.container_off": "设备未运行",
   "shot.empty": "正在获取截图……",
   "shot.title": "截图",
+  "shot.touch_off": "点按截图操作设备未开启：在运行 MaaCPFS 的电脑上，本机设置 → 操作设备（没有应用时：maacpfs config set touch true）。",
   "update.help": "更新 MaaCore（MAA 的安装包和我们的补丁库）与资源，输出显示在下方；有任务运行时不可用。",
   "update.log_title": "更新输出",
   "update.hot-update": "资源更新",
