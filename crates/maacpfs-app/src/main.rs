@@ -259,7 +259,7 @@ fn run(hidden: bool) {
     let own = !answers(&base);
     let built = tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _arguments, _folder| show(app)))
-        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![HIDDEN])))
+        .plugin(tauri_plugin_autostart::Builder::new().app_name("MaaCPFS").args([HIDDEN]).build())
         .plugin(tauri_plugin_opener::init())
         .manage(Server { data: data.clone(), base: Mutex::new(base.clone()), own, quitting: AtomicBool::new(false) })
         .on_window_event(|window, event| {
