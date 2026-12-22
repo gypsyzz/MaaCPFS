@@ -94,10 +94,10 @@ test("container names as the server takes them, checked at their field first", (
 });
 
 test("the settings after a change: the answer's, the shown ones it lacks, a key sent as null gone", () => {
-  const previous = {host: "127.0.0.1", port: 7311, docker: "docker", touch: false};
-  assert.deepEqual(nextSettings(previous, {touch: true}, {port: 7311, touch: true}), {host: "127.0.0.1", port: 7311, docker: "docker", touch: true});
-  assert.deepEqual(nextSettings(previous, {docker: null}, {port: 7311}), {host: "127.0.0.1", port: 7311, touch: false});
-  assert.deepEqual(nextSettings(previous, {host: "0.0.0.0"}, null), {host: "0.0.0.0", port: 7311, docker: "docker", touch: false}, "no answer to go by");
+  const previous = {host: "127.0.0.1", port: 7311, docker: "docker", main: "zhangsan"};
+  assert.deepEqual(nextSettings(previous, {main: "lisi"}, {port: 7311, main: "lisi"}), {host: "127.0.0.1", port: 7311, docker: "docker", main: "lisi"});
+  assert.deepEqual(nextSettings(previous, {docker: null}, {port: 7311}), {host: "127.0.0.1", port: 7311, main: "zhangsan"});
+  assert.deepEqual(nextSettings(previous, {host: "0.0.0.0"}, null), {host: "0.0.0.0", port: 7311, docker: "docker", main: "zhangsan"}, "no answer to go by");
 });
 
 test("a restart: the server has to go away first, then answer again", async () => {
@@ -171,7 +171,7 @@ test("the strings the local page uses are in the catalog", async () => {
   const used = new Set<string>();
   for (const text of Object.values(sources)) for (const match of text.matchAll(/["`](local\.[a-z_.]+)["`]/g)) used.add(match[1]);
   // Keys built from parts: local.<section>.title, local.password.<problem>, local.<save state>, local.commands.<program>.
-  for (const key of ["remote", "password", "port", "touch", "profiles", "commands", "advanced"]) used.add(`local.${key}.title`);
+  for (const key of ["remote", "password", "port", "profiles", "commands", "advanced"]) used.add(`local.${key}.title`);
   for (const key of ["length", "mismatch"]) used.add(`local.password.${key}`);
   for (const key of ["saving", "saved", "failed"]) used.add(`local.${key}`);
   for (const key of ["docker", "waydroid", "systemd_run"]) used.add(`local.commands.${key}`);

@@ -13,7 +13,6 @@
   import {containerNameUsable, containersValue, listText, listValue, nextSettings, optionalText, portValue, remoteOn, remoteUrls, waitForRestart} from "../../lib/local";
   import Dialogs from "../Dialogs.svelte";
   import Icon from "../Icon.svelte";
-  import Check from "../views/settings/Check.svelte";
   import Row from "../views/settings/Row.svelte";
   import LocalSection from "./LocalSection.svelte";
   import PasswordSection from "./PasswordSection.svelte";
@@ -225,11 +224,6 @@
       <Row path="port" labelKey="local.port.label" helpKey="local.port.help" error={errors.port}>
         {#snippet children(id)}<input type="number" class="input input-number" {id} min="1024" max="65535" step="1" inputmode="numeric" aria-invalid={errors.port ? "true" : undefined} value={texts.port} oninput={(event) => (texts.port = event.currentTarget.value)} onchange={savePort} />{/snippet}
       </Row>
-    </LocalSection>
-
-    <LocalSection key="touch">
-      <Check path="touch" labelKey="local.touch.label" checked={settings.touch === true} error={errors.touch} onchange={(checked) => save({touch: checked})} />
-      <div class="notice notice-warn"><Icon name="warn" size={16} /><span>{t("local.touch.warning")}</span></div>
     </LocalSection>
 
     <ProfilesSection {profiles} main={typeof settings.main === "string" ? settings.main : null} mainError={errors.main} {ask} {save} onChanged={() => loadProfiles().then(() => fill("containers")).catch(() => {})} />

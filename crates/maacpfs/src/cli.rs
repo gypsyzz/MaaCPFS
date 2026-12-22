@@ -96,7 +96,7 @@ enum Command {
 enum ConfigAction {
     /// The settings, the LAN addresses and whether a password is set.
     Show,
-    /// One setting: host, port, allowed_hosts, main, touch, docker, waydroid, systemd_run, containers, activity_url,
+    /// One setting: host, port, allowed_hosts, main, docker, waydroid, systemd_run, containers, activity_url,
     /// copilot_url or stage_table_urls. The value is JSON when it parses as JSON, else text; `null` removes it.
     Set { key: String, value: String },
     /// The page's password, read as one line from the standard input; `--remove` takes it away.

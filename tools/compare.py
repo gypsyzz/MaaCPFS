@@ -220,6 +220,7 @@ PATCH_PARAMS: list[str] = []
 # Differences that are meant, each with its reason; any other is a fault to fix or to write down here.
 INTENDED = [
     (r"^/api/state\.capabilities:", "what MaaCPFS adds (SPEC 5.5)"),
+    (r"^/api/state\.touch:", "touch input is always on in MaaCPFS, not a setting (SPEC 5.4)"),
     (r"(^/api/(state|about|webui)\.version|^/api/versions\.webui): ", "the program's own version"),
     (r"^/api/state\.(enabled|next_timer):", "migrate switches every timer off (SPEC 13)"),
     (r"^/api/niuza\.error:", "another HTTP library's wording of the same refused connection"),

@@ -101,7 +101,6 @@ fn settings_doc(app: &App) -> Value {
         ("port", json!(settings.port)),
         ("allowed_hosts", json!(settings.allowed_hosts)),
         ("main", json!(settings.main)),
-        ("touch", json!(settings.touch)),
         ("docker", json!(settings.docker)),
         ("waydroid", json!(settings.waydroid)),
         ("systemd_run", json!(settings.systemd_run)),
@@ -158,7 +157,7 @@ fn text(value: &Value, key: &str) -> ApiResult<String> {
 
 /// What each local setting may hold; `profile` says whether a slug is a profile's.
 pub fn check(key: &str, value: &Value, profile: &dyn Fn(&str) -> bool) -> ApiResult<()> {
-    const KEYS: [&str; 12] = ["host", "port", "allowed_hosts", "stage_table_urls", "touch", "main", "docker", "waydroid", "systemd_run", "activity_url", "copilot_url", "containers"];
+    const KEYS: [&str; 11] = ["host", "port", "allowed_hosts", "stage_table_urls", "main", "docker", "waydroid", "systemd_run", "activity_url", "copilot_url", "containers"];
     // null takes a setting away: back to its default.
     if value.is_null() && KEYS.contains(&key) {
         return Ok(());
@@ -181,11 +180,6 @@ pub fn check(key: &str, value: &Value, profile: &dyn Fn(&str) -> bool) -> ApiRes
         "allowed_hosts" | "stage_table_urls" => {
             if !value.as_array().is_some_and(|items| items.len() <= 32 && items.iter().all(|item| item.as_str().is_some_and(|text| !text.is_empty() && text.len() <= 255 && !text.chars().any(char::is_whitespace)))) {
                 return Err(ApiError::invalid(format!("{key} must be a list of names"), key));
-            }
-        }
-        "touch" => {
-            if !value.is_boolean() {
-                return Err(ApiError::invalid("touch must be true or false", key));
             }
         }
         "main" => {

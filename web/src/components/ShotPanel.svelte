@@ -390,7 +390,5 @@
       <span class="shot-mark" hidden bind:this={mark}></span>
     </div>
     <p class={["shot-message", "muted", message && message.error && "error-text"]} hidden={!message}>{message ? (message.key ? t(message.key) : message.text) : ""}</p>
-    <!-- Touch is a setting of the machine that runs MaaCPFS, not of the page: say where it is. -->
-    <p class="shot-touch-off muted" hidden={touchEnabled || !imageShown}>{t("shot.touch_off")}</p>
   </div>
 </section>

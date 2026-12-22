@@ -39,26 +39,21 @@ impl Answer {
 }
 
 fn start() -> Server {
-    start_with(false)
-}
-
-/// `touch`: the screenshot panel's input allowed (server.json).
-fn start_with(touch: bool) -> Server {
-    start_full(touch, "http://127.0.0.1:9/activity.json", "http://127.0.0.1:9")
+    start_full("http://127.0.0.1:9/activity.json", "http://127.0.0.1:9")
 }
 
 /// With the addresses of MAA's activity list and of prts.plus (by default nothing answers there).
-fn start_full(touch: bool, activity_url: &str, copilot_url: &str) -> Server {
-    start_custom(touch, activity_url, copilot_url, |_| {})
+fn start_full(activity_url: &str, copilot_url: &str) -> Server {
+    start_custom(activity_url, copilot_url, |_| {})
 }
 
 /// With the settings changed by `change` too.
-fn start_custom(touch: bool, activity_url: &str, copilot_url: &str, change: impl FnOnce(&mut ServerSettings)) -> Server {
+fn start_custom(activity_url: &str, copilot_url: &str, change: impl FnOnce(&mut ServerSettings)) -> Server {
     let data = tempfile::tempdir().unwrap();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     listener.set_nonblocking(true).unwrap();
-    let mut settings = ServerSettings { host: "127.0.0.1".into(), port, touch, activity_url: activity_url.into(), copilot_url: copilot_url.into(), stage_table_urls: vec![format!("{copilot_url}/stage_table.json")], ..ServerSettings::default() };
+    let mut settings = ServerSettings { host: "127.0.0.1".into(), port, activity_url: activity_url.into(), copilot_url: copilot_url.into(), stage_table_urls: vec![format!("{copilot_url}/stage_table.json")], ..ServerSettings::default() };
     // Never the real servers: a test that updates gives its stand-in.
     settings.update_sources = maacpfs::server::update::Sources { maa_api: "http://127.0.0.1:9/maa-api".into(), github_api: "http://127.0.0.1:9/github".into(), resource_zip: "http://127.0.0.1:9/main.zip".into(), resource_version: "http://127.0.0.1:9/version.json".into(), ..Default::default() };
     change(&mut settings);
@@ -643,20 +638,15 @@ fn fake_adb(folder: &std::path::Path) -> std::path::PathBuf {
 #[cfg(unix)]
 #[test]
 fn the_device_through_adb() {
-    for touch in [false, true] {
-        let server = start_with(touch);
+    {
+        let server = start();
         let slug = server.add("张三");
         let folder = tempfile::tempdir().unwrap();
         let adb = fake_adb(folder.path());
         let config = server.get(&format!("/{slug}/api/config")).body;
         server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"connection": {"adb_path": adb, "address": "127.0.0.1:16384"}}, "rev": config["rev"]}));
         let tap = json!({"action": "tap", "x": 100, "y": 200});
-        if !touch {
-            let refused = server.send("POST", &format!("/{slug}/api/touch"), tap.clone());
-            assert_eq!(refused.status, 403);
-            assert_eq!(server.get(&format!("/{slug}/api/state")).body["touch"], false);
-            continue;
-        }
+        assert_eq!(server.get(&format!("/{slug}/api/state")).body["touch"], true, "touch input is always on");
         let tested = server.send("POST", &format!("/{slug}/api/connection/test"), json!({}));
         assert_eq!(tested.body["ok"], true, "{}", tested.body);
         let names: Vec<&str> = tested.body["steps"].as_array().unwrap().iter().map(|step| step["name"].as_str().unwrap()).collect();
@@ -705,7 +695,7 @@ use axum::response::IntoResponse;
 #[test]
 fn niuza_entries_and_copilot() {
     let web = fake_web();
-    let server = start_full(false, &format!("{web}/activity.json"), &web);
+    let server = start_full(&format!("{web}/activity.json"), &web);
     let slug = server.add("张三");
     server.install_fake();
     std::fs::create_dir_all(server.data.path().join("core/v0/resource/tasks")).unwrap();
@@ -756,7 +746,7 @@ fn niuza_entries_and_copilot() {
 #[test]
 fn option_sources() {
     let web = fake_web();
-    let server = start_full(false, &format!("{web}/activity.json"), &web);
+    let server = start_full(&format!("{web}/activity.json"), &web);
     let slug = server.add("张三");
     assert_eq!(server.get(&format!("/{slug}/api/options/operators")).body, json!({"options": [], "available": false}), "nothing installed");
     server.install_fake();
@@ -837,7 +827,7 @@ esac
 fn the_device_container() {
     let folder = tempfile::tempdir().unwrap();
     let (docker, adb) = (fake_docker(folder.path()), fake_adb(folder.path()));
-    let server = start_custom(false, "http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.docker = docker.display().to_string());
+    let server = start_custom("http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.docker = docker.display().to_string());
     let slug = server.add("张三");
     server.install_fake();
     let listed = server.get(&format!("/{slug}/api/containers")).body;
@@ -927,7 +917,7 @@ fn fake_waydroid(folder: &std::path::Path) -> (std::path::PathBuf, std::path::Pa
 fn waydroid_as_the_device() {
     let folder = tempfile::tempdir().unwrap();
     let ((waydroid, systemd_run), adb) = (fake_waydroid(folder.path()), fake_adb(folder.path()));
-    let server = start_custom(true, "http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| {
+    let server = start_custom("http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| {
         settings.waydroid = waydroid.display().to_string();
         settings.systemd_run = systemd_run.display().to_string();
     });
@@ -1144,7 +1134,7 @@ impl Server {
 fn updates_of_maacore_and_the_resources() {
     let published = Arc::new(std::sync::Mutex::new(Published { patched: true, bad_digest: true, hours_ago: 48 }));
     let sources = fake_updates(published.clone());
-    let server = start_custom(false, "http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.update_sources = sources);
+    let server = start_custom("http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.update_sources = sources);
     let slug = server.add("张三");
     let core = server.data.path().join("core");
     assert_eq!(server.send("POST", &format!("/{slug}/api/update"), json!({"target": "cli"})).body["field"], "target", "maa-cli is gone");
@@ -1185,7 +1175,7 @@ fn updates_of_maacore_and_the_resources() {
 fn a_young_release_waits_for_its_patched_library() {
     let published = Arc::new(std::sync::Mutex::new(Published { patched: false, bad_digest: false, hours_ago: 1 }));
     let sources = fake_updates(published.clone());
-    let server = start_custom(false, "http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.update_sources = sources);
+    let server = start_custom("http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.update_sources = sources);
     let slug = server.add("张三");
     server.install_fake();
     let core = server.data.path().join("core");
@@ -1208,7 +1198,7 @@ fn a_young_release_waits_for_its_patched_library() {
 fn the_automatic_update() {
     let published = Arc::new(std::sync::Mutex::new(Published { patched: true, bad_digest: false, hours_ago: 48 }));
     let sources = fake_updates(published);
-    let server = start_custom(false, "http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.update_sources = sources);
+    let server = start_custom("http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.update_sources = sources);
     let slug = server.add("张三");
     let state = server.get(&format!("/{slug}/api/state")).body;
     assert_eq!((state["next_update"].clone(), state["maa_update_failed"].clone()), (Value::Null, json!(false)));
@@ -1234,7 +1224,7 @@ fn the_automatic_update() {
 fn the_programs_own_releases() {
     let published = Arc::new(std::sync::Mutex::new(Published { patched: true, bad_digest: false, hours_ago: 48 }));
     let sources = fake_updates(published);
-    let server = start_custom(false, "http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.update_sources = sources);
+    let server = start_custom("http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.update_sources = sources);
     let slug = server.add("张三");
     let before = server.get(&format!("/{slug}/api/webui")).body;
     assert_eq!((before["version"].clone(), before["release"].clone(), before["newer"].clone()), (json!(env!("CARGO_PKG_VERSION")), Value::Null, Value::Null));
@@ -1281,7 +1271,7 @@ fn a_maa_webui_checkout_becomes_profiles() {
     assert_eq!(std::fs::read_dir(profile.join("logs")).unwrap().count(), 3, "the last three days");
     assert!(profile.join("files/infrast/243.json").is_file() && profile.join("copilot/123.json").is_file());
     let server = doc_json(&data.path().join("server.json"));
-    assert_eq!(server, json!({"host": "0.0.0.0", "port": 6001, "allowed_hosts": ["example.lan:6001", "192.0.2.4:6001"], "main": "main", "touch": true, "activity_url": "http://127.0.0.1:9/a.json", "containers": {"main": "android-1"}}));
+    assert_eq!(server, json!({"host": "0.0.0.0", "port": 6001, "allowed_hosts": ["example.lan:6001", "192.0.2.4:6001"], "main": "main", "activity_url": "http://127.0.0.1:9/a.json", "containers": {"main": "android-1"}}));
     assert!(maacpfs::server::migrate::migrate(root, data.path(), None).is_err(), "a data folder in use is refused");
     assert!(root.join("data/state.json").is_file() && doc_json(&root.join("data/state.json"))["timers_enabled"] == true, "the checkout is not changed");
 
@@ -1392,7 +1382,7 @@ fn from_another_device(port: u16, method: &str, path: &str, cookie: Option<&str>
 
 #[test]
 fn the_password_and_the_local_settings() {
-    let server = start_custom(false, "http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| {
+    let server = start_custom("http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| {
         let port = settings.port;
         settings.allowed_hosts.push(format!("maa.example:{port}"));
     });
@@ -1418,8 +1408,9 @@ fn the_password_and_the_local_settings() {
     assert!(settings["addresses"].is_array());
     assert_eq!(from_another_device(port, "GET", "/local/api/settings", None, None).0, 403);
     assert_eq!(local("PUT", "/local/api/settings", Some(json!({"port": 80}))).body["field"], "port");
-    let changed = local("PUT", "/local/api/settings", Some(json!({"touch": true}))).body;
-    assert_eq!((changed["restart"].clone(), changed["settings"]["touch"].clone()), (json!(true), json!(true)));
+    assert_eq!(local("PUT", "/local/api/settings", Some(json!({"touch": true}))).body["field"], "touch", "no such setting any more");
+    let changed = local("PUT", "/local/api/settings", Some(json!({"allowed_hosts": ["maa.example:1"]}))).body;
+    assert_eq!((changed["restart"].clone(), changed["settings"]["allowed_hosts"].clone()), (json!(true), json!(["maa.example:1"])));
 
     // Without a password the page is open, as maa-webui's.
     assert_eq!(from_another_device(port, "GET", &format!("/{slug}/api/state"), None, None).0, 200);
@@ -1550,7 +1541,7 @@ fn every_address_accepts_the_lan_names() {
         eprintln!("no LAN address on this machine: nothing to check");
         return;
     };
-    let server = start_custom(false, "http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.host = "0.0.0.0".into());
+    let server = start_custom("http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.host = "0.0.0.0".into());
     let port: u16 = server.base.rsplit(':').next().unwrap().parse().unwrap();
     let with_host = |host: &str| {
         use std::io::{Read, Write};

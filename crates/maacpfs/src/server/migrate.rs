@@ -44,15 +44,10 @@ struct Instance {
     data: PathBuf,
     port: u16,
     container: Option<String>,
-    touch: bool,
 }
 
 /// The values maa-webui keeps for one instance only (scripts/common.sh `INSTANCE_ONLY_VARS`).
 const INSTANCE_ONLY: [&str; 7] = ["MAA_WEBUI_PORT", "MAA_WEBUI_ALLOWED_HOSTS", "MAA_WEBUI_DATA", "MAA_WEBUI_NAME", "MAA_WEBUI_CONTAINER", "MAA_WEBUI_TOUCH", "MAA_WEBUI_SLUG"];
-
-fn truthy(value: Option<&String>) -> bool {
-    value.is_some_and(|value| matches!(value.trim().to_lowercase().as_str(), "1" | "true" | "yes" | "on"))
-}
 
 fn instances(checkout: &Path, report: &mut Vec<String>) -> Vec<Instance> {
     let main_env = read_env(&checkout.join("local.env"));
@@ -63,7 +58,6 @@ fn instances(checkout: &Path, report: &mut Vec<String>) -> Vec<Instance> {
         data: at(main_env.get("MAA_WEBUI_DATA").map(String::as_str).filter(|data| !data.is_empty()).unwrap_or("data")),
         port: main_env.get("MAA_WEBUI_PORT").and_then(|port| port.parse().ok()).unwrap_or(0),
         container: main_env.get("MAA_WEBUI_CONTAINER").filter(|name| !name.is_empty()).cloned(),
-        touch: truthy(main_env.get("MAA_WEBUI_TOUCH")),
     }];
     let mut extra: Vec<Instance> = Vec::new();
     let mut folders: Vec<PathBuf> = std::fs::read_dir(checkout.join("instances")).into_iter().flatten().flatten().map(|entry| entry.path()).filter(|path| path.join("local.env").is_file()).collect();
@@ -78,7 +72,6 @@ fn instances(checkout: &Path, report: &mut Vec<String>) -> Vec<Instance> {
             data: env.get("MAA_WEBUI_DATA").filter(|data| !data.is_empty()).map(|data| at(data)).unwrap_or_else(|| folder.join("data")),
             port: env.get("MAA_WEBUI_PORT").and_then(|port| port.parse().ok()).unwrap_or(0),
             container: env.get("MAA_WEBUI_CONTAINER").filter(|name| !name.is_empty()).cloned(),
-            touch: truthy(env.get("MAA_WEBUI_TOUCH")),
         });
     }
     // As maa-webui's selector: the main one first, then by port.
@@ -207,10 +200,6 @@ pub fn migrate(checkout: &Path, data: &Path, adopt_core: Option<&Path>) -> anyho
     let allowed: Vec<String> = gateway.get("MAA_WEBUI_GATEWAY_ALLOWED_HOSTS").map(|hosts| hosts.split(',').map(str::trim).filter(|host| !host.is_empty()).map(str::to_owned).collect()).unwrap_or_default();
     settings.insert("allowed_hosts".into(), json!(allowed));
     settings.insert("main".into(), json!(found[0].slug));
-    settings.insert("touch".into(), json!(found[0].touch));
-    if found.iter().any(|instance| instance.touch != found[0].touch) {
-        report.push(format!("touch input is one setting of the server now: {} as for /{} (the instances differed)", if found[0].touch { "on" } else { "off" }, found[0].slug));
-    }
     for (env, key) in [("MAA_WEBUI_ACTIVITY_URL", "activity_url"), ("MAA_WEBUI_COPILOT_URL", "copilot_url"), ("MAA_WEBUI_DOCKER_BIN", "docker")] {
         if let Some(value) = main_env.get(env).filter(|value| !value.is_empty()) {
             settings.insert(key.into(), json!(value));

@@ -1807,8 +1807,7 @@ p.field-drops .drop-part {
   display: none;
 }
 
-.shot-message,
-.shot-touch-off {
+.shot-message {
   margin: 6px 4px;
   font-size: 12px;
   white-space: pre-wrap;

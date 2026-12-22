@@ -50,8 +50,6 @@ pub struct ServerSettings {
     pub allowed_hosts: Vec<String>,
     /// The profile listed first (maa-webui's main instance, after `migrate`).
     pub main: Option<String>,
-    /// Taps, swipes and the back key from the screenshot panel (maa-webui's `MAA_WEBUI_TOUCH`), for every profile.
-    pub touch: bool,
     /// MAA's activity list (牛杂's event entries).
     pub activity_url: String,
     /// prts.plus, where 作业 come from.
@@ -78,7 +76,6 @@ impl Default for ServerSettings {
             port: 6001,
             allowed_hosts: Vec::new(),
             main: None,
-            touch: false,
             activity_url: niuza::DEFAULT_ACTIVITY_URL.into(),
             copilot_url: copilot::DEFAULT_URL.into(),
             stage_table_urls: stagedrops::DEFAULT_URLS.iter().map(|url| (*url).to_owned()).collect(),
@@ -104,7 +101,6 @@ impl ServerSettings {
             }
             settings.allowed_hosts = stored["allowed_hosts"].as_array().into_iter().flatten().filter_map(|host| host.as_str().map(str::to_owned)).collect();
             settings.main = stored["main"].as_str().map(str::to_owned);
-            settings.touch = stored["touch"] == true;
             if let Some(url) = stored["activity_url"].as_str() {
                 settings.activity_url = url.to_owned();
             }
@@ -276,7 +272,9 @@ impl App {
             "maa_update_failed": update_failed,
             "webui_latest": webui_latest,
             "container": container,
-            "touch": self.settings.touch,
+            // Always on (the user's choice, 2026-12-22): the screenshot panel taps, swipes and sends the back key;
+            // 仅查看 on the page turns it off for that page.
+            "touch": true,
             "enabled": state.timers_enabled(),
             "setup_hint": state.setup_hint(),
             "capabilities": capabilities,
@@ -1063,9 +1061,6 @@ async fn screenshot(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>)
 /// 9.3: a tap, a swipe or the back key, never while a task runs unless it is paused.
 async fn touch(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
-    if !app.settings.touch {
-        return Err(ApiError::new(403, "touch input is off; set \"touch\": true in server.json to allow it"));
-    }
     let run = profile.run_object();
     if run["state"] != "idle" && run["kind"] != "update" && run["paused"] != true {
         return Err(ApiError::conflict("a task is running; touch input is possible again when it has ended or is paused"));
