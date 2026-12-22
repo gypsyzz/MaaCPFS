@@ -273,6 +273,23 @@ async fn quit(State(app): State<Arc<App>>) -> Response {
     axum::Json(json!({"ok": true})).into_response()
 }
 
+/// `POST /local/api/restart`: the server ends and starts again, to take the settings of `server.json`.
+async fn restart(State(app): State<Arc<App>>) -> Response {
+    app.restart.store(true, std::sync::atomic::Ordering::SeqCst);
+    app.quit.notify_one();
+    axum::Json(json!({"ok": true})).into_response()
+}
+
+/// `GET /local/`: the page of the local settings, for this machine only.
+async fn local_page(State(app): State<Arc<App>>, axum::extract::Query(query): axum::extract::Query<std::collections::BTreeMap<String, String>>, request: Request) -> Response {
+    let peer = request.extensions().get::<ConnectInfo<std::net::SocketAddr>>().map(|info| info.0);
+    let host = request.headers().get(header::HOST).and_then(|value| value.to_str().ok()).unwrap_or_default();
+    if !auth::is_local(peer, host) {
+        return ApiError::new(403, "the local settings are for this machine only").into_response();
+    }
+    super::page::local(&app, &query, request.headers())
+}
+
 pub fn routes(app: &Arc<App>) -> Router<Arc<App>> {
     Router::new()
         .route("/local/api/settings", get(get_settings).put(put_settings))
@@ -280,7 +297,9 @@ pub fn routes(app: &Arc<App>) -> Router<Arc<App>> {
         .route("/local/api/profiles/{slug}/rename", post(rename))
         .route("/local/api/profiles/{slug}", delete(remove))
         .route("/local/api/quit", post(quit))
+        .route("/local/api/restart", post(restart))
         .layer(axum::middleware::from_fn_with_state(app.clone(), only_local))
+        .route("/local/", get(local_page))
 }
 
 #[cfg(test)]

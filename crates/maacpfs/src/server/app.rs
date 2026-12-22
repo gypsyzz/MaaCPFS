@@ -858,8 +858,8 @@ pub async fn check_release(app: &Arc<App>, max_age: Option<Duration>) {
 }
 
 /// `POST /api/webui/update` `{"version"}` (SPEC 12): the newer release the page showed, for an install of the
-/// `tar.gz` package; refused while a run is active or a timer is due within ten minutes. 202 once it has started; the
-/// server ends and the new program takes its place.
+/// `tar.gz` package or the AppImage; refused while a run is active or a timer is due within ten minutes. 202 once it
+/// has started; the server ends and the new program takes its place.
 async fn webui_update(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {
     app.profile(&slug)?;
     let body = body(&bytes)?;
@@ -870,9 +870,6 @@ async fn webui_update(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String
     }
     let kind = selfupdate::kind();
     let eligible = selfupdate::eligible(&kind);
-    let selfupdate::Kind::Tarball(exe) = kind.clone() else {
-        return Err(ApiError::conflict(eligible["detail"].as_str().unwrap_or("this install cannot be updated from the page")).code("other"));
-    };
     if eligible["ok"] != true {
         return Err(ApiError::conflict(eligible["detail"].as_str().unwrap_or_default()).code("other"));
     }
@@ -893,7 +890,7 @@ async fn webui_update(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String
     let (worker, sources) = (app.clone(), app.settings.update_sources.clone());
     tokio::spawn(async move {
         let data = worker.data.clone();
-        let done = tokio::task::spawn_blocking(move || selfupdate::install(&data, &sources, &version, &exe)).await;
+        let done = tokio::task::spawn_blocking(move || selfupdate::install(&data, &sources, &version, &kind)).await;
         for profile in worker.listed() {
             profile.emit("webui", json!({}));
         }
@@ -1170,7 +1167,12 @@ async fn static_file(State(app): State<Arc<App>>, UrlPath(path): UrlPath<String>
 }
 
 pub fn router(app: Arc<App>) -> Router {
-    let guard = Arc::new(Guard::new(guards::accepted_hosts(&app.settings.host, app.settings.port, &app.settings.allowed_hosts), "allowed_hosts in server.json"));
+    // Listening on every address (remote access on): this machine's LAN addresses are names of it too.
+    let mut allowed = app.settings.allowed_hosts.clone();
+    if app.settings.host.parse::<std::net::IpAddr>().is_ok_and(|address| address.is_unspecified()) {
+        allowed.extend(local::lan_addresses().iter().map(|address| if address.contains(':') { format!("[{address}]:{}", app.settings.port) } else { format!("{address}:{}", app.settings.port) }));
+    }
+    let guard = Arc::new(Guard::new(guards::accepted_hosts(&app.settings.host, app.settings.port, &allowed), "allowed_hosts in server.json"));
     Router::new()
         .route("/", get(selector_page))
         .route("/login", get(login_page))

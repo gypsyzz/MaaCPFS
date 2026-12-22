@@ -132,6 +132,18 @@ pub fn login(app: &App, query: &BTreeMap<String, String>, headers: &HeaderMap) -
     html(fill(&String::from_utf8_lossy(&shell), &[("HTML_LANG", html_lang(lang)), ("TITLE", title), ("LANG", lang.into()), ("STRINGS", Value::Object(strings).to_string()), ("NEXT", safe_next(query.get("next").map(String::as_str)))]))
 }
 
+/// The local settings (SPEC 6), for this machine only: the token comes in the address's fragment, never to the server.
+pub fn local(app: &App, query: &BTreeMap<String, String>, headers: &HeaderMap) -> Response {
+    let Some(shell) = file(app, "local.html") else {
+        return not_built();
+    };
+    let lang = asked_lang(query).unwrap_or_else(|| browser_lang(headers));
+    let texts = app.catalog.i18n[lang].as_object().cloned().unwrap_or_default();
+    let strings: Map<String, Value> = texts.into_iter().filter(|(key, _)| key.starts_with("local.") || key.starts_with("login.") || key == "msg.network_error").collect();
+    let title = strings.get("local.title").and_then(Value::as_str).map(|title| format!("{title} · MaaCPFS")).unwrap_or_else(|| "MaaCPFS".into());
+    html(fill(&String::from_utf8_lossy(&shell), &[("HTML_LANG", html_lang(lang)), ("TITLE", title), ("LANG", lang.into()), ("STRINGS", Value::Object(strings).to_string()), ("VERSION", env!("CARGO_PKG_VERSION").into())]))
+}
+
 /// Percent-encoding for a query value: all but the unreserved characters.
 pub fn encode_query(text: &str) -> String {
     text.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) { (byte as char).to_string() } else { format!("%{byte:02X}") }).collect()

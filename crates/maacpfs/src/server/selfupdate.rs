@@ -1,7 +1,8 @@
 //! The program's own update (SPEC 12): from this project's GitHub releases, on a click, never by itself, digest
 //! checked, the old program kept for going back, refused while a run is active or a timer is due within ten minutes.
 //! Done by the server for an install of the `tar.gz` package (`install.sh` leaves `.maacpfs-install` beside the
-//! program); the app updates the AppImage, the package manager the `.deb`, git and cargo a build from the source.
+//! program) and for the AppImage (whose app runs the server); the package manager updates the `.deb`, git and cargo
+//! a build from the source.
 //!
 //! The steps are kept in `cache/webui_update.json` as maa-webui's page reads them (DESIGN 13), their lines in
 //! `cache/webui_update.log`; the new program, once it serves, marks the update done.
@@ -27,7 +28,7 @@ const MAX_PACKAGE: u64 = 256 * 1024 * 1024;
 pub enum Kind {
     /// The `tar.gz` package with `install.sh`: the program at this path, which the server replaces.
     Tarball(PathBuf),
-    /// The AppImage at this path: the app updates it.
+    /// The AppImage at this path, replaced as a whole.
     AppImage(PathBuf),
     /// A system package (`.deb`): the package manager updates it.
     Package,
@@ -54,9 +55,8 @@ pub fn kind() -> Kind {
 pub fn eligible(kind: &Kind) -> Value {
     let refused = |detail: &str| json!({"ok": false, "reason": "other", "commands": [], "detail": detail});
     match kind {
-        Kind::Tarball(exe) if exe.parent().is_some_and(writable) => json!({"ok": true, "commands": []}),
-        Kind::Tarball(exe) => refused(&format!("this user cannot write {}", exe.parent().unwrap_or(exe).display())),
-        Kind::AppImage(_) => refused("the app updates itself: use its menu"),
+        Kind::Tarball(path) | Kind::AppImage(path) if path.parent().is_some_and(writable) => json!({"ok": true, "commands": []}),
+        Kind::Tarball(path) | Kind::AppImage(path) => refused(&format!("this user cannot write {}", path.parent().unwrap_or(path).display())),
         Kind::Package => refused("installed by the package manager: install the new .deb from the release"),
         Kind::Development => refused("a build from the source: update it with git and cargo"),
     }
@@ -130,9 +130,26 @@ impl Steps<'_> {
     }
 }
 
-/// The program of the release `v<version>` for this machine in place of `exe`, the old one kept as `<exe>.old`. Blocks;
-/// the restart is the caller's.
-pub fn install(data: &Path, sources: &Sources, version: &str, exe: &Path) -> Result<(), String> {
+/// The file of the release's asset for this install: the package's name, and where its program goes.
+pub fn asset(kind: &Kind, version: &str) -> Option<(String, PathBuf)> {
+    let arch = std::env::consts::ARCH;
+    match kind {
+        Kind::Tarball(exe) => Some((format!("maacpfs-{version}-linux-{arch}.tar.gz"), exe.clone())),
+        Kind::AppImage(image) => Some((format!("MaaCPFS-{version}-linux-{arch}.AppImage"), image.clone())),
+        _ => None,
+    }
+}
+
+/// `<name>.<suffix>` beside a file.
+fn beside(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{suffix}"));
+    path.with_file_name(name)
+}
+
+/// The program of the release `v<version>` for this machine in place of this install's, the old one kept as
+/// `<name>.old`. Blocks; the restart is the caller's.
+pub fn install(data: &Path, sources: &Sources, version: &str, kind: &Kind) -> Result<(), String> {
     let _ = std::fs::create_dir_all(data.join("cache"));
     let _ = std::fs::write(log_path(data), b"");
     let mut steps = Steps {
@@ -144,9 +161,10 @@ pub fn install(data: &Path, sources: &Sources, version: &str, exe: &Path) -> Res
         }),
     };
     steps.step("download", "running");
-    let arch = std::env::consts::ARCH;
-    let folder = format!("maacpfs-{version}-linux-{arch}");
-    let name = format!("{folder}.tar.gz");
+    let Some((name, exe)) = asset(kind, version) else {
+        return Err(steps.fail("this install is not updated by MaaCPFS itself"));
+    };
+    let exe = exe.as_path();
     steps.line(&format!("from {} to {version}: {name}", env!("CARGO_PKG_VERSION")));
     let agent: ureq::Agent = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(30))).timeout_recv_body(Some(Duration::from_secs(1800))).http_status_as_error(false).user_agent(concat!("MaaCPFS/", env!("CARGO_PKG_VERSION"))).build().into();
     let release_url = format!("{}/repos/{}/releases/tags/v{version}", sources.github_api, sources.own_repo);
@@ -167,38 +185,35 @@ pub fn install(data: &Path, sources: &Sources, version: &str, exe: &Path) -> Res
     if found != digest {
         return Err(steps.fail(&format!("{name}: the SHA-256 does not match the one GitHub reports")));
     }
-    let new = exe.with_extension("new");
-    let wanted = PathBuf::from(&folder).join("maacpfs");
-    let mut archive = tar::Archive::new(GzDecoder::new(bytes.as_slice()));
-    let mut written = false;
-    for entry in archive.entries().map_err(|error| steps.fail(&format!("{name}: {error}")))? {
-        let mut entry = entry.map_err(|error| steps.fail(&format!("{name}: {error}")))?;
-        let path = entry.path().map_err(|error| steps.fail(&format!("{name}: {error}")))?.into_owned();
-        if path.components().filter(|part| !matches!(part, std::path::Component::CurDir)).collect::<PathBuf>() == wanted && entry.header().entry_type().is_file() {
-            let mut output = std::fs::File::create(&new).map_err(|error| steps.fail(&format!("cannot write {}: {error}", new.display())))?;
-            std::io::copy(&mut entry, &mut output).map_err(|error| steps.fail(&format!("{name}: {error}")))?;
-            written = true;
-            break;
+    let new = beside(exe, "new");
+    if matches!(kind, Kind::AppImage(_)) {
+        // The AppImage as it is; it is not started here (that needs FUSE), the digest vouches for it.
+        if !bytes.starts_with(b"\x7fELF") {
+            return Err(steps.fail(&format!("{name} is not a program")));
         }
-    }
-    if !written {
-        return Err(steps.fail(&format!("{name} holds no {}", wanted.display())));
+        std::fs::write(&new, &bytes).map_err(|error| steps.fail(&format!("cannot write {}: {error}", new.display())))?;
+    } else {
+        unpack(&bytes, &name, version, &new).map_err(|reason| steps.fail(&reason))?;
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755));
     }
-    let said = std::process::Command::new(&new).arg("--version").output().map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned()).unwrap_or_default();
-    if said != format!("maacpfs {version}") {
-        let _ = std::fs::remove_file(&new);
-        return Err(steps.fail(&format!("the new program says {said:?}, not maacpfs {version}")));
+    if matches!(kind, Kind::Tarball(_)) {
+        let said = std::process::Command::new(&new).arg("--version").output().map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned()).unwrap_or_default();
+        if said != format!("maacpfs {version}") {
+            let _ = std::fs::remove_file(&new);
+            return Err(steps.fail(&format!("the new program says {said:?}, not maacpfs {version}")));
+        }
+        steps.line(&format!("checked: SHA-256 as GitHub reports it, and it says {said}"));
+    } else {
+        steps.line("checked: SHA-256 as GitHub reports it");
     }
-    steps.line(&format!("checked: SHA-256 as GitHub reports it, and it says {said}"));
     steps.step("check", "done");
 
     steps.step("replace", "running");
-    let old = exe.with_extension("old");
+    let old = beside(exe, "old");
     let _ = std::fs::remove_file(&old);
     std::fs::rename(exe, &old).map_err(|error| steps.fail(&format!("cannot keep the old program as {}: {error}", old.display())))?;
     if let Err(error) = std::fs::rename(&new, exe) {
@@ -211,6 +226,23 @@ pub fn install(data: &Path, sources: &Sources, version: &str, exe: &Path) -> Res
     steps.step("restart", "running");
     steps.line("restarting");
     Ok(())
+}
+
+/// The program of a `tar.gz` package into `new`.
+fn unpack(bytes: &[u8], name: &str, version: &str, new: &Path) -> Result<(), String> {
+    let arch = std::env::consts::ARCH;
+    let wanted = PathBuf::from(format!("maacpfs-{version}-linux-{arch}")).join("maacpfs");
+    let mut archive = tar::Archive::new(GzDecoder::new(bytes));
+    for entry in archive.entries().map_err(|error| format!("{name}: {error}"))? {
+        let mut entry = entry.map_err(|error| format!("{name}: {error}"))?;
+        let path = entry.path().map_err(|error| format!("{name}: {error}"))?.into_owned();
+        if path.components().filter(|part| !matches!(part, std::path::Component::CurDir)).collect::<PathBuf>() == wanted && entry.header().entry_type().is_file() {
+            let mut output = std::fs::File::create(new).map_err(|error| format!("cannot write {}: {error}", new.display()))?;
+            std::io::copy(&mut entry, &mut output).map_err(|error| format!("{name}: {error}"))?;
+            return Ok(());
+        }
+    }
+    Err(format!("{name} holds no {}", wanted.display()))
 }
 
 /// At the start of the new program: an update that was restarting is done when this is its version.
@@ -251,7 +283,10 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         assert_eq!(eligible(&Kind::Tarball(folder.path().join("maacpfs")))["ok"], true);
         assert_eq!(eligible(&Kind::Package)["ok"], false);
-        assert!(eligible(&Kind::AppImage(PathBuf::from("/x.AppImage")))["detail"].as_str().unwrap().contains("app"));
+        assert_eq!(eligible(&Kind::AppImage(folder.path().join("MaaCPFS.AppImage")))["ok"], true);
+        assert_eq!(asset(&Kind::AppImage(PathBuf::from("/a/MaaCPFS.AppImage")), "1.2.3").unwrap().0, format!("MaaCPFS-1.2.3-linux-{}.AppImage", std::env::consts::ARCH));
+        assert_eq!(beside(Path::new("/a/MaaCPFS.AppImage"), "old"), Path::new("/a/MaaCPFS.AppImage.old"));
+        assert_eq!(beside(Path::new("/a/maacpfs"), "new"), Path::new("/a/maacpfs.new"));
         assert_eq!(progress(folder.path()), Value::Null);
     }
 }

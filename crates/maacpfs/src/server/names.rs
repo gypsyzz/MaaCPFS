@@ -12,7 +12,7 @@ use pinyin::ToPinyin;
 pub const MAX_NAME: usize = 40;
 pub const MAX_SLUG: usize = 32;
 /// Path segments of the server's own, never a profile's.
-pub const RESERVED: &[&str] = &["api", "static", "assets", "login", "logout", "auth"];
+pub const RESERVED: &[&str] = &["api", "static", "assets", "login", "logout", "auth", "local"];
 
 /// A slug: `[a-z0-9][a-z0-9_-]{0,31}`.
 pub fn is_slug(text: &str) -> bool {

@@ -33,6 +33,16 @@ MaaCPFS（MAA Cross-Platform Full Stack）是围绕 [MaaCore](https://github.com
 
 三个系统的编译和测试从一开始就在 GitHub Actions 上进行，测试使用一个假的 MaaCore；每个里程碑完成时手动运行一次，而不是每次推送都运行。
 
+## 安装（Linux）
+
+每个版本为 x86-64 和 aarch64 各提供：
+
+- `MaaCPFS-<版本>-linux-<架构>.AppImage`：应用，服务包含在内。无需安装：设为可执行后直接启动。可在 设置 → 软件更新 中自行更新。
+- 同一应用的 `.deb`，用于 Debian 和 Ubuntu；由包管理器更新。
+- `maacpfs-<版本>-linux-<架构>.tar.gz`：不含应用的服务，用于没有屏幕的机器。`./install.sh` 把它装进 `~/.local/bin` 并启动 systemd 用户单元 `maacpfs.service`（`--uninstall` 移除两者，数据保留）。同样可在网页中自行更新。
+
+首次启动时其他东西都还没有安装：在 设置 → 软件更新 中更新，即可安装 MaaCore（本系统的 MAA 安装包和我们的补丁库）及资源。应用的托盘菜单可打开本机设置：允许其他设备打开网页、为它们设置的密码、端口、用户。没有应用时，同样的设置可用 `maacpfs config show`、`maacpfs config set <键> <值>` 和 `maacpfs config password` 修改。
+
 ## 编译和测试
 
 需要 Rust 1.88 或更新的版本；编译网页需要 Node.js，编译好的网页会打包进程序（没有它程序也能编译，只是网页会提示尚未编译）。
@@ -44,7 +54,9 @@ cargo test --workspace
 (cd web && npm test && npm run check)
 ```
 
-`maacpfs serve` 在 `http://127.0.0.1:6001/` 提供所有用户的网页（地址和端口可用 `--host`、`--port` 或数据目录中的 `server.json` 设定）；数据目录为 `~/.local/share/maacpfs`（可用 `--data` 指定）。首次启动时尚未安装任何东西：在 设置 → 软件更新 中更新，即可安装 MaaCore（本系统的 MAA 安装包和我们的补丁库）及资源。
+`maacpfs serve` 在 `http://127.0.0.1:6001/` 提供所有用户的网页（地址和端口可用 `--host`、`--port` 或数据目录中的 `server.json` 设定）；数据目录为 `~/.local/share/maacpfs`（可用 `--data` 指定）。
+
+应用（`crates/maacpfs-app`，Tauri 2）需要 WebKitGTK 4.1、libayatana-appindicator3 和 librsvg 的开发文件（Debian 和 Ubuntu 上为 `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev`）。`cargo build -p maacpfs-app` 编译程序；在 `crates/maacpfs-app` 中运行 `npx @tauri-apps/cli@2 build` 生成 AppImage 和 `.deb`。
 
 从 maa-webui 迁移：`maacpfs migrate <maa-webui 目录>` 把各实例复制为用户（所有定时器关闭），把网关地址写入 `server.json`，并列出需要停用的 systemd 单元；不改动原目录。加 `--adopt-core` 则直接使用 maa-cli 安装的 MaaCore，不再下载。
 

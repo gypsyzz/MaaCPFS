@@ -12,3 +12,5 @@
 /web/node_modules/
 /web/dist/
 __pycache__/
+# Tauri writes the schemas of its configuration here at each build
+/crates/maacpfs-app/gen/

@@ -1,0 +1,262 @@
+//! The app (SPEC 6): a window on the server's page and a tray icon. It uses the server that answers on this machine's
+//! port (a systemd user unit, say) or runs one itself, in this process. Started with arguments it is the command line
+//! (`serve`, `config`, the `worker` the server starts, …), so that one program does both.
+//!
+//! Closing the window leaves the app in the tray and the server running; Quit in the tray ends both (a server run by
+//! a service keeps running).
+
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+mod texts;
+mod tray;
+
+use std::{
+    path::{Path, PathBuf},
+    process::ExitCode,
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::{Duration, Instant},
+};
+
+use serde_json::Value;
+use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+
+/// The argument of a start with the system: the app starts in the tray.
+pub const HIDDEN: &str = "--hidden";
+/// Set for the program started after the app's own update: the process id of the old one, to wait for.
+const AFTER_UPDATE: &str = "MAACPFS_AFTER_UPDATE";
+
+fn main() -> ExitCode {
+    let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+    if !arguments.is_empty() && arguments != [HIDDEN] {
+        return match maacpfs::cli::main() {
+            Ok(code) => code,
+            Err(error) => {
+                eprintln!("Error: {error:#}");
+                ExitCode::FAILURE
+            }
+        };
+    }
+    wait_for_old();
+    run(!arguments.is_empty());
+    ExitCode::SUCCESS
+}
+
+/// After the app's own update the old program may still be ending: one app at a time.
+fn wait_for_old() {
+    let Some(pid) = std::env::var(AFTER_UPDATE).ok().and_then(|pid| pid.parse::<u32>().ok()) else { return };
+    // SAFETY: only for this process, before any thread of the app.
+    unsafe { std::env::remove_var(AFTER_UPDATE) };
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < deadline && Path::new(&format!("/proc/{pid}")).exists() {
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// The server the app shows.
+pub struct Server {
+    pub data: PathBuf,
+    /// Its address as the window opens it, `http://127.0.0.1:<port>`.
+    pub base: Mutex<String>,
+    /// Run in this process (else by a service): ended with the app.
+    pub own: bool,
+    pub quitting: AtomicBool,
+}
+
+impl Server {
+    pub fn base(&self) -> String {
+        self.base.lock().expect("base lock").clone()
+    }
+
+    pub fn token(&self) -> String {
+        std::fs::read_to_string(self.data.join(maacpfs::server::local::TOKEN_FILE)).unwrap_or_default().trim().to_owned()
+    }
+}
+
+/// The address of the server of this data folder, from `server.json`: loopback when it listens on every address.
+fn base_of(data: &Path) -> String {
+    let settings = maacpfs::server::app::ServerSettings::load(&data.join("server.json"));
+    let host = match settings.host.parse::<std::net::IpAddr>() {
+        Ok(address) if address.is_unspecified() || address.is_loopback() => "127.0.0.1".to_owned(),
+        Ok(std::net::IpAddr::V6(address)) => format!("[{address}]"),
+        _ if settings.host == "localhost" => "127.0.0.1".to_owned(),
+        _ => settings.host.clone(),
+    };
+    format!("http://{host}:{}", settings.port)
+}
+
+pub fn agent(timeout: Duration) -> ureq::Agent {
+    ureq::Agent::config_builder().timeout_global(Some(timeout)).http_status_as_error(false).build().into()
+}
+
+/// A MaaCPFS server answers there.
+fn answers(base: &str) -> bool {
+    agent(Duration::from_secs(2)).get(format!("{base}/api/session")).call().ok().filter(|answer| answer.status() == 200).and_then(|mut answer| answer.body_mut().read_to_string().ok()).and_then(|text| serde_json::from_str::<Value>(&text).ok()).is_some_and(|session| session.get("password").is_some())
+}
+
+fn wait_until_answers(base: &str, within: Duration) -> bool {
+    let deadline = Instant::now() + within;
+    while Instant::now() < deadline {
+        if answers(base) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    false
+}
+
+/// Runs the server in this process, again after a restart for changed settings. Ends the app when it stops; starts
+/// the new program when the program's own update replaced this one.
+fn serve_here(app: AppHandle, data: PathBuf) {
+    std::thread::spawn(move || {
+        let program = std::env::var_os("APPIMAGE").map(PathBuf::from).or_else(|| std::env::current_exe().ok());
+        loop {
+            let ended = tokio::runtime::Runtime::new().map_err(anyhow::Error::from).and_then(|runtime| runtime.block_on(maacpfs::server::serve(&data, None, None, None)));
+            match ended {
+                Ok(true) if maacpfs::server::selfupdate::progress(&data)["step"] == "restart" && maacpfs::server::selfupdate::progress(&data)["status"] == "running" => {
+                    if let Some(program) = &program {
+                        let hidden = app.get_webview_window("main").is_none_or(|window| !window.is_visible().unwrap_or(false));
+                        let mut command = std::process::Command::new(program);
+                        command.env(AFTER_UPDATE, std::process::id().to_string());
+                        if hidden {
+                            command.arg(HIDDEN);
+                        }
+                        if let Err(error) = command.spawn() {
+                            eprintln!("cannot start the new program: {error}");
+                        }
+                    }
+                    app.exit(0);
+                    return;
+                }
+                Ok(true) => {
+                    // New settings: the same server again, perhaps on another port.
+                    let base = base_of(&data);
+                    let server = app.state::<Server>();
+                    let moved = *server.base.lock().expect("base lock") != base;
+                    *server.base.lock().expect("base lock") = base.clone();
+                    if moved && wait_until_answers(&base, Duration::from_secs(20)) {
+                        navigate(&app, &base);
+                    }
+                }
+                Ok(false) => {
+                    app.exit(0);
+                    return;
+                }
+                Err(error) => {
+                    let base = app.state::<Server>().base();
+                    eprintln!("the server stopped: {error:#}");
+                    show_error(&app, &format!("{base}: {error:#}"));
+                    return;
+                }
+            }
+        }
+    });
+}
+
+fn navigate(app: &AppHandle, base: &str) {
+    if let (Some(window), Ok(url)) = (app.get_webview_window("main"), format!("{base}/").parse()) {
+        let _ = window.navigate(url);
+    }
+}
+
+fn show_error(app: &AppHandle, error: &str) {
+    let encoded: String = error.bytes().map(|byte| if byte.is_ascii_alphanumeric() { (byte as char).to_string() } else { format!("%{byte:02X}") }).collect();
+    let app = app.clone();
+    let _ = app.clone().run_on_main_thread(move || {
+        if let Some(window) = app.get_webview_window("main") {
+            // The app's own files: tauri://localhost, on Windows http://tauri.localhost.
+            let origin = if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" };
+            if let Ok(url) = format!("{origin}/index.html?error={encoded}").parse() {
+                let _ = window.navigate(url);
+            }
+            let _ = window.show();
+        }
+    });
+}
+
+pub fn show(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("main") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+    }
+}
+
+/// The local settings in a window of their own (SPEC 6), the token in the address's fragment, which no request sends.
+pub fn open_settings(app: &AppHandle) {
+    if let Some(window) = app.get_webview_window("local") {
+        let _ = window.unminimize();
+        let _ = window.show();
+        let _ = window.set_focus();
+        return;
+    }
+    let server = app.state::<Server>();
+    let Ok(url) = format!("{}/local/#token={}", server.base(), server.token()).parse() else { return };
+    let _ = WebviewWindowBuilder::new(app, "local", WebviewUrl::External(url)).title(texts::get("settings_title")).inner_size(820.0, 760.0).min_inner_size(420.0, 480.0).build();
+}
+
+/// Quit: a server of this app ends gracefully first (its runs stop), and its end ends the app.
+pub fn quit(app: &AppHandle) {
+    let server = app.state::<Server>();
+    if !server.own || server.quitting.swap(true, Ordering::SeqCst) {
+        app.exit(0);
+        return;
+    }
+    let (base, token, app) = (server.base(), server.token(), app.clone());
+    std::thread::spawn(move || {
+        let asked = agent(Duration::from_secs(5)).post(format!("{base}/local/api/quit")).header("Authorization", format!("Bearer {token}")).header("X-MAA-WebUI", "1").send_empty();
+        // The server's end ends the app; this only when it does not answer.
+        std::thread::sleep(if asked.is_ok() { Duration::from_secs(30) } else { Duration::ZERO });
+        app.exit(0);
+    });
+}
+
+fn run(hidden: bool) {
+    let data = maacpfs::server::default_data();
+    let base = base_of(&data);
+    let own = !answers(&base);
+    let built = tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _arguments, _folder| show(app)))
+        .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec![HIDDEN])))
+        .plugin(tauri_plugin_opener::init())
+        .manage(Server { data: data.clone(), base: Mutex::new(base.clone()), own, quitting: AtomicBool::new(false) })
+        .on_window_event(|window, event| {
+            // The main window hides: the app stays in the tray, the server keeps running.
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && window.label() == "main"
+            {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .setup(move |app| {
+            let handle = app.handle().clone();
+            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into())).title("MaaCPFS").inner_size(1280.0, 860.0).min_inner_size(400.0, 480.0).visible(!hidden).build()?;
+            tray::build(&handle)?;
+            if own {
+                serve_here(handle.clone(), data.clone());
+            }
+            let base = base.clone();
+            std::thread::spawn(move || {
+                if wait_until_answers(&base, Duration::from_secs(30)) {
+                    navigate(&handle, &base);
+                } else if !own {
+                    show_error(&handle, &format!("{base} does not answer"));
+                }
+                tray::watch(handle);
+            });
+            Ok(())
+        })
+        .build(tauri::generate_context!());
+    match built {
+        Ok(app) => app.run(|_app, event| {
+            // Only Quit ends the app, not the last window closing.
+            if let RunEvent::ExitRequested { api, code: None, .. } = event {
+                api.prevent_exit();
+            }
+        }),
+        Err(error) => eprintln!("the app cannot start: {error}"),
+    }
+}

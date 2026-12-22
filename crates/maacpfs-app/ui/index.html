@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MaaCPFS</title>
+<style>
+  :root { color-scheme: light dark; font-family: system-ui, sans-serif; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; }
+  main { max-width: 36rem; padding: 2rem; line-height: 1.6; }
+  pre { white-space: pre-wrap; word-break: break-word; padding: .75rem; border-radius: 6px; background: color-mix(in srgb, currentColor 8%, transparent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>MaaCPFS</h1>
+  <p id="text">正在启动… / Starting…</p>
+  <pre id="detail" hidden></pre>
+</main>
+<script>
+  // Shown only when the server cannot start: the reason comes in the address.
+  const error = new URLSearchParams(location.search).get("error");
+  if (error) {
+    document.getElementById("text").textContent = "服务没有启动。/ The server did not start.";
+    const detail = document.getElementById("detail");
+    detail.textContent = error;
+    detail.hidden = false;
+  }
+</script>
+</body>
+</html>

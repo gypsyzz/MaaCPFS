@@ -1338,6 +1338,16 @@ fn the_server_stops_with_an_open_event_stream() {
         std::thread::sleep(Duration::from_millis(50));
     }
     let token = std::fs::read_to_string(data.path().join("local-token")).unwrap();
+    // `/local/api/restart`: it ends and starts again, in the same process (systemd sees no stop).
+    let restart = agent.post(format!("{base}/local/api/restart")).header("Authorization", format!("Bearer {}", token.trim())).header("X-MAA-WebUI", "1").send_empty().unwrap();
+    assert_eq!(restart.status(), 200);
+    std::thread::sleep(Duration::from_millis(300));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while agent.get(format!("{base}/api/instances")).call().is_err() {
+        assert!(Instant::now() < deadline, "the server did not come back");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(server.try_wait().unwrap().is_none(), "the same process serves again");
     let quit = agent.post(format!("{base}/local/api/quit")).header("Authorization", format!("Bearer {}", token.trim())).header("X-MAA-WebUI", "1").send_empty().unwrap();
     assert_eq!(quit.status(), 200);
     let ended = wait_exit(&mut server);
@@ -1445,6 +1455,11 @@ fn the_password_and_the_local_settings() {
     local("POST", "/local/api/password", Some(json!({"password": null})));
     assert_eq!(from_another_device(port, "GET", &format!("/{slug}/api/state"), None, None).0, 200);
 
+    // The page of the local settings: this machine only.
+    assert_eq!(from_another_device(port, "GET", "/local/", None, None).0, 403);
+    assert_ne!(server.get("/local/").status, 403);
+    assert_eq!(server.get("/login?next=%2F").status, 302, "no password: straight to next");
+
     // Profiles: a new name, then moved aside (never deleted).
     assert_eq!(local("POST", &format!("/local/api/profiles/{slug}/rename"), Some(json!({"name": "李四"}))).body["name"], "李四");
     assert_eq!(server.get("/api/instances").body[0]["name"], "李四");
@@ -1525,4 +1540,25 @@ fn the_program_updates_itself() {
     assert!(std::fs::metadata(bin.join("maacpfs")).unwrap().permissions().mode() & 0o111 != 0);
     let progress: Value = serde_json::from_str(&std::fs::read_to_string(data.join("cache/webui_update.json")).unwrap()).unwrap();
     assert_eq!((progress["status"].clone(), progress["step"].clone(), progress["to"].clone()), (json!("running"), json!("restart"), json!("99.0.0")), "the new program marks it done when it serves");
+}
+
+/// Listening on every address, this machine's LAN addresses are names of it.
+#[test]
+fn every_address_accepts_the_lan_names() {
+    let Some(address) = maacpfs::server::local::lan_addresses().into_iter().find(|address| !address.contains(':')) else {
+        eprintln!("no LAN address on this machine: nothing to check");
+        return;
+    };
+    let server = start_custom(false, "http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.host = "0.0.0.0".into());
+    let port: u16 = server.base.rsplit(':').next().unwrap().parse().unwrap();
+    let with_host = |host: &str| {
+        use std::io::{Read, Write};
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        write!(stream, "GET /api/instances HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n").unwrap();
+        let mut answer = String::new();
+        stream.read_to_string(&mut answer).unwrap();
+        answer.split(' ').nth(1).and_then(|code| code.parse::<u16>().ok()).unwrap_or(0)
+    };
+    assert_eq!(with_host(&format!("{address}:{port}")), 200);
+    assert_eq!(with_host(&format!("attacker.example:{port}")), 421);
 }

@@ -33,6 +33,16 @@ The design is in [docs/SPEC.md](docs/SPEC.md).
 
 All three systems are built and tested on GitHub Actions from the start, with a stand-in for MaaCore; it is started by hand when a milestone is done, not on every push.
 
+## Install (Linux)
+
+Each release has, for x86-64 and for aarch64:
+
+- `MaaCPFS-<version>-linux-<arch>.AppImage`: the app with its server inside. Nothing to install: make it executable and start it. It updates itself from 设置 → 软件更新.
+- a `.deb` of the same app, for Debian and Ubuntu; the package manager updates it.
+- `maacpfs-<version>-linux-<arch>.tar.gz`: the server without the app, for a machine without a screen. `./install.sh` puts it into `~/.local/bin` and starts the systemd user unit `maacpfs.service` (`--uninstall` takes both away; the data stays). It updates itself from the page too.
+
+On a first start nothing else is installed yet: an update under 设置 → 软件更新 installs MaaCore (MAA's package for this system and our patched library) and the resources. The app's tray opens this machine's settings (本机设置): letting other devices open the page, a password for them, the port, the profiles. Without the app the same settings are `maacpfs config show`, `maacpfs config set <key> <value>` and `maacpfs config password`.
+
 ## Build and test
 
 Needs Rust 1.88 or later, and Node.js to build the page, which then goes into the program (without it the program builds too, and its pages say the page is missing).
@@ -44,7 +54,9 @@ cargo test --workspace
 (cd web && npm test && npm run check)
 ```
 
-`maacpfs serve` serves every profile at `http://127.0.0.1:6001/` (`--host` and `--port`, or `server.json` in the data folder); its data folder is `~/.local/share/maacpfs` (`--data` for another). On a first start nothing is installed yet: an update under 设置 → 软件更新 installs MaaCore (MAA's package for this system and our patched library) and the resources.
+`maacpfs serve` serves every profile at `http://127.0.0.1:6001/` (`--host` and `--port`, or `server.json` in the data folder); its data folder is `~/.local/share/maacpfs` (`--data` for another).
+
+The app (`crates/maacpfs-app`, Tauri 2) needs the development files of WebKitGTK 4.1, libayatana-appindicator3 and librsvg (on Debian and Ubuntu: `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev`). `cargo build -p maacpfs-app` builds the program; `npx @tauri-apps/cli@2 build` in `crates/maacpfs-app` builds the AppImage and the `.deb`.
 
 Moving from maa-webui: `maacpfs migrate <maa-webui checkout>` copies its instances into profiles, with every timer switched off, puts its gateway's address into `server.json` and names the systemd units to stop; nothing in the checkout is changed. With `--adopt-core` MaaCore as maa-cli installed it is used in place instead of downloaded.
 

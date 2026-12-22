@@ -51,8 +51,8 @@ pub fn default_data() -> PathBuf {
     if cfg!(target_os = "macos") { home.join("Library/Application Support/MaaCPFS") } else { home.join(".local/share/maacpfs") }
 }
 
-/// Runs the server until it is stopped. `host` and `port`, when given, take the place of `server.json`'s.
-/// Serves until a stop; true when the program's own update wants the new program started in its place.
+/// Runs the server until it is stopped. `host` and `port`, when given, take the place of `server.json`'s. True when
+/// it should start again: after the program's own update, or to take changed settings (`/local/api/restart`).
 pub async fn serve(data: &Path, host: Option<String>, port: Option<u16>, web: Option<PathBuf>) -> anyhow::Result<bool> {
     std::fs::create_dir_all(data)?;
     let mut settings = app::ServerSettings::load(&data.join("server.json"));

@@ -1,0 +1,30 @@
+//! The tray's texts, in the system's language: English when it says so, else Chinese (as the page).
+
+use std::sync::OnceLock;
+
+fn english() -> bool {
+    static ENGLISH: OnceLock<bool> = OnceLock::new();
+    *ENGLISH.get_or_init(|| ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|name| std::env::var(name).ok()).find(|value| !value.is_empty()).is_some_and(|value| value.to_lowercase().starts_with("en")))
+}
+
+pub fn get(key: &str) -> &'static str {
+    let (zh, en) = match key {
+        "open" => ("打开 MaaCPFS", "Open MaaCPFS"),
+        "browser" => ("在浏览器中打开", "Open in the browser"),
+        "settings" => ("本机设置…", "Settings of this machine…"),
+        "settings_title" => ("本机设置 · MaaCPFS", "Settings of this machine · MaaCPFS"),
+        "timers_off" => ("关闭所有定时", "Switch off all timers"),
+        "autostart" => ("开机时启动", "Start with the system"),
+        "quit" => ("退出", "Quit"),
+        "quit_running" => ("退出（停止运行中的任务）", "Quit (stops the run)"),
+        "quit_service" => ("退出（服务继续运行）", "Quit (the service keeps running)"),
+        "no_profiles" => ("还没有用户", "No profiles yet"),
+        "idle" => ("空闲", "idle"),
+        "running" => ("运行中", "running"),
+        "next" => ("下次", "next"),
+        "timers_are_off" => ("定时已关闭", "timers off"),
+        "no_server" => ("服务没有响应", "the server does not answer"),
+        _ => ("", ""),
+    };
+    if english() { en } else { zh }
+}

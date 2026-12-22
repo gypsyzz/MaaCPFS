@@ -38,9 +38,10 @@ pub fn accepted_hosts(host: &str, port: u16, allowed: &[String]) -> Vec<String> 
     hosts
 }
 
-/// A path a cross-site top-level navigation may open: the user selector, or a profile's page.
+/// A path a cross-site top-level navigation may open: the user selector, the login, or a profile's page.
 pub fn is_page(path: &str) -> bool {
-    if path == "/" {
+    // The login page too: a link to a page of a server with a password lands there.
+    if path == "/" || path == "/login" {
         return true;
     }
     let mut parts = path.trim_start_matches('/').splitn(2, '/');
@@ -170,10 +171,10 @@ mod tests {
 
     #[test]
     fn pages() {
-        for path in ["/", "/lisi", "/lisi/", "/lisi/farm", "/lisi/settings"] {
+        for path in ["/", "/login", "/lisi", "/lisi/", "/lisi/farm", "/lisi/settings"] {
             assert!(is_page(path), "{path}");
         }
-        for path in ["/api", "/static/x.js", "/lisi/api/state", "/Lisi", "/lisi/other"] {
+        for path in ["/api", "/static/x.js", "/lisi/api/state", "/Lisi", "/lisi/other", "/local/", "/local"] {
             assert!(!is_page(path), "{path}");
         }
     }
