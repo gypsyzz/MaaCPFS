@@ -39,9 +39,28 @@ fn main() -> ExitCode {
             }
         };
     }
+    utf8_text();
     wait_for_old();
     run(!arguments.is_empty());
     ExitCode::SUCCESS
+}
+
+/// GTK converts the text typed or pasted into the window by the locale's character set. Started without one (from a
+/// bare shell or a service, no LANG), every Chinese character arrived as `\uXXXX`, GLib's fallback (seen 2026-12-22).
+/// A UTF-8 character set then, whatever the language.
+fn utf8_text() {
+    if !cfg!(target_os = "linux") {
+        return;
+    }
+    let locale = ["LC_ALL", "LC_CTYPE", "LANG"].iter().find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()));
+    if locale.is_some_and(|value| value.to_lowercase().replace('-', "").contains("utf8")) {
+        return;
+    }
+    // SAFETY: at the start, before any thread. LC_ALL would override LC_CTYPE.
+    unsafe {
+        std::env::remove_var("LC_ALL");
+        std::env::set_var("LC_CTYPE", "C.UTF-8");
+    }
 }
 
 /// After the app's own update the old program may still be ending: one app at a time.
