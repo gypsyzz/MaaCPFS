@@ -1,5 +1,5 @@
 //! The tray's texts, in the language chosen in 设置 → 界面 (`lang` in server.json), else the system's: English when it
-//! says so, else Chinese (as the page).
+//! says so, else Chinese (as the page). A program opened from a Mac's Finder has no LANG: there the system is asked.
 
 use std::sync::{
     OnceLock,
@@ -26,6 +26,9 @@ fn english() -> bool {
     match CHOSEN.load(Ordering::Relaxed) {
         1 => false,
         2 => true,
+        #[cfg(target_os = "macos")]
+        _ => *SYSTEM.get_or_init(|| objc2_foundation::NSLocale::preferredLanguages().firstObject().is_some_and(|first| first.to_string().to_lowercase().starts_with("en"))),
+        #[cfg(not(target_os = "macos"))]
         _ => *SYSTEM.get_or_init(|| ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|name| std::env::var(name).ok()).find(|value| !value.is_empty()).is_some_and(|value| value.to_lowercase().starts_with("en"))),
     }
 }

@@ -34,6 +34,9 @@ export const RULES: [string, string][] = [
   ["the run has ended; a task had an error", "运行结束，有任务出错"],
   ["the run has ended: no connection to the device", "运行结束：无法连接设备"],
   ["the run has ended: MaaCore could not be set up", "运行结束：MaaCore 初始化失败"],
+  ["no connection to the device", "无法连接设备"],
+  ["the task {task:tasks} needs MaaCPFS's patched MaaCore (合成数量, 库存合成); this MaaCore is MAA's own", "任务 {task} 需要带补丁的 MaaCore（合成数量、库存合成），当前是 MAA 原版"],
+  ["MaaCore refused the task {task:tasks} with the params {params}", "MaaCore 不接受任务 {task}，参数: {params}"],
   ["the run was stopped", "已停止"],
   ["the worker ended with code {code}", "运行进程异常结束，代码 {code}"],
   ["the worker was ended", "运行进程已被结束"],
@@ -167,6 +170,14 @@ export const RULES: [string, string][] = [
   ["the emulator", "模拟器"],
   ["emulator: {rest:line}", "模拟器: {rest}"],
   ["container: {rest:line}", "容器: {rest}"],
+  ["docker {what} timed out", "docker {what} 超时"],
+  ["docker {what} failed: {why}", "docker {what} 失败: {why}"],
+  ["docker {what} failed", "docker {what} 失败"],
+  ["docker not found or not runnable ({program}); set \"docker\" in server.json", "未找到 docker 或无法运行（{program}）；请在 server.json 中设置 \"docker\""],
+  ["waydroid not found or not runnable ({program})", "未找到 waydroid 或无法运行（{program}）"],
+  ["cannot write {file}: {why}", "无法写入 {file}: {why}"],
+  ["cannot run {program}: {why}", "无法运行 {program}: {why}"],
+  ["the emulator's program is not set", "没有设置模拟器路径"],
   ["waydroid: {rest:line}", "Waydroid: {rest}"],
   ["running and booted", "正在运行"],
   ["running and booted ({address})", "正在运行（{address}）"],
@@ -299,6 +310,9 @@ export const RULES: [string, string][] = [
 type Rule = {test: RegExp; places: [string, string][]; zh: string};
 const starts = new Map<string, Rule[]>();
 const anywhere: Rule[] = [];
+// Split off first: the reason before it may be anybody's text, which a rule's last place would take together with this.
+const NOT_STARTED = "; MaaCore was not started";
+const first: Rule[] = [];
 
 const quote = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 for (const [line, zh] of RULES) {
@@ -312,7 +326,8 @@ for (const [line, zh] of RULES) {
   const rule = {test: new RegExp(`^${pattern.join("")}$`), places, zh};
   // By their first four characters, so that a line is tried against few of them.
   const head = line.slice(0, 4);
-  if (head.length === 4 && !head.includes("{")) starts.set(head, [...(starts.get(head) || []), rule]);
+  if (line.endsWith(NOT_STARTED)) first.push(rule);
+  else if (head.length === 4 && !head.includes("{")) starts.set(head, [...(starts.get(head) || []), rule]);
   else anywhere.push(rule);
 }
 
@@ -359,7 +374,7 @@ export function chinese(text: string, task: TaskName): string {
   if (before !== undefined) return before;
   let found = parts(text);
   if (found === null) {
-    for (const rule of [...(starts.get(text.slice(0, 4)) || []), ...anywhere]) {
+    for (const rule of [...(text.endsWith(NOT_STARTED) ? first : []), ...(starts.get(text.slice(0, 4)) || []), ...anywhere]) {
       const match = text.match(rule.test);
       if (!match) continue;
       const values = new Map(rule.places.map(([name, kind], index) => [name, place(kind, match[index + 1], task)]));

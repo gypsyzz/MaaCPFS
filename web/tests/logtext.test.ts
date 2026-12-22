@@ -27,6 +27,9 @@ test("a run as MAA's GUI words it", () => {
     "FailedToReportToPenguinStats, NotThreeStars": "非三星结算，放弃上传企鹅物流",
     "AllTasksCompleted": "任务已全部完成！",
     "the run has ended": "运行结束",
+    "no connection to the device": "无法连接设备",
+    "MaaCore refused the task 剿灭 with the params {}": "MaaCore 不接受任务 剿灭，参数: {}",
+    "MaaCore refused the task Fight with the params {\"x\":1}": "MaaCore 不接受任务 理智作战，参数: {\"x\":1}",
   };
   for (const [line, text] of Object.entries(log)) assert.equal(zh(line), text, line);
 });
@@ -37,6 +40,8 @@ test("the device and the timers around it", () => {
     "emulator: Android did not finish booting within 120 s; MaaCore was not started": "模拟器: Android 在 120 秒内没有启动完成；MaaCore 没有启动",
     "emulator: stopping it now (完成后: 退出 模拟器)": "模拟器: 正在关闭（完成后: 退出 模拟器）",
     "container: stopped (adb disconnect, docker stop)": "容器: 已停止",
+    "container: docker start failed: Error response; MaaCore was not started": "容器: docker start 失败: Error response；MaaCore 没有启动",
+    "PlayCover: the game does not answer at localhost:1717 within 90 s (Connection refused); MaaCore was not started": "PlayCover: 游戏在 90 秒内没有响应 localhost:1717（Connection refused）；请检查 PlayCover 中的 MaaTools 是否开启，连接地址是否与游戏标题栏一致；MaaCore 没有启动",
     "the game's window \"明日方舟\" is not open; MaaCore was not started": "未找到窗口 \"明日方舟\"，请确保游戏已启动；MaaCore 没有启动",
     "timer 04:02: the update has ended; closing the game, then starting the task queue": "定时 04:02: 更新已结束，关闭游戏，然后开始运行任务列表",
     "timer 04:02: an update is running; the task queue starts when it ends (waiting at most 30 min)": "定时 04:02: 正在更新，结束后开始运行任务列表（最多等待 30 分钟）",
@@ -89,21 +94,21 @@ test("every place of a rule's Chinese is one of its line", () => {
 });
 
 // The lines as the server's source writes them, each place filled in with a number.
-const SOURCES = (import.meta as any).glob(["../../crates/maacpfs/src/{lines,engine,report}.rs", "../../crates/maacpfs/src/server/{run,container,emulator,scheduler,waydroid}.rs"], {query: "?raw", import: "default", eager: true}) as Record<string, string>;
-const CALL = /(?:self\.(?:info|warn|error)|Line::(?:info|warn|error)|profile\.say\(\s*Level::\w+,)\(?\s*&?(?:format!\()?\s*"((?:[^"\\]|\\.)*)"/g;
+const SOURCES = (import.meta as any).glob(["../../crates/maacpfs/src/{lines,engine,report}.rs", "../../crates/maacpfs/src/server/{run,container,emulator,playcover,scheduler,waydroid}.rs", "../../crates/maacpfs/src/worker.rs"], {query: "?raw", import: "default", eager: true}) as Record<string, string>;
+const CALL = /(?:why: |Failure::Failed\(|self\.(?:info|warn|error)|Line::(?:info|warn|error)|profile\.say\(\s*Level::\w+,)\(?\s*&?(?:format!\()?\s*"((?:[^"\\]|\\.)*)"/g;
 // Shown as they are: lines whose words all come from elsewhere, and the automatic update's own.
-const LEFT = ["{}: {}", "{device}: {done}", "automatic update: waiting, {reason}", "update ({target})"]; // the last: a rule for each target
+const LEFT = ["{}: {}", "{}: {error}", "{device}: {done}", "automatic update: waiting, {reason}", "update ({target})"]; // the last: a rule for each target
 
 test("every line of the server has its Chinese", () => {
   const missing: string[] = [];
   let seen = 0;
-  assert.equal(Object.keys(SOURCES).length, 8);
+  assert.equal(Object.keys(SOURCES).length, 10);
   for (const [file, text] of Object.entries(SOURCES)) {
     const source = text.split("#[cfg(test)]\nmod tests")[0];
     for (const [, literal] of source.matchAll(CALL)) {
       if (LEFT.includes(literal)) continue;
       seen += 1;
-      const line = literal.replace(/\\"/g, '"').replace(/^\{chain\}/, "Fight").replace(/^\{\}: (?=\{reason\}|MaaCore)/, "emulator: ").replace(/^\{device\}/, "emulator").replace(/\{[^}]*\}/g, "7");
+      const line = literal.replace(/\\"/g, '"').replace(/^\{chain\}/, "Fight").replace(/^\{what\}/, "docker stop").replace(/^\{\}: (?=\{reason\}|MaaCore)/, "emulator: ").replace(/^\{device\}/, "emulator").replace(/\{[^}]*\}/g, "7");
       if (zh(line) === line) missing.push(`${file}: ${literal}`);
     }
   }
