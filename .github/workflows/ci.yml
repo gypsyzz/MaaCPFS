@@ -1,8 +1,7 @@
 name: CI
 
 # Started by hand at the end of a milestone (Actions tab, or `gh workflow run ci.yml`), not on every push.
-# Linux and Windows. macOS (macos-latest) comes back with M6, when there is a Mac to try the program on; until then its
-# code is neither built nor tested here.
+# macOS on its Apple Silicon runner: GitHub has few of them, so that job may wait long for one.
 on:
   workflow_dispatch:
 
@@ -21,7 +20,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: [ubuntu-latest, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:

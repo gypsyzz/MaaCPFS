@@ -1,9 +1,9 @@
 name: Patched MaaCore
 
 # Builds MaaCore of an MAA release with core-patch/ applied (docs/SPEC.md, 9.4), with MAA's own build presets and
-# ready-made dependencies, for Linux x86-64 and Windows x64 and arm64, and keeps each library without debug data as an
-# artifact. With `publish`, it also puts every library that was built, gzipped, into this repository's release
-# `maacore-<tag>` as `MaaCore-<tag>-maacpfs-<system>.gz` (linux-x86_64, win-x64, win-arm64), where the server's updater
+# ready-made dependencies, for Linux x86-64, Windows x64 and arm64 and macOS (one file for Intel and Apple Silicon), and
+# keeps each library without debug data as an artifact. With `publish`, it also puts every library that was built, gzipped, into this repository's release
+# `maacore-<tag>` as `MaaCore-<tag>-maacpfs-<system>.gz` (linux-x86_64, win-x64, win-arm64, macos-universal), where the server's updater
 # takes it (SPEC 4.4); GitHub reports its SHA-256. Started by hand.
 on:
   workflow_dispatch:
@@ -16,12 +16,18 @@ on:
         description: "Put the library into the release maacore-<tag>"
         type: boolean
         default: false
+      systems:
+        description: "Which to build"
+        type: choice
+        default: all
+        options: [all, linux, windows, macos]
 
 permissions:
   contents: read
 
 jobs:
   linux-x64:
+    if: inputs.systems == 'all' || inputs.systems == 'linux'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -68,6 +74,7 @@ jobs:
           path: out/
 
   windows:
+    if: inputs.systems == 'all' || inputs.systems == 'windows'
     strategy:
       fail-fast: false
       matrix:
@@ -120,8 +127,82 @@ jobs:
           name: MaaCore-${{ env.TAG }}-maacpfs-win-${{ matrix.arch }}
           path: out/
 
+  # As MAA builds it: each architecture for itself on its runner for macOS, then both in one file.
+  macos-part:
+    if: inputs.systems == 'all' || inputs.systems == 'macos'
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [arm64, x64]
+    runs-on: macos-26
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: maacpfs
+      - name: MAA's source of the release
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          tag="${RELEASE:-$(cat maacpfs/core-patch/base)}"
+          case "$tag" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "not a release tag: $tag" >&2; exit 1 ;; esac
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          git clone --depth 1 --branch "$tag" https://github.com/MaaAssistantArknights/MaaAssistantArknights maa
+          git -C maa submodule update --init --depth 1 src/MaaUtils
+      - name: The patch
+        run: maacpfs/core-patch/apply.sh maa
+      - name: MAA's dependencies
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: cd maa && python3 tools/maadeps-download.py ${{ matrix.arch }}-osx
+      - name: Build
+        run: |
+          cd maa
+          cmake -B build --preset macos-publish-${{ matrix.arch }} -DMAA_HASH_VERSION="$TAG" -DINSTALL_RESOURCE=OFF -DINSTALL_PYTHON=OFF
+          cmake --build --preset macos-publish-${{ matrix.arch }} --target MaaCore --parallel "$(sysctl -n hw.logicalcpu)"
+          cmake --install build --config RelWithDebInfo --prefix install
+          mkdir ../part
+          cp "$(find install -name libMaaCore.dylib | head -n 1)" ../part/libMaaCore-${{ matrix.arch }}.dylib
+          echo "$TAG" > ../part/tag
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-part-${{ matrix.arch }}
+          path: part/
+
+  macos:
+    needs: macos-part
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: macos-part-*
+          path: parts
+          merge-multiple: true
+      - name: One file, stripped, signed for this machine and checked
+        run: |
+          tag="$(cat parts/tag)"
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          mkdir out
+          lipo -create parts/libMaaCore-arm64.dylib parts/libMaaCore-x64.dylib -output out/libMaaCore.dylib
+          strip -x out/libMaaCore.dylib
+          # Apple Silicon loads no code without a signature; stripping breaks the linker's.
+          codesign --force --sign - out/libMaaCore.dylib
+          codesign --verify --verbose out/libMaaCore.dylib
+          for arch in arm64 x86_64; do nm -arch "$arch" -gU out/libMaaCore.dylib | grep -q ' _AsstMaaCPFSPatch$'; done
+          otool -L out/libMaaCore.dylib
+          otool -l out/libMaaCore.dylib | grep -A2 LC_RPATH
+          cd out
+          shasum -a 256 libMaaCore.dylib > libMaaCore.dylib.sha256
+          printf 'MAA %s\nMaaCPFS %s\n' "$tag" "$GITHUB_SHA" > SOURCE
+          ls -la
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MaaCore-${{ env.TAG }}-maacpfs-macos-universal
+          path: out/
+
   publish:
-    needs: [linux-x64, windows]
+    needs: [linux-x64, windows, macos]
     # Every library that was built, also when one system failed.
     if: ${{ !cancelled() && inputs.publish }}
     runs-on: ubuntu-latest
@@ -141,7 +222,7 @@ jobs:
           assets=()
           for folder in built/MaaCore-*-maacpfs-*; do
             system="${folder##*-maacpfs-}"
-            library="$(ls "$folder" | grep -E '^(libMaaCore\.so|MaaCore\.dll)$')"
+            library="$(ls "$folder" | grep -E '^(libMaaCore\.so|MaaCore\.dll|libMaaCore\.dylib)$')"
             tag="$(sed -n 's/^MAA //p' "$folder/SOURCE")"
             case "$tag" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "not a release tag: $tag" >&2; exit 1 ;; esac
             (cd "$folder" && sha256sum -c "$library.sha256")
