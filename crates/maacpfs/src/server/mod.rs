@@ -5,6 +5,7 @@ pub mod app;
 pub mod catalog;
 pub mod doc;
 pub mod error;
+pub mod facts;
 pub mod guards;
 pub mod install;
 pub mod log;

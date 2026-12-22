@@ -412,3 +412,38 @@ fn stock_crafting_needs_the_patch() {
     let none = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": unticked["tasks"][0]["id"]}));
     assert_eq!((none.status, none.body["field"].clone()), (400, json!("params.gold")));
 }
+
+#[test]
+fn callbacks_feed_the_depot_and_the_base_plan() {
+    let server = start();
+    let slug = server.add("张三");
+    server.install_fake();
+    let items = json!({"3303": {"name": "技巧概要·卷3", "rarity": 3, "formula": {"3302": 3}}, "3302": {"name": "技巧概要·卷2", "rarity": 2}});
+    std::fs::write(server.data.path().join("core/v0/resource/item_index.json"), items.to_string()).unwrap();
+    let plans = server.data.path().join(format!("profiles/{slug}/files/infrast"));
+    std::fs::create_dir_all(&plans).unwrap();
+    std::fs::write(plans.join("plan.json"), r#"{"plans": [{"name": "早班"}, {"name": "午班"}, {"name": "夜班"}]} // three"#).unwrap();
+    let messages = json!([
+        [20003, {"what": "DepotInfo", "taskchain": "Depot", "details": {"done": true, "data": "{\"3303\": 1, \"3302\": 10, \"30012\": 4}"}}],
+        [20003, {"what": "StageDrops", "taskchain": "Fight", "details": {"drops": [{"itemId": "30012", "quantity": 3}, {"itemId": "furni", "quantity": 1}]}}],
+        [20003, {"what": "MaaCPFSLine", "taskchain": "Custom", "details": {"level": "INFO", "text": "stock crafting: crafted 2 [3303] (2/2)", "crafted": {"item": "3303", "units": 2, "depth": 0}}}],
+    ]);
+    server.set_list(
+        &slug,
+        json!([
+            {"type": "Custom", "name": "回调", "params": {"task_names": ["Messages"], "messages": messages}},
+            {"id": "base1", "type": "Infrast", "params": {"mode": 10000, "filename": "plan.json", "plan_index": 1}},
+        ]),
+    );
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
+    assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0, "{:?}", server.log_texts(&slug));
+
+    let depot: Value = serde_json::from_str(&std::fs::read_to_string(server.data.path().join(format!("profiles/{slug}/depot.json"))).unwrap()).unwrap();
+    assert_eq!(depot["items"], json!({"30012": 7, "3302": 4, "3303": 3}));
+    assert!(depot["synced_at"].is_string());
+    let queue = server.get(&format!("/{slug}/api/queue")).body;
+    assert_eq!(queue["tasks"][1]["params"]["plan_index"], 2);
+    let texts = server.log_texts(&slug);
+    assert!(texts.contains(&"info base plan: 午班 is in place; the next base shift uses 夜班 (plan 2)".to_owned()), "{texts:?}");
+    assert!(texts.contains(&"info stock crafting: crafted 2 [3303] (2/2)".to_owned()), "{texts:?}");
+}

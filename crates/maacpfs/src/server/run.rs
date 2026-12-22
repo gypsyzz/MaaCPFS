@@ -4,19 +4,22 @@
 
 use std::sync::Arc;
 
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::{
     app::{App, end_setup_hint},
     error::{ApiError, ApiResult},
+    facts::{Move, RunFacts, base_shift, next_plan},
     install::{self, Held},
     log::Level,
     profile::{Profile, RunInfo},
     render::{self, ProfileFolders},
+    resource::{self, ItemTable},
 };
 use crate::{
     engine::{self, Event, Options, Phase},
     lines,
+    prepare::Installation,
     protocol::Task,
 };
 
@@ -105,15 +108,68 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, start: Star
     let names: Vec<String> = start.tasks.iter().map(|task| if task.name.is_empty() { task.kind.clone() } else { task.name.clone() }).collect();
     profile.say(Level::Info, &format!("run ({}): {}", start.kind, names.join(", ")));
     let folders = ProfileFolders::of(&profile.folder);
+    // The base shifts as the list has them now: the plan file's name before it is made absolute for MaaCore.
+    let facts = RunFacts { shifts: start.tasks.iter().filter(|task| task.kind == "Infrast").filter_map(|task| Some((task.id.clone(), base_shift(&Value::Object(task.params.clone()))?))).collect(), ..RunFacts::default() };
     let plan = render::plan(config, installed.library, &installed.installation, &folders, start.tasks);
     let options = Options::new(app.program.clone(), folders.state.join("run"));
     let object = profile.run_object();
-    let (app, profile, kind) = (app.clone(), profile.clone(), start.kind);
-    tokio::spawn(async move { drive(&app, &profile, kind, plan, options).await });
+    let context = Context { kind: start.kind, installation: installed.installation, client_type: config["client_type"].as_str().unwrap_or("Official").to_owned(), files: folders.files, facts, table: None };
+    let (app, profile) = (app.clone(), profile.clone());
+    tokio::spawn(async move { drive(&app, &profile, plan, options, context).await });
     Ok(object)
 }
 
-async fn drive(app: &Arc<App>, profile: &Arc<Profile>, kind: &'static str, plan: crate::protocol::Plan, options: Options) {
+/// What a run needs besides its plan to follow its callbacks.
+struct Context {
+    kind: &'static str,
+    installation: Installation,
+    client_type: String,
+    files: std::path::PathBuf,
+    facts: RunFacts,
+    table: Option<ItemTable>,
+}
+
+/// A callback beyond the log: the depot stock, the next base plan.
+async fn message(profile: &Profile, context: &mut Context, code: i32, details: &Value) {
+    let (changed, warning) = {
+        let Context { installation, client_type, table, .. } = context;
+        let mut recipes = || table.get_or_insert_with(|| resource::item_table(installation, client_type)).clone();
+        profile.depot.lock().expect("depot lock").message(code, details, &mut recipes)
+    };
+    if let Some(warning) = warning {
+        profile.say(Level::Warn, &warning);
+    }
+    if changed {
+        profile.emit("depot", json!({}));
+    }
+    if let Some((id, shift)) = context.facts.completed_shift(code, details) {
+        match next_plan(&context.files, &shift) {
+            Move::To { index, line } => {
+                let moved = profile.store.lock().await.update_task(&id, |mut task| {
+                    // Deleted, or changed while the run went on: the user's value stays.
+                    if task["type"] != "Infrast" || base_shift(&task["params"]).as_ref() != Some(&shift) {
+                        return None;
+                    }
+                    task["params"]["plan_index"] = json!(index);
+                    Some(task)
+                });
+                match moved {
+                    Ok(true) => {
+                        profile.say(Level::Info, &line);
+                        profile.emit("queue", json!({}));
+                    }
+                    Ok(false) => {}
+                    Err(error) => profile.say(Level::Warn, &format!("base plan: {}", error.message)),
+                }
+            }
+            Move::Warn(text) => profile.say(Level::Warn, &text),
+            Move::Nothing => {}
+        }
+    }
+}
+
+async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Plan, options: Options, mut context: Context) {
+    let kind = context.kind;
     if let Err(error) = std::fs::create_dir_all(&plan.user_dir) {
         profile.say(Level::Error, &format!("cannot make MaaCore's folder {}: {error}", plan.user_dir.display()));
         finish(app, profile, kind, None);
@@ -143,10 +199,18 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, kind: &'static str, plan:
         tokio::select! {
             event = events.recv() => match event {
                 Some(Event::Line(line)) => profile.say(level(line.level), &line.text),
+                Some(Event::Appended { id, task_id }) => {
+                    context.facts.appended.insert(task_id, id);
+                }
+                Some(Event::Message { code, details }) => message(profile, &mut context, code, &details).await,
                 Some(Event::Ended(ended)) => {
                     // The lines still under way come before the end.
-                    while let Ok(Event::Line(line)) = events.try_recv() {
-                        profile.say(level(line.level), &line.text);
+                    while let Ok(event) = events.try_recv() {
+                        match event {
+                            Event::Line(line) => profile.say(level(line.level), &line.text),
+                            Event::Message { code, details } => message(profile, &mut context, code, &details).await,
+                            _ => {}
+                        }
                     }
                     finish(app, profile, kind, ended.code);
                     return;

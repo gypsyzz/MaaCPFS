@@ -378,7 +378,7 @@ async fn put_queue(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, 
     store.set_tasks(&body["tasks"], body.get("rev").unwrap_or(&Value::Null), &app.catalog.shared_entries())?;
     let answer = store.queue_doc();
     drop(store);
-    profile.emit("queue", json!({"rev": answer["rev"]}));
+    profile.emit("queue", json!({}));
     Ok(axum::Json(answer).into_response())
 }
 
@@ -399,7 +399,7 @@ async fn import_queue(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String
         profile.say(Level::Warn, &format!("import: {warning}"));
     }
     answer["warnings"] = json!(warnings);
-    profile.emit("queue", json!({"rev": answer["rev"]}));
+    profile.emit("queue", json!({}));
     Ok(axum::Json(answer).into_response())
 }
 

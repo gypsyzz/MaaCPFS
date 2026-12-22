@@ -128,6 +128,8 @@ pub struct Profile {
     pub log: StdMutex<RunLog>,
     pub state: StdMutex<ProfileState>,
     pub run: StdMutex<RunInfo>,
+    /// The depot stock (`depot.json`).
+    pub depot: StdMutex<super::facts::Depot>,
     /// The run while one is active (`run.rs`).
     pub active: StdMutex<Option<super::run::Active>>,
     pub events: broadcast::Sender<Event>,
@@ -141,7 +143,9 @@ impl Profile {
         let name = about["name"].as_str().unwrap_or_default().to_owned();
         let added = about["added"].as_str().unwrap_or_default().to_owned();
         let ran_before = folder.join("maa/profiles/default.json").exists() || folder.join("logs").is_dir();
-        let (store, warnings) = Store::load(folder, &|kind| catalog.task_defaults(kind));
+        let (store, mut warnings) = Store::load(folder, &|kind| catalog.task_defaults(kind));
+        let (depot, depot_warning) = super::facts::Depot::load(folder.join("depot.json"));
+        warnings.extend(depot_warning);
         let (events, _) = broadcast::channel(1024);
         let profile = Arc::new(Profile {
             slug: slug.to_owned(),
@@ -152,6 +156,7 @@ impl Profile {
             log: StdMutex::new(RunLog::new(folder.join("logs"))),
             state: StdMutex::new(ProfileState::load(folder, ran_before)),
             run: StdMutex::new(RunInfo::default()),
+            depot: StdMutex::new(depot),
             active: StdMutex::new(None),
             events,
         });
