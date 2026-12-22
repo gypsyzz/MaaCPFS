@@ -36,7 +36,7 @@ export function presetChoices(system, current) {
 }
 
 // MaaCore's methods for the game's window, the ones that work first (the server's emulator::*_METHODS).
-export const WINDOW_METHODS = {screencap: [32, 16, 2, 8], mouse: [1024, 64, 1, 256], keyboard: [2, 4, 1]};
+export const WINDOW_METHODS = {screencap: [2, 16, 32, 8], mouse: [1024, 64, 1, 256], keyboard: [2, 4, 1]};
 
 // 完成后: 退出 容器 only when there is something to stop, a configured container (`container`, from /api/state) or the
 // preset Waydroid. A stored value stays in the list, so the select shows what is saved (the server then closes the game).

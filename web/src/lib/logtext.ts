@@ -1,0 +1,363 @@
+// The log in Chinese. The server writes its lines in English, once, into the log and the day files; the page shows them in
+// its language, so older lines and another reader's page are right as well. The words are MAA's own (src/MaaWpfGui/Res/
+// Localizations/zh-cn.xaml, v6.23.5) wherever its GUI has a line for the same thing; the rest follows its manner.
+//
+// A rule is a line with places `{name}` and its Chinese. A place may say what stands there: `{x:line}` another line or
+// part of one, translated in its turn; `{x:task}`, `{x:tasks}` task types; `{x:facility}`, `{x:product}`, `{x:room}` (its
+// number, counted from 1 as in MAA), `{x:span}` a time span, `{x:none}` a list, "none" when it is empty. A line without a
+// rule stays as it is. tests/logtext.test.ts reads the server's source and names a line that was forgotten here.
+
+const FACILITIES = {Control: "控制中枢", Mfg: "制造站", Trade: "贸易站", Power: "发电站", Office: "办公室", Reception: "会客室", Dorm: "宿舍", Processing: "加工站", Training: "训练室", Unknown: "未知设施"};
+const PRODUCTS = {Money: "龙门币", LMD: "龙门币", SyntheticJade: "合成玉", Orundum: "合成玉", CombatRecord: "作战记录", PureGold: "赤金", OriginStone: "源石碎片", Chip: "芯片"};
+const REASONS = {Completed: "完成", Stopped: "已停止", Error: "出错", Unfinished: "未完成", Unstarted: "未开始", Passed: "通关", Failed: "失败", Abandoned: "已放弃", Unknown: "未知"};
+const DAYS = {Monday: "周一", Tuesday: "周二", Wednesday: "周三", Thursday: "周四", Friday: "周五", Saturday: "周六", Sunday: "周日"};
+
+export const RULES: [string, string][] = [
+  // A run, from its start to its end.
+  ["run (queue): {tasks:tasks}", "开始运行任务列表: {tasks}"],
+  ["run (task): {tasks:tasks}", "单次运行: {tasks}"],
+  ["run (niuza): {tasks:tasks}", "开始运行: {tasks}"],
+  ["run ({kind}): {tasks:tasks}", "开始运行: {tasks}"],
+  ["{task:task} Start", "开始任务: {task}"],
+  ["{task:task} Completed", "完成任务: {task}"],
+  ["{task:task} Stopped", "任务已停止: {task}"],
+  ["{task:task} Error", "任务出错: {task}"],
+  ["AllTasksCompleted", "任务已全部完成！"],
+  ["MaaCore {version}, patch {patch}", "MaaCore {version}，补丁 {patch}"],
+  ["stopping", "正在停止……"],
+  ["stopping (it was paused)", "正在停止……（已从暂停中恢复）"],
+  ["stopped before the worker started", "已在 MaaCore 启动前停止"],
+  ["paused; the task continues by itself at {at} at the latest", "已暂停；最迟在 {at} 自动继续"],
+  ["continued", "已继续"],
+  ["continued by itself: a pause lasts at most {limit}", "已自动继续：暂停最长 {limit}"],
+  ["the run has ended", "运行结束"],
+  ["the run has ended; a task had an error", "运行结束，有任务出错"],
+  ["the run has ended: no connection to the device", "运行结束：无法连接设备"],
+  ["the run has ended: MaaCore could not be set up", "运行结束：MaaCore 初始化失败"],
+  ["the run was stopped", "已停止"],
+  ["the worker ended with code {code}", "运行进程异常结束，代码 {code}"],
+  ["the worker was ended", "运行进程已被结束"],
+  ["the worker did not answer within {n} s", "运行进程在 {n} 秒内没有响应"],
+  ["the worker did not end within {n} s; ending it by force", "运行进程在 {n} 秒内没有结束，正在强制结束"],
+  ["cannot start the worker: {why}", "无法启动运行进程: {why}"],
+  ["cannot make MaaCore's folder {folder}: {why}", "无法创建 MaaCore 的文件夹 {folder}: {why}"],
+  ["run stopped while waiting for {what:line}; MaaCore was not started", "等待{what}时已停止，MaaCore 没有启动"],
+  ["{what:line}; MaaCore was not started", "{what}；MaaCore 没有启动"],
+  ["not scheduled for {day} (game day {date}), skipped: {tasks:tasks}", "{day}（游戏日 {date}）未安排，已跳过: {tasks}"],
+  ["{task}: no task name, nothing to run; left out of this run", "{task}: 没有填写任务名，本次不运行"],
+  ["the changed tasks could not be fetched ({why}); the ones from before are used", "无法获取最新的任务资源（{why}），使用之前的版本"],
+
+  // Connection.
+  ["InitializationError", "初始化错误"],
+  ["Connected", "连接成功"],
+  ["Disconnected", "重连失败，连接断开！"],
+  ["Reconnect {n} times", "模拟器断开，正在尝试重连 ({n})"],
+  ["ReconnectSuccess", "重连成功，继续任务"],
+  ["ScreencapFailed", "截图失败，如反复出现请尝试重启或更换模拟器！"],
+  ["FastestWayToScreencap {method} {cost}", "最快截图耗时: {cost}ms ({method})"],
+  ["TouchModeNotAvailable", "触控模式不可用。请进入 ｢设置 - 连接设置｣ 切换其他触控模式。"],
+  ["UnsupportedResolution", "模拟器分辨率不支持，请设置为 720p 或更高，且为 16:9 比例，推荐使用 1280x720 或 1920x1080"],
+  ["ResolutionAcquisitionFailure", "模拟器分辨率获取失败，建议重启模拟器与 ADB 或重启电脑，或更换模拟器后再次尝试"],
+  ["Failed to connect to android device, {why}, Please check your connect configuration: {rest}", "连接失败: {why}。请 ｢检查连接设置｣ → ｢尝试重启模拟器与 ADB｣ → ｢重启电脑｣ {rest}"],
+  ["adb start-server: {why}", "ADB 服务启动失败: {why}"],
+  ["the game's Windows client works only on Windows", "PC 端只能在 Windows 上使用"],
+  ["attaching to the game's window needs MaaCPFS to run as administrator, as MAA's GUI does", "PC 端连接需要管理员权限，请以管理员身份运行 MaaCPFS"],
+  ["the game's window \"{title}\" is not open", "未找到窗口 \"{title}\"，请确保游戏已启动"],
+
+  // 理智作战.
+  ["Current sanity: {now}/{most}", "理智: {now}/{most}"],
+  ["Mission started ({times} times, use {sanity} sanity)", "开始行动 {times} 次, -{sanity}理智"],
+  ["Mission started", "已开始行动"],
+  ["MissionStart", "已开始行动"],
+  ["MissionCompleted", "战斗完成"],
+  ["MissionFailed", "战斗失败"],
+  ["Use {n} stones", "已使用源石 {n} 次"],
+  ["Use {n} expiring medicine", "药: {n}(临期)"],
+  ["Use {n} medicine", "药: {n}"],
+  ["Drops: {items:none}", "掉落统计: {items}"],
+  ["PRTS error", "代理指挥失误"],
+  ["TheEX", "无奖励关卡，已停止"],
+  ["FailedToRecognizeDrops", "掉落识别错误"],
+  ["FailedToReportToPenguinStats, {why:line}", "{why}，放弃上传企鹅物流"],
+  ["UnknownStage", "未识别关卡"],
+  ["NotThreeStars", "非三星结算"],
+  ["UnknownTimes", "未识别关卡次数"],
+  ["UnknownDropType", "未识别掉落类型"],
+  ["UnknownDrops", "未识别掉落物"],
+  ["Successfully {what:line}", "{what}成功"],
+  ["Failed to {what:line}: {why}", "{what}失败: {why}"],
+  ["ReportToPenguinStats: {url}", "上传企鹅物流: {url}"],
+  ["ReportToPenguinStats", "上传企鹅物流"],
+  ["ReportToYituliu: {url}", "上传一图流: {url}"],
+  ["ReportToYituliu", "上传一图流"],
+  ["FailedToStartGame", "打开客户端失败，请检查配置文件"],
+  ["GameOffline", "游戏掉线"],
+
+  // 自动公招.
+  ["Refresh Tags", "已刷新标签"],
+  ["Recruit", "已确认招募"],
+  ["RecruitingTips: {tag}", "公招提示: {tag}"],
+  ["RecruitResult: {stars} {tags:none}", "公招识别结果: {stars} {tags}"],
+  ["RecruitTagsSelected: {tags:none}", "选择 Tags: {tags}"],
+  ["RecruitTagsRefreshed: {n} times", "当前槽位已刷新{n}次"],
+  ["{why} HasReturned", "{why}，已返回"],
+
+  // 基建换班.
+  ["EnterFacility {facility:facility} #{index:room}", "当前设施: {facility} {index}"],
+  ["ProductIncorrect", "产物与配置不相符。"],
+  ["ProductUnknown", "无法识别的产物"],
+  ["ProductChanged", "产物已切换"],
+  ["ProductOfFacility: {product:product}", "当前产物: {product}"],
+  ["NotEnoughStaff", "可用干员不足"],
+  ["CustomInfrastRoomOperators: {names:none}", "首选干员: {names}"],
+  ["InfrastDormDoubleConfirmed", "检测到干员已进驻其他设施，已自动确认将其调动"],
+  ["base plan: {used:line} is in place; the next base shift uses {next:line}", "自定义基建配置: {used}已换班；下次换班使用{next}"],
+  ["base plan: cannot read {file} ({why}); plan_index stays at {n}", "自定义基建配置: 无法读取 {file}（{why}），班次保持在第 {n} 班"],
+  ["base plan: {why}", "自定义基建配置: {why}"],
+  ["{name} (plan {n})", "{name}（第 {n} 班）"],
+  ["plan {n}", "第 {n} 班"],
+
+  // 自动肉鸽, 自动战斗 and the others.
+  ["Start exploration {n} times", "已开始探索 {n} 次"],
+  ["Exploration Abandoned", "已放弃本次探索"],
+  ["ExplorationConfirmed", "已结束本次探索"],
+  ["StageTraderEnter", "节点: 诡意行商"],
+  ["StageSafeHouseEnter", "节点: 安全的角落"],
+  ["StageCombatOpsEnter", "关卡: 普通作战"],
+  ["EmergencyOpsEnter", "关卡: 紧急作战"],
+  ["DreadfulFoe", "关卡: 险路恶敌"],
+  ["TraderInvestSystemFull", "投资达到上限"],
+  ["RoguelikeGamePass", "肉鸽通关啦！"],
+  ["RoguelikeSpecialItemBought", "购买了特殊商品！"],
+  ["Deposit {count} / {total} / {deposit} originium ingots", "已投资 {total}(+{count}), 存款: {deposit}"],
+  ["Gain {exp} exp during this exploration", "本次探索获得 {exp} 经验"],
+  ["StartCombat {stage}", "开始战斗: {stage}"],
+  ["StageInfoError", "关卡识别错误"],
+  ["BattleFormation {names:none}", "开始编队 {names}"],
+  ["BattleFormationSelected {name}", "选择干员: {name}"],
+  ["CurrentSteps {action} {target}", "当前步骤: {action} {target}"],
+  ["CurrentStage {stage}", "当前关卡: {stage}"],
+  ["SSSSettlement {why}", "保全派驻结算: {why}"],
+  ["SSSGamePass", "保全通关啦！"],
+  ["UnsupportedLevel", "不支持的关卡，请检查关卡名或更新资源后重试"],
+  ["Strategy {name}: passed {n}/{target}", "{name}：通过 {n}/{target}"],
+  ["Run cleared, cleared {n}/{total}", "本局通关，已通关 {n}/{total}"],
+  ["Run failed, cleared {n}/{total}", "本局失败，已通关 {n}/{total}"],
+  ["{result:line}, cleared {n}/{total}", "{result}，已通关 {n}/{total}"],
+  ["Every strategy has been passed {n} times", "所有策略均已通过 {n} 次"],
+  ["Depot: {n} kinds of items recognised", "仓库识别: 识别到 {n} 种物品"],
+  ["OperBox: {own} of {all} operators owned", "干员识别: 已拥有 {own} / {all} 位干员"],
+
+  // The device: started, waited for, closed.
+  ["Waydroid", "Waydroid"],
+  ["the device's container", "容器"],
+  ["the emulator", "模拟器"],
+  ["emulator: {rest:line}", "模拟器: {rest}"],
+  ["container: {rest:line}", "容器: {rest}"],
+  ["waydroid: {rest:line}", "Waydroid: {rest}"],
+  ["running and booted", "正在运行"],
+  ["running and booted ({address})", "正在运行（{address}）"],
+  ["not answering; starting {program}", "没有响应，正在尝试启动模拟器: {program}"],
+  ["not running; starting it", "没有运行，正在启动"],
+  ["waiting for Android to boot (at most {n} s)", "等待 Android 启动（最多 {n} 秒）"],
+  ["Android did not finish booting within {n} s", "Android 在 {n} 秒内没有启动完成"],
+  ["booted; waiting another {n} s", "已启动，再等待 {n} 秒"],
+  ["ready", "已就绪"],
+  ["ready ({address})", "已就绪（{address}）"],
+  ["waiting for the container stop in progress", "等待正在进行的停止完成"],
+  ["it was stopped meanwhile; starting it again", "期间被停止，正在重新启动"],
+  ["waiting for the Waydroid start or stop in progress", "等待正在进行的 Waydroid 启动或停止"],
+  ["its session is being started already ({unit}); waiting for it", "会话正在启动（{unit}），等待其完成"],
+  ["no user unit ({why}); starting it as a process of this server, its output in {file}", "无法使用用户服务（{why}），改为由本程序启动，输出在 {file}"],
+  ["cannot start {program}: {why}", "未能成功启动模拟器 {program}: {why}"],
+  ["adb not found; set the connection's adb path", "找不到 ADB，请在连接设置中填写 ADB 路径"],
+  ["no container is chosen", "没有选择容器"],
+  ["{device:line}: left on, a timer's run is waiting", "{device}: 有定时任务在等待，保持运行"],
+  ["left on, a timer's run is waiting", "有定时任务在等待，保持运行"],
+  ["stopping it now ({why})", "正在关闭（{why}）"],
+  ["stop skipped, a run has started", "已有新的任务开始，不再关闭"],
+  ["stop failed: {why:line}", "关闭失败: {why}"],
+  ["stopped (adb disconnect, docker stop)", "已停止"],
+  ["stopped ({command})", "已关闭（{command}）"],
+  ["its window was asked to close (process {pid})", "已关闭其窗口（进程 {pid}）"],
+  ["the process listening on port {port} ({pid}) was ended", "已结束监听端口 {port} 的进程（{pid}）"],
+  ["the emulator could not be stopped: {why:line}", "模拟器关闭失败: {why}"],
+  ["{name} could not be stopped: {why:line}", "{name} 关闭失败: {why}"],
+  ["no console, window or process on port {port} found", "找不到它的控制台、窗口或端口 {port} 上的进程"],
+  ["no window or process on port {port} found", "找不到它的窗口或端口 {port} 上的进程"],
+  ["{address} is not an address of this machine", "{address} 不是本机的地址"],
+  ["运行前启动容器 is off, so a run does not start it again; start it by hand or switch that on under Settings → Container", "｢运行前启动容器｣ 没有勾选，下次运行不会自动启动它；请手动启动，或在 ｢设置 - 容器｣ 中勾选"],
+  ["the container setting was changed; now {what}", "容器设置已更改"],
+
+  // Timers.
+  ["timers switched on", "定时已启用"],
+  ["timers switched off: timed runs do not start; starting by hand works as before", "定时已停用：定时任务不会开始，手动运行不受影响"],
+  ["timer {at}: {rest:line}", "定时 {at}: {rest}"],
+  ["dropped, timers are switched off", "已取消，定时已停用"],
+  ["skipped, timers are switched off", "已跳过，定时已停用"],
+  ["skipped, a run is active", "已跳过，有任务正在运行"],
+  ["stopping the current run to start the task queue", "正在停止当前任务，以开始运行任务列表"],
+  ["the update has ended; {rest:line}", "更新已结束，{rest}"],
+  ["starting the task queue", "开始运行任务列表"],
+  ["closing the game, then starting the task queue", "关闭游戏，然后开始运行任务列表"],
+  ["{what:line}; the task queue starts when it ends (waiting at most {n} min)", "{what}，结束后开始运行任务列表（最多等待 {n} 分钟）"],
+  ["an update is running", "正在更新"],
+  ["the MaaCore installation is being updated", "MaaCore 正在更新"],
+  ["dropped, the update is still running after {n} min", "已取消，{n} 分钟后更新仍未结束"],
+  ["no enabled task is scheduled for {day} (game day {date}); nothing was started", "{day}（游戏日 {date}）没有安排任务，没有开始"],
+
+  // Updates, as far as they show beside a run.
+  ["update (core)", "更新 MaaCore"],
+  ["update (hot-update)", "更新资源"],
+  ["update (all)", "全部更新"],
+  ["{what:line}: done", "{what}: 完成"],
+  ["update stopped; what was not finished is left as it was", "更新已停止，未完成的部分保持原样"],
+  ["update failed: {why:line}", "更新失败: {why}"],
+  ["the updater ended abnormally", "更新程序异常结束"],
+  ["stopping the update", "正在停止更新"],
+
+  // 库存合成 and the crafting (core-patch/).
+  ["scanning the depot", "正在识别仓库"],
+  ["the depot scan did not complete; nothing is crafted", "仓库识别未完成，没有合成"],
+  ["all {n} items are at or above their target", "全部 {n} 种材料均已达到目标"],
+  ["{n} of {total} items below their target: {items}", "{total} 种材料中有 {n} 种未达到目标: {items}"],
+  ["{n} of {total} items below their target reached it", "{total} 种未达到目标的材料中，已达到 {n} 种"],
+  ["nothing to craft: {rest:line}", "无需合成: {rest}"],
+  ["nothing to craft in the workshop: {rest:line}", "加工站无需合成: {rest}"],
+  ["crafting {n} of the opened material, in batches read back from the page", "开始合成当前材料，共 {n} 个"],
+  ["done: crafted {n}", "材料合成完成: {n}"],
+  ["done: {rest:line}", "材料合成完成: {rest}"],
+  ["stopped: {rest:line}; {why:line}", "材料合成停止: {rest}；{why}"],
+  ["cancelled after {n}", "已取消，已合成 {n}"],
+  ["cancelled: {rest:line}", "已取消: {rest}"],
+  ["stopped after {n}: {why:line}", "材料合成停止，已合成 {n}: {why}"],
+  ["{item}: reached {target} (crafted {n})", "{item}: 已达到 {target}（合成 {n} 个）"],
+  ["{item}: {have} of {target}, crafting {n}", "{item}: 现有 {have} / {target}，需要合成 {n} 个"],
+  ["{item}: crafted {n} of {need}; {why:line}", "{item}: 已合成 {n} / {need}；{why}"],
+  ["{why:line}; on to the next item", "{why}，继续下一种"],
+  ["{why:line}; the next item starts from the base", "{why}，下一种从基建重新开始"],
+  ["{item}: {why:line}; nothing crafted, the next item starts from the base", "{item}: {why}，没有合成，下一种从基建重新开始"],
+  ["{item}: cancelled after {n} of {need}", "{item}: 已取消，已合成 {n} / {need}"],
+  ["the workshop page was not recognised", "页面识别或操作失败"],
+  ["no workshop operator with full morale is left", "没有可用的满心情加工站干员"],
+  ["no workshop operator with full morale is left ({detail})", "没有可用的满心情加工站干员"],
+  ["insufficient ingredients or a processing limit (recipe depth or a recipe cycle)", "原料不足或已达到处理上限"],
+  ["unsupported (material or page not recognised)", "无法识别当前材料或配方数据"],
+  ["an ingredient is short and the game does not offer to craft it", "下级材料不足且无法合成"],
+  ["an ingredient stayed short", "下级材料仍然不足"],
+  ["could not return to the parent recipe", "无法返回上级配方"],
+  ["the number on the page could not be read", "无法识别页面上的数量"],
+  ["refused a step that would craft more than asked", "已拒绝会超出目标数量的操作"],
+  ["cancelled", "已取消"],
+  ["an unknown result", "未知错误"],
+  ["the workshop's recipe page was not reached", "没有进入加工站的配方页面"],
+  ["not found in the workshop's list", "加工站列表中找不到"],
+  ["its recipe page did not open", "配方页面没有打开"],
+  ["the opened recipe was not recognised", "无法识别打开的配方"],
+  ["the operator was taken out of the workshop, so the next base shift can send them to a dormitory", "已将干员移出加工站，下次换班时可进驻宿舍"],
+  ["dual chips: nothing to make", "双芯片: 无需制造"],
+  ["dual chips: the production page of a factory was not reached; nothing was made", "双芯片: 没有进入制造站的生产页面，没有制造"],
+  ["{item}: {have} of {target}; not made: {why}", "{item}: 现有 {have} / {target}，没有制造: {why}"],
+  ["{item}: {have} of {target}, making {n} ({why})", "{item}: 现有 {have} / {target}，制造 {n} 个（{why}）"],
+  ["{item}: {have} of {target}, making {n}", "{item}: 现有 {have} / {target}，制造 {n} 个"],
+  ["crafted {n} [{item}] in the factory, from {a} [{x}] and {b} [{y}]", "已在制造站制造 {n} 个 [{item}]，消耗 {a} 个 [{x}] 和 {b} 个 [{y}]"],
+  ["stopped while a factory line was changed to dual chips; it made {product} before and has to be set back by hand", "停止时制造站的产线正在制造双芯片；它原本生产 {product}，需要手动改回"],
+  ["the workshop's pages were not recognised twice in a row", "连续两次无法识别加工站页面"],
+
+  // The summary at the end.
+  ["Summary", "运行小结"],
+  ["Summary:", "小结:"],
+  ["[{title:task}] {from} - {to} ({time:span}) {reason:reason}", "[{title}] {from} - {to} (用时 {time}) {reason}"],
+  ["[{title:task}] {from} - {reason:reason}", "[{title}] {from} - {reason}"],
+  ["[{title:task}] {reason:reason}", "[{title}] {reason}"],
+  ["total drops: {items}", "掉落统计: {items}"],
+  ["Detected tags:", "公招识别结果:"],
+  ["{line:line}, Refreshed", "{line}，已刷新"],
+  ["{line:line}, Recruited", "{line}，已招募"],
+  ["Recruited {n} times", "招募 {n} 次"],
+  ["Refreshed {n} times", "刷新 {n} 次"],
+  ["Explorations:", "探索:"],
+  ["Total invest {n} originium ingotes", "共投资 {n} 源石锭"],
+  ["Total gained {n} exp", "共获得 {n} 经验"],
+  ["Cleared {n}/{total} in {runs} runs", "共 {runs} 局，已通关 {n}/{total}"],
+  ["{index}. {name}: {n} cleared, {m} failed", "{index}. {name}: 通关 {n}，失败 {m}"],
+];
+
+type Rule = {test: RegExp; places: [string, string][]; zh: string};
+const starts = new Map<string, Rule[]>();
+const anywhere: Rule[] = [];
+
+const quote = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+for (const [line, zh] of RULES) {
+  const places: [string, string][] = [];
+  const pattern = line.split(/(\{\w+(?::\w+)?\})/).map((part) => {
+    const place = part.match(/^\{(\w+)(?::(\w+))?\}$/);
+    if (!place) return quote(part);
+    places.push([place[1], place[2] || "text"]);
+    return "(.+?)";
+  });
+  const rule = {test: new RegExp(`^${pattern.join("")}$`), places, zh};
+  // By their first four characters, so that a line is tried against few of them.
+  const head = line.slice(0, 4);
+  if (head.length === 4 && !head.includes("{")) starts.set(head, [...(starts.get(head) || []), rule]);
+  else anywhere.push(rule);
+}
+
+const from = (names: Record<string, string>, key: string) => names[key] ?? key;
+const span = (text: string) => text.replace(/(\d+)h/, "$1 小时").replace(/(\d+)m\b/, "$1 分").replace(/(\d+)s\b/, "$1 秒");
+
+// `task`: the name of a task type in the page's language, else null.
+export type TaskName = (type: string) => string | null;
+
+function place(kind: string, text: string, task: TaskName): string {
+  switch (kind) {
+    case "line": return chinese(text, task);
+    case "task": return task(text) ?? text;
+    case "tasks": return text.split(", ").map((one) => task(one) ?? one).join(", ");
+    case "facility": return from(FACILITIES, text);
+    case "product": return from(PRODUCTS, text);
+    case "room": return /^\d+$/.test(text) ? String(Number(text) + 1).padStart(2, "0") : text;
+    case "span": return span(text);
+    case "reason": return from(REASONS, text);
+    case "none": return text === "none" ? "无" : text;
+    default: return from(DAYS, text);
+  }
+}
+
+// The lines of the summary whose parts may be missing: a battle's, a base room's, an exploration's.
+function parts(text: string): string | null {
+  const fight = text.match(/^Fight (.+?)(?: (\d+) times)?(?:, used (\d+) medicine)?(?: \((\d+) expiring\))?(?:, used (\d+) stone)?(, drops:)?$/);
+  if (fight && /^Fight \S+( \d+ times|, )/.test(text)) {
+    const [, stage, times, medicine, expiring, stone, drops] = fight;
+    return [`${stage}${times ? ` ${times} 次` : ""}`, medicine && `药: ${medicine}${expiring ? `,${expiring}(临期)` : ""}`, stone && `石: ${stone}`, drops && "掉落统计:"].filter(Boolean).join("，");
+  }
+  const room = text.match(/^([A-Z][a-z]+)(?:\((.+?)\))? with operators: (.*)$/);
+  if (room && room[1] in FACILITIES) return `${from(FACILITIES, room[1])}${room[2] ? `（${from(PRODUCTS, room[2])}）` : ""} 干员: ${room[3].replace(/^unknown\b/, "未知")}`;
+  const run = text.match(/^(\d+)\. (Passed|Failed|Abandoned|Unknown)(?:, invest (\d+) originium ingotes)?(?:, gained (\d+) exp)?;$/);
+  if (run) return [`${run[1]}. ${from(REASONS, run[2])}`, run[3] && `投资 ${run[3]} 源石锭`, run[4] && `获得 ${run[4]} 经验`].filter(Boolean).join("，");
+  if (/^(Passed|Failed|Abandoned|Unknown) \d+(, (Passed|Failed|Abandoned|Unknown) \d+)*$/.test(text)) return text.replace(/[A-Z][a-z]+/g, (state) => from(REASONS, state));
+  return null;
+}
+
+const known = new Map<string, string>();
+
+export function chinese(text: string, task: TaskName): string {
+  const before = known.get(text);
+  if (before !== undefined) return before;
+  let found = parts(text);
+  if (found === null) {
+    for (const rule of [...(starts.get(text.slice(0, 4)) || []), ...anywhere]) {
+      const match = text.match(rule.test);
+      if (!match) continue;
+      const values = new Map(rule.places.map(([name, kind], index) => [name, place(kind, match[index + 1], task)]));
+      // A task's line is one only when its first word is a task type: "Mission Error" is somebody else's.
+      if (rule.places.some(([, kind], index) => kind === "task" && !rule.zh.startsWith("[") && task(match[index + 1]) === null)) continue;
+      found = rule.zh.replace(/\{(\w+)\}/g, (_, name) => values.get(name) ?? "");
+      break;
+    }
+  }
+  const result = found ?? text;
+  if (known.size > 5000) known.clear();
+  known.set(text, result);
+  return result;
+}

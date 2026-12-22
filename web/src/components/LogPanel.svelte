@@ -3,8 +3,10 @@
   // to the end while the end is in view; scrolled up, a button leads back. 清空 empties this view only, never the
   // server's log. One panel is shared by 一键长草, 自动战斗 and 牛杂; 软件更新 shows an update's output in its own.
   import {onDestroy, onMount, tick} from "svelte";
-  import {t} from "../lib/i18n.svelte";
+  import {L, lang, t} from "../lib/i18n.svelte";
   import {levelOf, MAX_LINES, timeOf, type LogLine, type LogStore} from "../lib/log";
+  import {chinese} from "../lib/logtext";
+  import {taskSchema} from "../state/store.svelte";
   import Icon from "./Icon.svelte";
 
   const NEAR_BOTTOM = 24;
@@ -21,6 +23,15 @@
   // svelte-ignore state_referenced_locally
   let connected = $state(store.connected);
   let scroller: HTMLDivElement;
+
+  // On a Chinese page the log is Chinese (lib/logtext.ts); the server's own line shows as the tooltip.
+  function shown(text: string | undefined): string {
+    if (!text || lang() !== "zh") return text || "";
+    return chinese(text, (type) => {
+      const schema = taskSchema(type);
+      return schema ? L(schema.label, type) : null;
+    });
+  }
 
   const view = {
     push(line: LogLine) {
@@ -123,7 +134,7 @@
       <p class="log-empty" hidden={lines.length > 0}>{t("log.empty")}</p>
       <ol class="log-lines">
         {#each lines as line (line.seq)}
-          <li class={["log-line", `log-${levelOf(line)}`]} data-seq={String(line.seq)}><time class="log-time" title={line.ts || ""}>{timeOf(line.ts)}</time><span class="log-text">{line.text}</span></li>
+          <li class={["log-line", `log-${levelOf(line)}`]} data-seq={String(line.seq)}><time class="log-time" title={line.ts || ""}>{timeOf(line.ts)}</time><span class="log-text" title={shown(line.text) === line.text ? undefined : line.text}>{shown(line.text)}</span></li>
         {/each}
       </ol>
     </div>

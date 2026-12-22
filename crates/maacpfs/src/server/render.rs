@@ -439,7 +439,7 @@ mod tests {
         pc["connection"]["preset"] = json!("PC");
         let attached = start(&pc);
         assert_eq!(attached.tasks[0].params["start_game_enabled"], false);
-        assert!(matches!(attached.connection, Connection::Window { window: 0, screencap: 32, mouse: 1024, keyboard: 2 }));
+        assert!(matches!(attached.connection, Connection::Window { window: 0, screencap: 2, mouse: 1024, keyboard: 2 }));
         let plan = plan(&config, "lib".into(), &installation, &folders, vec![task], None);
         assert_eq!(plan.gpu_ocr.as_deref(), Some("0"));
         assert_eq!(plan.options.touch_mode.as_deref(), Some("maatouch"));
