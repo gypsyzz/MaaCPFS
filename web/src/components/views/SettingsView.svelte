@@ -7,7 +7,7 @@
   // config is taken (a `reload`), never while the reader types.
   import {onMount, tick, untrack} from "svelte";
   import {errorText, get, post} from "../../lib/api";
-  import {WINDOW_METHODS, addressPlaceholderKey, configOption, connectionConfigs, emulatorPatch, extrasKind, onThisMachine, presetChoices, presetHelpKey} from "../../lib/device";
+  import {WINDOW_METHODS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, emulatorPatch, extrasKind, onThisMachine, presetChoices, presetHelpKey} from "../../lib/device";
   import {formatTime, lang, setLang, t} from "../../lib/i18n.svelte";
   import {nextId} from "../../lib/ids";
   import type {LogStore} from "../../lib/log";
@@ -16,6 +16,7 @@
   import {blockedText, hasMaaCli, linkUrl, maaUpdateTargets, noteBlocks, stepList, topNotice, updateOutcome, whenParts} from "../../lib/webui";
   import {about, catalog, config, runState} from "../../state/store.svelte";
   import {toast} from "../../state/ui.svelte";
+  import AdminNote from "../AdminNote.svelte";
   import Icon from "../Icon.svelte";
   import LogPanel from "../LogPanel.svelte";
   import LogoutButton from "../LogoutButton.svelte";
@@ -106,22 +107,6 @@
   // Programs and folders are changed on the computer itself only (SPEC 4.3).
   const owner = onThisMachine(location.hostname);
   const LOCAL_ONLY = "settings.local_only";
-
-  // 以管理员身份重启, as MAA's GUI offers for the PC client: Windows asks on the computer itself, then the server ends and
-  // the new one takes its place.
-  let elevating = $state(false);
-
-  async function restartElevated() {
-    elevating = true;
-    try {
-      if (await config.flush()) await post("/api/restart-elevated");
-      else elevating = false;
-    } catch (error: any) {
-      elevating = false;
-      const declined = Boolean(error.body) && error.body.code === "elevation_declined";
-      toast(declined ? t("settings.window.admin_declined") : errorText(error), declined ? "warn" : "error");
-    }
-  }
 
   // The controls built again from the current config, where the reader was.
   function rebuild() {
@@ -675,12 +660,7 @@
             {#snippet children(id)}{@render select("connection.preset", presetChoices(runState.system, preset).map((option: string) => (option === "PC" ? {value: option, key: "settings.connection.preset_pc"} : {value: option, text: option})), id, (next) => (preset = next))}{/snippet}
           </Row>
           {#if preset === "PC"}
-            {#if runState.elevation === "can" || runState.elevation === "cannot"}
-              <div class="admin-note">
-                <p class="help">{t("settings.window.need_admin")}</p>
-                {#if runState.elevation === "can" && owner}<button type="button" class="btn" disabled={elevating || !runState.idle} onclick={restartElevated}>{t(elevating ? "settings.window.restarting_admin" : "settings.window.restart_admin")}</button>{/if}
-              </div>
-            {/if}
+            {#if adminNoteKey(runState.elevation, owner)}<div class="admin-note"><AdminNote /></div>{/if}
             <Row path="window.screencap" labelKey="settings.window.screencap" helpKey={Number(live("window.mouse")) === 256 ? "settings.window.printwindow_only" : undefined} error={errors["window.screencap"]}>
               {#snippet children(id)}{@render methodSelect("window.screencap", WINDOW_METHODS.screencap, id, Number(live("window.mouse")) === 256)}{/snippet}
             </Row>

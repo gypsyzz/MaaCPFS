@@ -2225,8 +2225,14 @@ p.field-drops .drop-part {
   margin-bottom: 12px;
 }
 
-.admin-note .help {
+.admin-text {
+  flex: 1 1 14em;
   margin: 0;
+  min-width: 0;
+}
+
+.admin-hint > .icon {
+  color: var(--warn);
 }
 
 /* 检测模拟器: the running emulators, one button per address (SPEC 5.2). */

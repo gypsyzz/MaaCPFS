@@ -4,7 +4,7 @@
 import assert from "./assert";
 import {test} from "vitest";
 
-import {CONTAINER_PROBLEMS, addressPlaceholderKey, configOption, connectionConfigs, containerChoices, emulatorPatch, extrasKind, onThisMachine, postActionKey, postActions, presetChoices, presetHelpKey} from "../src/lib/device";
+import {CONTAINER_PROBLEMS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, containerChoices, emulatorPatch, extrasKind, onThisMachine, postActionKey, postActions, presetChoices, presetHelpKey} from "../src/lib/device";
 
 test("with the preset Waydroid the page says that the address may stay empty", () => {
   assert.equal(addressPlaceholderKey("ADB"), "settings.connection.address_placeholder");
@@ -106,4 +106,12 @@ test("the words of MAA's GUI for the connection configs and for 完成后", () =
   assert.equal(postActionKey("exit_container", "linux", "adb"), "post_action.exit_container");
   assert.equal(postActionKey("exit_game", "windows", "window"), "post_action.exit_pc");
   assert.equal(postActionKey("exit_game", "windows", "adb"), "post_action.exit_game");
+});
+
+test("the PC client without administrator rights: what helps where the page is open", () => {
+  assert.equal(adminNoteKey("has", true), null);
+  assert.equal(adminNoteKey(null, false), null);
+  assert.equal(adminNoteKey("can", true), "settings.window.need_admin");
+  assert.equal(adminNoteKey("cannot", true), "settings.window.admin_by_hand");
+  for (const elevation of ["can", "cannot"]) assert.equal(adminNoteKey(elevation, false), "settings.window.admin_elsewhere");
 });

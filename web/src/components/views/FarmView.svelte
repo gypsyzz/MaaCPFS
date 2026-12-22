@@ -3,7 +3,7 @@
   // shared and belong to App.svelte.
   import {onMount, tick, untrack} from "svelte";
   import {errorText, post} from "../../lib/api";
-  import {postActionKey, postActions} from "../../lib/device";
+  import {adminNoteKey, onThisMachine, postActionKey, postActions} from "../../lib/device";
   import {moveItem, sortable} from "../../lib/drag";
   import {L, lang, t, weekdayName} from "../../lib/i18n.svelte";
   import {nextId} from "../../lib/ids";
@@ -16,6 +16,7 @@
   import {toast} from "../../state/ui.svelte";
   import {confirmDialog, openDialog, promptDialog} from "../dialogs";
   import Form from "../form/Form.svelte";
+  import AdminNote from "../AdminNote.svelte";
   import Icon from "../Icon.svelte";
   import IconButton from "../IconButton.svelte";
   import ImportBody from "./farm/ImportBody.svelte";
@@ -267,6 +268,8 @@
   const postAction = $derived((void config.gen, config.doc.post_action || "none"));
   const postValues = $derived((void config.gen, postActions(postAction, config.doc.connection && config.doc.connection.preset, runState.container || runState.devicePower)));
 
+  const noAdmin = $derived(runState.deviceKind === "window" && adminNoteKey(runState.elevation, onThisMachine(location.hostname)) !== null);
+
   // Runs ---------------------------------------------------------------------------------------------------------------
 
   const run = $derived(runState.run);
@@ -334,9 +337,13 @@
   });
 </script>
 
-<section class={["view", "view-farm", active && "active", runState.setupHint && "with-hint"]} data-view="farm">
+<section class={["view", "view-farm", active && "active", (runState.setupHint || noAdmin) && "with-hint"]} data-view="farm">
   <!-- First visit (DESIGN 11): while no device has ever answered, a hint that leads to 设置 → 连接设置. -->
-  <div class="setup-hint" role="note" hidden={!runState.setupHint}>
+  <!-- The PC client without administrator rights: no run can start, so it is said where runs are started. -->
+  {#if noAdmin}
+    <div class="setup-hint admin-hint" role="note"><Icon name="warn" size={18} /><AdminNote /></div>
+  {/if}
+  <div class="setup-hint" role="note" hidden={!runState.setupHint || noAdmin}>
     <Icon name="info" size={18} />
     <p class="setup-hint-text">{t("farm.hint.text")}</p>
     <div class="setup-hint-actions">

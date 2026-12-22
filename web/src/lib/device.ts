@@ -14,6 +14,14 @@ export function onThisMachine(hostname: string) {
   return hostname === "localhost" || hostname === "[::1]" || /^127(\.\d+){3}$/.test(hostname);
 }
 
+// What the page says of the PC client when MaaCPFS runs without administrator rights: null when it has them or needs none
+// (the server's capabilities.elevation). From another device nobody can answer Windows' question for them.
+export function adminNoteKey(elevation: string | null, owner: boolean) {
+  if (elevation !== "can" && elevation !== "cannot") return null;
+  if (!owner) return "settings.window.admin_elsewhere";
+  return elevation === "can" ? "settings.window.need_admin" : "settings.window.admin_by_hand";
+}
+
 // The preset's help line.
 export function presetHelpKey(preset: string, system = "linux") {
   if (preset === "PC") return "settings.connection.preset_help_pc";
