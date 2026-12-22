@@ -1275,7 +1275,7 @@ fn a_maa_webui_checkout_becomes_profiles() {
 
     let data = tempfile::tempdir().unwrap();
     let report = maacpfs::server::migrate::migrate(root, data.path(), None).unwrap();
-    assert!(report.iter().any(|line| *line == format!("left out: /broken has no config.json in {}", root.join("instances/Broken/data").display())), "{report:?}");
+    assert!(report.iter().any(|line| *line == format!("left out: /broken has no config.json in {}", root.join("instances").join("Broken").join("data").display())), "{report:?}");
     assert!(report.iter().any(|line| line.starts_with("/main (张三): config.json, queue.json, depot.json, state.json (timers off), 1 plan files, 1 作业, 3 days of log")), "{report:?}");
     let profile = data.path().join("profiles/main");
     assert_eq!(std::fs::read_dir(profile.join("logs")).unwrap().count(), 3, "the last three days");

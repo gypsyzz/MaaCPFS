@@ -1,9 +1,6 @@
 //! The engine and a real worker process with a stand-in MaaCore (`crates/fake-maacore`): no game, no device.
 
-use std::{
-    process::Command,
-    time::{Duration, Instant},
-};
+use std::time::{Duration, Instant};
 
 mod common;
 
@@ -281,7 +278,7 @@ async fn a_view_answers_pictures_and_clicks_until_it_is_stopped() {
 #[cfg(unix)]
 fn alive(process: i32) -> bool {
     // A zombie is dead: its parent is just slow to notice.
-    let state = Command::new("ps").args(["-o", "stat=", "-p", &process.to_string()]).output().unwrap();
+    let state = std::process::Command::new("ps").args(["-o", "stat=", "-p", &process.to_string()]).output().unwrap();
     let state = String::from_utf8_lossy(&state.stdout).trim().to_owned();
     !state.is_empty() && !state.starts_with('Z')
 }
@@ -315,7 +312,7 @@ fn no_worker_outlives_its_server() {
         std::fs::copy(fake_core(), at("data/lib").join(maacpfs_core::LIBRARY_FILE)).unwrap();
         std::fs::write(at("maa/profiles/default.json"), json!({"connection": {"address": "x"}}).to_string()).unwrap();
         std::fs::write(at("maa/tasks/run.json"), json!({"client_type": "Official", "tasks": [{"type": "Award", "params": {"spawn": ["sleep", "300"], "sleep_ms": 300_000}}]}).to_string()).unwrap();
-        let mut server = Command::new(env!("CARGO_BIN_EXE_maacpfs"))
+        let mut server = std::process::Command::new(env!("CARGO_BIN_EXE_maacpfs"))
             .arg("run")
             .args(["--maa-config", at("maa").to_str().unwrap(), "--maa-data", at("data").to_str().unwrap(), "--maa-cache", at("cache").to_str().unwrap(), "--state", at("state").to_str().unwrap()])
             .stdin(std::process::Stdio::piped())
@@ -332,17 +329,17 @@ fn no_worker_outlives_its_server() {
         };
         wait("the run starts", &|| calls().contains("spawned "));
         let process: i32 = calls().lines().find_map(|call| call.strip_prefix("spawned ")?.parse().ok()).unwrap();
-        let worker = String::from_utf8(Command::new("ps").args(["-o", "ppid=", "-p", &process.to_string()]).output().unwrap().stdout).unwrap().trim().parse().unwrap();
+        let worker = String::from_utf8(std::process::Command::new("ps").args(["-o", "ppid=", "-p", &process.to_string()]).output().unwrap().stdout).unwrap().trim().parse().unwrap();
         if frozen {
             server.stdin.as_mut().unwrap().write_all(b"pause\n").unwrap();
-            wait("the pause", &|| String::from_utf8_lossy(&Command::new("ps").args(["-o", "stat=", "-p", &process.to_string()]).output().unwrap().stdout).starts_with('T'));
+            wait("the pause", &|| String::from_utf8_lossy(&std::process::Command::new("ps").args(["-o", "stat=", "-p", &process.to_string()]).output().unwrap().stdout).starts_with('T'));
         }
         server.kill().unwrap();
         server.wait().unwrap();
         wait(&format!("the worker ends (frozen: {frozen})"), &|| !alive(worker));
         if alive(process) {
             // Not started by us in any other way: end the stand-in's `sleep` again.
-            Command::new("kill").arg(process.to_string()).status().unwrap();
+            std::process::Command::new("kill").arg(process.to_string()).status().unwrap();
             panic!("what MaaCore started is still there (frozen: {frozen})");
         }
     }
