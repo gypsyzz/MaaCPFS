@@ -404,6 +404,11 @@ fn what_cannot_start() {
     let single = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": list["tasks"][0]["id"]}));
     assert_eq!((single.status, single.body["field"].clone()), (400, json!("params.task_names")));
     assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": "nope"})).status, 404);
+    // A list of 关闭游戏 alone runs, as in maa-webui.
+    server.set_list(&slug, json!([{"type": "CloseDown"}]));
+    let closing = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"}));
+    assert_eq!(closing.status, 200, "{}", closing.body);
+    assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0, "{:?}", server.log_texts(&slug));
     assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task"})).body["field"], "id");
     assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "all"})).body["field"], "kind");
     server.set_list(&slug, json!([]));
@@ -1221,6 +1226,7 @@ fn the_automatic_update() {
     assert!(server.has_line(&slug, "info automatic update: every 24 h, MaaCore and the resources"));
     let state = server.get(&format!("/{slug}/api/state")).body;
     assert_eq!((state["last_auto_update"]["ok"].clone(), state["maa_update_failed"].clone()), (json!(true), json!(false)));
+    assert!(state["last_auto_update"]["log_seq"].is_u64(), "where its lines begin: {}", state["last_auto_update"]);
     assert_ne!(state["next_update"], next, "the anchor moved");
 }
 

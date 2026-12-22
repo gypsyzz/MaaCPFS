@@ -240,13 +240,16 @@ impl App {
         let (next_update, update_failed) = (scheduler::next_update(profile, &config), scheduler::maa_update_failed(profile));
         let webui_latest = release::newer(&release::stored(&self.data));
         let state = profile.state.lock().expect("state lock");
+        // As maa-webui answers it: where its lines begin only when it ran since this start.
+        let last = state.get("last_auto_update");
+        let last_auto = if last.is_object() { json!({"at": last["at"], "ok": last["ok"], "log_seq": if last["boot"] == self.boot.as_str() { last["seq"].clone() } else { Value::Null }}) } else { Value::Null };
         json!({
             "boot": self.boot,
             "version": env!("CARGO_PKG_VERSION"),
             "run": profile.run_object(),
             "next_timer": next_timer,
             "next_update": next_update,
-            "last_auto_update": state.get("last_auto_update"),
+            "last_auto_update": last_auto,
             "maa_update_failed": update_failed,
             "webui_latest": webui_latest,
             "container": container,
@@ -596,11 +599,13 @@ pub async fn start_queue_with(app: &Arc<App>, profile: &Arc<Profile>, restart_ga
     }
     let mut table = None;
     let mut crafting = |task: &Value, notes: &mut Vec<String>| stock::render(task, table.get_or_insert_with(|| resource::item_table(&installed.installation, &client_type)), notes);
+    // As maa-webui: refused only when every task left is a 自定任务 without a task name (a list of CloseDown alone runs).
+    let left_out: Vec<String> = tasks.iter().filter_map(render::left_out_note).collect();
+    if left_out.len() == tasks.len() {
+        return Err(ApiError::new(400, format!("nothing left to run: {}", warnings.iter().chain(&left_out).cloned().collect::<Vec<_>>().join("; "))));
+    }
     let mut empty = Vec::new();
     let entries = render::queue_tasks(&config, &tasks, app.catalog, restart_game, device_stops, &mut empty, &mut crafting);
-    if entries.iter().all(|task| task.kind == "CloseDown") {
-        return Err(ApiError::new(400, format!("nothing left to run: {}", warnings.iter().chain(&empty).cloned().collect::<Vec<_>>().join("; "))));
-    }
     let label = tasks.iter().filter(|task| render::nothing_to_do(task).is_none()).map(render::task_label).collect::<Vec<_>>().join(", ");
     let mut lines: Vec<(Level, String)> = warnings.into_iter().chain(empty).map(|text| (Level::Warn, text)).collect();
     if let Some(skipped) = plan.skipped_line() {
