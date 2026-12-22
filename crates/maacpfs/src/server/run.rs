@@ -9,7 +9,8 @@ use serde_json::{Value, json};
 use super::{
     app::{App, end_setup_hint},
     error::{ApiError, ApiResult},
-    facts::{Move, RunFacts, base_shift, next_plan},
+    facts::{Move, PermitWatch, RunFacts, base_shift, next_plan},
+    generated,
     install::{self, Held},
     log::Level,
     profile::{Profile, RunInfo},
@@ -110,12 +111,27 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, start: Star
     let folders = ProfileFolders::of(&profile.folder);
     // The base shifts as the list has them now: the plan file's name before it is made absolute for MaaCore.
     let facts = RunFacts { shifts: start.tasks.iter().filter(|task| task.kind == "Infrast").filter_map(|task| Some((task.id.clone(), base_shift(&Value::Object(task.params.clone()))?))).collect(), ..RunFacts::default() };
-    let plan = render::plan(config, installed.library, &installed.installation, &folders, start.tasks);
+    // The recruitment permits are read in a list run or 单次运行 with a Recruit task (牛杂 has none).
+    let permits = matches!(start.kind, "queue" | "task") && start.tasks.iter().any(|task| task.kind == "Recruit");
     let options = Options::new(app.program.clone(), folders.state.join("run"));
     let object = profile.run_object();
-    let context = Context { kind: start.kind, installation: installed.installation, client_type: config["client_type"].as_str().unwrap_or("Official").to_owned(), files: folders.files, facts, table: None };
-    let (app, profile) = (app.clone(), profile.clone());
-    tokio::spawn(async move { drive(&app, &profile, plan, options, context).await });
+    let context = Context { kind: start.kind, installation: installed.installation, client_type: config["client_type"].as_str().unwrap_or("Official").to_owned(), files: folders.files.clone(), facts, table: None, permits: permits.then(PermitWatch::default) };
+    let (app, profile, config, library) = (app.clone(), profile.clone(), config.clone(), installed.library);
+    tokio::spawn(async move {
+        // Our task files first, from the resource as it is now: the plan loads their folder only when it exists.
+        let (installation, client_type, layer) = (context.installation.clone(), context.client_type.clone(), folders.resource.clone());
+        let written = tokio::task::spawn_blocking(move || generated::write(&layer, &installation, &client_type, permits)).await;
+        let (reading, warning) = written.unwrap_or((false, None));
+        let mut context = context;
+        if !reading {
+            context.permits = None;
+        }
+        if let Some(warning) = warning {
+            profile.say(Level::Warn, &warning);
+        }
+        let plan = render::plan(&config, library, &context.installation, &folders, start.tasks);
+        drive(&app, &profile, plan, options, context).await;
+    });
     Ok(object)
 }
 
@@ -127,6 +143,26 @@ struct Context {
     files: std::path::PathBuf,
     facts: RunFacts,
     table: Option<ItemTable>,
+    /// The Recruit chains, when this run reads the recruitment permits.
+    permits: Option<PermitWatch>,
+}
+
+/// The number of permits the chains of this run give, kept and sent to open pages.
+fn take_permits(profile: &Profile, watch: &PermitWatch, last: bool) {
+    let Some((count, at)) = watch.result(last) else {
+        return;
+    };
+    let (changed, warning, doc) = {
+        let mut permits = profile.permits.lock().expect("permits lock");
+        let (changed, warning) = permits.set(count, at);
+        (changed, warning, permits.doc())
+    };
+    if let Some(warning) = warning {
+        profile.say(Level::Warn, &warning);
+    }
+    if changed {
+        profile.emit("permits", doc);
+    }
 }
 
 /// A callback beyond the log: the depot stock, the next base plan.
@@ -141,6 +177,11 @@ async fn message(profile: &Profile, context: &mut Context, code: i32, details: &
     }
     if changed {
         profile.emit("depot", json!({}));
+    }
+    if let Some(watch) = context.permits.as_mut()
+        && watch.message(code, details)
+    {
+        take_permits(profile, watch, false);
     }
     if let Some((id, shift)) = context.facts.completed_shift(code, details) {
         match next_plan(&context.files, &shift) {
@@ -211,6 +252,9 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
                             Event::Message { code, details } => message(profile, &mut context, code, &details).await,
                             _ => {}
                         }
+                    }
+                    if let Some(watch) = &context.permits {
+                        take_permits(profile, watch, true);
                     }
                     finish(app, profile, kind, ended.code);
                     return;

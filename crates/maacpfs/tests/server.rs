@@ -464,3 +464,47 @@ fn callbacks_feed_the_depot_and_the_base_plan() {
     assert!(texts.contains(&"info base plan: 午班 is in place; the next base shift uses 夜班 (plan 2)".to_owned()), "{texts:?}");
     assert!(texts.contains(&"info stock crafting: crafted 2 [3303] (2/2)".to_owned()), "{texts:?}");
 }
+
+#[test]
+fn our_task_files_and_the_permits() {
+    let server = start();
+    let slug = server.add("张三");
+    server.install_fake();
+    let tasks = json!({
+        "RecruitBegin": {"next": ["RecruitFlag"]},
+        "RecruitFlag": {"algorithm": "OcrDetect", "action": "Stop", "text": ["公开招募"]},
+        "NumberOcrReplace": {"algorithm": "OcrDetect"},
+        "VisitNext": {"action": "ClickSelf", "next": ["VisitNextBlack"]},
+        "VisitNextBlack": {},
+    });
+    std::fs::create_dir_all(server.data.path().join("core/v0/resource/tasks")).unwrap();
+    std::fs::write(server.data.path().join("core/v0/resource/tasks/tasks.json"), tasks.to_string()).unwrap();
+    assert_eq!(server.get(&format!("/{slug}/api/info/permits")).body, json!({"count": null, "at": null}));
+    assert_eq!(server.get(&format!("/{slug}/api/info/other")).status, 404);
+    let messages = json!([
+        [20001, {"taskchain": "Recruit", "taskid": 1, "subtask": "ProcessTask", "details": {"task": "MaaCPFSPermitsCount", "result": {"text": "1630", "score": 0.95}}}],
+        [20001, {"taskchain": "Recruit", "taskid": 1, "subtask": "ProcessTask", "details": {"task": "RecruitConfirm"}}],
+    ]);
+    server.set_list(&slug, json!([{"type": "Recruit", "params": {"messages": messages}}]));
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
+    assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0, "{:?}", server.log_texts(&slug));
+
+    let permits = server.get(&format!("/{slug}/api/info/permits")).body;
+    assert_eq!(permits["count"], 1629, "{permits}");
+    assert!(permits["at"].is_string());
+    let layer = server.data.path().join(format!("profiles/{slug}/generated/resource/tasks"));
+    let waits: Value = serde_json::from_str(&std::fs::read_to_string(layer.join("waits.json")).unwrap()).unwrap();
+    assert_eq!(waits["VisitNext"]["next"], json!(["VisitNextBlack", "MaaCPFSWait-VisitNext"]));
+    let reading: Value = serde_json::from_str(&std::fs::read_to_string(layer.join("permits.json")).unwrap()).unwrap();
+    assert_eq!(reading["RecruitBegin"]["next"], json!(["MaaCPFSPermitsPage"]));
+    let calls = std::fs::read_to_string(server.data.path().join(format!("profiles/{slug}/state/calls.log"))).unwrap();
+    let layers: Vec<&str> = calls.lines().filter(|line| line.starts_with("resource ")).collect();
+    assert!(layers.last().unwrap().ends_with("generated/resource"), "ours load last: {layers:?}");
+
+    // A run without a Recruit task gets the waits but no reading.
+    server.set_list(&slug, json!([{"type": "Award"}]));
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
+    server.wait_for(&slug, "idle");
+    assert!(layer.join("waits.json").is_file());
+    assert!(!layer.join("permits.json").exists());
+}

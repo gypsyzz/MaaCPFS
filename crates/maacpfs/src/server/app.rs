@@ -351,6 +351,16 @@ async fn catalog(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) ->
     Ok(axum::Json(answer).into_response())
 }
 
+/// A piece of information a task's form shows (DESIGN 6.1): the recruitment permits (9.7).
+async fn info(State(app): State<Arc<App>>, UrlPath((slug, name)): UrlPath<(String, String)>) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    if name != "permits" {
+        return Err(ApiError::not_found(format!("unknown information '{name}'")));
+    }
+    let doc = profile.permits.lock().expect("permits lock").doc();
+    Ok(axum::Json(doc).into_response())
+}
+
 async fn get_config(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     Ok(axum::Json(profile.store.lock().await.config_doc()).into_response())
@@ -576,6 +586,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/{slug}/api/log", get(log))
         .route("/{slug}/api/log/stream", get(log_stream))
         .route("/{slug}/api/catalog", get(catalog))
+        .route("/{slug}/api/info/{name}", get(info))
         .route("/{slug}/api/config", get(get_config).put(put_config))
         .route("/{slug}/api/queue", get(get_queue).put(put_queue))
         .route("/{slug}/api/queue/import", post(import_queue))

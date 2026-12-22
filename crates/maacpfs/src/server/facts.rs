@@ -356,3 +356,163 @@ mod tests {
         assert!(facts.completed_shift(10001, &json!({"taskchain": "Infrast", "taskid": 5})).is_none());
     }
 }
+
+// The recruitment permits ------------------------------------------------------------------------------------------
+
+pub const PERMITS_VERSION: i64 = 1;
+const MAX_PERMITS: i64 = 99999;
+const MIN_SCORE: f64 = 0.9;
+const SUB_TASK_START: i32 = 20001;
+const CHAIN_ENDS: [i32; 3] = [10000, 10002, 10004];
+
+/// How many 招聘许可 the account has (maa-webui DESIGN 9.7), from `permits.json`.
+pub struct Permits {
+    path: PathBuf,
+    pub count: Option<i64>,
+    pub at: Option<String>,
+}
+
+impl Permits {
+    pub fn load(path: PathBuf) -> (Self, Option<String>) {
+        let mut permits = Self { path, count: None, at: None };
+        let stored = match doc::read_json(&permits.path) {
+            Ok(stored) => stored,
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return (permits, None),
+            Err(error) => return (permits, Some(format!("permits.json cannot be read ({error}); no recruitment permits until the next Recruit task reads them"))),
+        };
+        match (doc::whole(&stored["version"]), doc::whole(&stored["count"]), stored["at"].as_str()) {
+            (Some(PERMITS_VERSION), Some(count), Some(at)) if (0..=MAX_PERMITS).contains(&count) && !at.is_empty() => {
+                permits.count = Some(count);
+                permits.at = Some(at.to_owned());
+                (permits, None)
+            }
+            _ => (permits, Some("permits.json is not valid; no recruitment permits until the next Recruit task reads them".into())),
+        }
+    }
+
+    pub fn doc(&self) -> Value {
+        json!({"count": self.count, "at": self.at})
+    }
+
+    /// A new number: whether it changed, and a warning when it could not be written.
+    pub fn set(&mut self, count: i64, at: String) -> (bool, Option<String>) {
+        if self.count == Some(count) && self.at.as_deref() == Some(at.as_str()) {
+            return (false, None);
+        }
+        self.count = Some(count);
+        self.at = Some(at);
+        let written = doc::write_json(&self.path, &json!({"version": PERMITS_VERSION, "count": self.count, "at": self.at}));
+        (true, written.err().map(|error| format!("cannot write permits.json: {error}")))
+    }
+}
+
+/// A number as the page shows it, read for sure: no sign, no leading zero, at most five digits, score at least 0.9.
+fn reading_of(result: &Value) -> Option<i64> {
+    let text = result["text"].as_str()?;
+    let score = result["score"].as_f64().filter(|_| !result["score"].is_boolean())?;
+    let well_formed = !text.is_empty() && text.len() <= 5 && text.bytes().all(|byte| byte.is_ascii_digit()) && (text == "0" || !text.starts_with('0'));
+    (well_formed && score >= MIN_SCORE).then(|| text.parse().ok()).flatten()
+}
+
+#[derive(Default, Clone)]
+struct Chain {
+    reading: Option<i64>,
+    taps: i64,
+    at: Option<String>,
+    ended: bool,
+    order: u64,
+}
+
+/// The Recruit chains of one run that reads the permits: each one's last reading and the recruitments confirmed after it.
+#[derive(Default)]
+pub struct PermitWatch {
+    chains: HashMap<i64, Chain>,
+    readings: u64,
+}
+
+impl PermitWatch {
+    /// A callback. Returns true when a chain has ended, so the number can be taken.
+    pub fn message(&mut self, code: i32, details: &Value) -> bool {
+        if details["taskchain"] != "Recruit" {
+            return false;
+        }
+        let Some(task) = details["taskid"].as_i64() else {
+            return false;
+        };
+        if code == 10001 {
+            self.chains.insert(task, Chain::default());
+            return false;
+        }
+        let chain = self.chains.entry(task).or_default();
+        if CHAIN_ENDS.contains(&code) {
+            chain.ended = true;
+            if chain.reading.is_some() {
+                chain.at = Some(now_iso());
+            }
+            return true;
+        }
+        if code != SUB_TASK_START {
+            return false;
+        }
+        match details["details"]["task"].as_str() {
+            // A retried Recruit task reads the page again; a reading that is not one for sure changes nothing.
+            Some(super::generated::PERMITS_COUNT) => {
+                if let Some(number) = reading_of(&details["details"]["result"]) {
+                    self.readings += 1;
+                    *chain = Chain { reading: Some(number), taps: 0, at: Some(now_iso()), ended: false, order: self.readings };
+                }
+            }
+            Some(super::generated::RECRUIT_CONFIRM) if chain.reading.is_some() => {
+                chain.taps += 1;
+                chain.at = Some(now_iso());
+            }
+            _ => {}
+        }
+        false
+    }
+
+    /// The permits after the chain with the latest reading: the reading less the recruitments confirmed after it, never
+    /// below 0, and when. Before the run's end (`last` false) only chains that have ended count.
+    pub fn result(&self, last: bool) -> Option<(i64, String)> {
+        let chain = self.chains.values().filter(|chain| chain.reading.is_some() && chain.at.is_some() && (chain.ended || last)).max_by_key(|chain| chain.order)?;
+        Some(((chain.reading? - chain.taps).max(0), chain.at.clone()?))
+    }
+}
+
+#[cfg(test)]
+mod permit_tests {
+    use super::*;
+
+    fn sub(task: &str, result: Value) -> Value {
+        json!({"taskchain": "Recruit", "taskid": 6, "subtask": "ProcessTask", "details": {"task": task, "result": result}})
+    }
+
+    #[test]
+    fn a_reading_less_the_recruitments_after_it() {
+        let mut watch = PermitWatch::default();
+        let chain = json!({"taskchain": "Recruit", "taskid": 6});
+        watch.message(10001, &chain);
+        watch.message(20001, &sub("MaaCPFSPermitsCount", json!({"text": "1630", "score": 0.94})));
+        watch.message(20001, &sub("RecruitConfirm", Value::Null));
+        watch.message(20001, &sub("RecruitConfirm", Value::Null));
+        assert!(watch.result(false).is_none(), "the chain has not ended");
+        assert_eq!(watch.result(true).unwrap().0, 1628);
+        assert!(watch.message(10002, &chain));
+        assert_eq!(watch.result(false).unwrap().0, 1628);
+        watch.message(20001, &sub("MaaCPFSPermitsCount", json!({"text": "07", "score": 0.99})));
+        assert_eq!(watch.result(true).unwrap().0, 1628, "07 is not a number as the page shows it");
+        assert_eq!(reading_of(&json!({"text": "12", "score": 0.5})), None);
+        assert_eq!(reading_of(&json!({"text": "0", "score": 0.95})), Some(0));
+    }
+
+    #[test]
+    fn permits_json() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut permits, warning) = Permits::load(folder.path().join("permits.json"));
+        assert!(warning.is_none() && permits.count.is_none());
+        assert!(permits.set(12, "2026-12-22T10:00:00+08:00".into()).0);
+        assert!(!permits.set(12, "2026-12-22T10:00:00+08:00".into()).0);
+        let (again, _) = Permits::load(folder.path().join("permits.json"));
+        assert_eq!(again.doc(), json!({"count": 12, "at": "2026-12-22T10:00:00+08:00"}));
+    }
+}

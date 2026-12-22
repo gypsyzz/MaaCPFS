@@ -130,6 +130,8 @@ pub struct Profile {
     pub run: StdMutex<RunInfo>,
     /// The depot stock (`depot.json`).
     pub depot: StdMutex<super::facts::Depot>,
+    /// The recruitment permits (`permits.json`).
+    pub permits: StdMutex<super::facts::Permits>,
     /// The run while one is active (`run.rs`).
     pub active: StdMutex<Option<super::run::Active>>,
     pub events: broadcast::Sender<Event>,
@@ -146,6 +148,8 @@ impl Profile {
         let (store, mut warnings) = Store::load(folder, &|kind| catalog.task_defaults(kind));
         let (depot, depot_warning) = super::facts::Depot::load(folder.join("depot.json"));
         warnings.extend(depot_warning);
+        let (permits, permits_warning) = super::facts::Permits::load(folder.join("permits.json"));
+        warnings.extend(permits_warning);
         let (events, _) = broadcast::channel(1024);
         let profile = Arc::new(Profile {
             slug: slug.to_owned(),
@@ -157,6 +161,7 @@ impl Profile {
             state: StdMutex::new(ProfileState::load(folder, ran_before)),
             run: StdMutex::new(RunInfo::default()),
             depot: StdMutex::new(depot),
+            permits: StdMutex::new(permits),
             active: StdMutex::new(None),
             events,
         });
