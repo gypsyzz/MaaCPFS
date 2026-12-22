@@ -53,7 +53,7 @@ fn start_full(touch: bool, activity_url: &str, copilot_url: &str) -> Server {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     listener.set_nonblocking(true).unwrap();
-    let settings = ServerSettings { host: "127.0.0.1".into(), port, touch, activity_url: activity_url.into(), copilot_url: copilot_url.into(), ..ServerSettings::default() };
+    let settings = ServerSettings { host: "127.0.0.1".into(), port, touch, activity_url: activity_url.into(), copilot_url: copilot_url.into(), stage_table_urls: vec![format!("{copilot_url}/stage_table.json")], ..ServerSettings::default() };
     // Small shells of the page, so the tests do not depend on a build of web/.
     let web = data.path().join("web");
     std::fs::create_dir_all(web.join("static")).unwrap();
@@ -668,11 +668,15 @@ fn fake_web() -> String {
     let base = format!("http://{}", listener.local_addr().unwrap());
     listener.set_nonblocking(true).unwrap();
     let day = |offset: i64| jiff::Timestamp::now().checked_add(jiff::SignedDuration::from_hours(offset * 24)).unwrap().to_zoned_datetime(jiff::tz::Offset::constant(8).to_time_zone()).strftime("%Y/%m/%d %H:%M:%S").to_string();
-    let activity = json!({"Official": {"miniGame": [{"Display": "活动商店", "Value": "SS@Store@Begin", "UtcStartTime": day(-1), "UtcExpireTime": day(1), "TimeZone": 8}]}});
+    let activity = json!({"Official": {
+        "miniGame": [{"Display": "活动商店", "Value": "SS@Store@Begin", "UtcStartTime": day(-1), "UtcExpireTime": day(1), "TimeZone": 8}],
+        "sideStoryStage": {"活动": {"Activity": {"UtcStartTime": day(-1), "UtcExpireTime": day(1), "TimeZone": 8, "StageName": "某活动"}, "MinimumRequired": "v6.0.0", "Stages": [{"Display": "XX-1", "Value": "XX-1", "Drop": ""}]}},
+    }});
     let job = json!({"status_code": 200, "data": {"content": json!({"stage_name": "1-7", "actions": [], "difficulty": 3, "doc": {"title": "一个作业"}, "opers": [{"name": "能天使", "skill": 3}]}).to_string()}});
     let router = axum::Router::new()
         .route("/activity.json", get(move || async move { axum::Json(activity.clone()) }))
         .route("/copilot/get/{id}", get(move |axum::extract::Path(id): axum::extract::Path<i64>| async move { if id == 101 { axum::Json(job.clone()).into_response() } else { axum::http::StatusCode::NOT_FOUND.into_response() } }))
+        .route("/stage_table.json", get(|| async { axum::Json(json!({"stages": {"act_xx_01": {"code": "XX-1", "stageDropInfo": {"displayDetailRewards": [{"type": "MATERIAL", "id": "30012", "dropType": 2}]}}}})) }))
         .route("/set/get", get(|Query(query): Query<std::collections::BTreeMap<String, String>>| async move { axum::Json(json!({"status_code": 200, "data": {"name": format!("集 {}", query["id"]), "description": "", "copilot_ids": [101, 102]}})) }));
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
@@ -732,4 +736,54 @@ fn niuza_entries_and_copilot() {
     let appended = calls().lines().rev().find(|line| line.starts_with("task Copilot")).unwrap().to_owned();
     assert!(appended.contains("copilot/101.json"), "{appended}");
     assert_eq!(server.get(&format!("/{slug}/api/config")).body["config"]["niuza"]["selected_battle"], "Copilot");
+}
+
+#[test]
+fn option_sources() {
+    let web = fake_web();
+    let server = start_full(false, &format!("{web}/activity.json"), &web);
+    let slug = server.add("张三");
+    assert_eq!(server.get(&format!("/{slug}/api/options/operators")).body, json!({"options": [], "available": false}), "nothing installed");
+    server.install_fake();
+    let resource = server.data.path().join("core/v0/resource");
+    std::fs::create_dir_all(resource.join("tasks")).unwrap();
+    std::fs::write(resource.join("tasks/tasks.json"), json!({"XX-1": {}, "1-7": {}}).to_string()).unwrap();
+    std::fs::write(resource.join("item_index.json"), json!({"30012": {"name": "固源岩"}, "32001": {"name": "芯片助剂"}, "act_token": {"name": "代币"}}).to_string()).unwrap();
+    std::fs::write(resource.join("stages.json"), json!([{"code": "1-7", "dropInfos": [{"dropType": "NORMAL_DROP", "itemId": "30012"}]}]).to_string()).unwrap();
+    std::fs::write(
+        resource.join("battle_data.json"),
+        json!({"chars": {
+            "char_103_angel": {"name": "能天使", "name_en": "Exusiai", "profession": "SNIPER", "rarity": 6},
+            "char_002_amiya": {"name": "阿米娅", "profession": "CASTER", "rarity": 5},
+            "char_285_medic2": {"name": "Lancet-2", "profession": "MEDIC", "rarity": 1},
+            "token_x": {"name": "装置", "profession": "TOKEN", "rarity": 1},
+        }})
+        .to_string(),
+    )
+    .unwrap();
+
+    let operators = server.get(&format!("/{slug}/api/options/operators")).body;
+    assert_eq!(operators["options"], json!([{"name": "能天使", "name_en": "Exusiai", "role": "Sniper", "rarity": 6}, {"name": "Lancet-2", "name_en": "Lancet-2", "role": "Medic", "rarity": 1}]));
+    let items = server.get(&format!("/{slug}/api/options/items")).body;
+    assert_eq!(items["options"], json!([{"value": "30012", "label": {"zh": "固源岩", "en": "固源岩"}}]), "no dropped catalyst, no token");
+    assert_eq!(server.get(&format!("/{slug}/api/options/other")).status, 404);
+
+    let stages = server.get(&format!("/{slug}/api/options/stages")).body;
+    let event = &stages["options"][0];
+    assert_eq!((event["value"].clone(), event["kind"].clone(), event["usable"].clone(), event["event"].clone()), (json!("XX-1"), json!("event"), json!(true), json!("某活动")));
+    assert_eq!(event["drops"], json!([]));
+    let main = stages["options"].as_array().unwrap().iter().find(|entry| entry["value"] == "1-7").unwrap();
+    assert_eq!(main["drops"], json!([["30012"]]));
+    assert_eq!(stages["source"], "remote");
+    // The event stage has no drop in MAA's data: the stage table is fetched in the background.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let filled = loop {
+        let again = server.get(&format!("/{slug}/api/options/stages")).body;
+        if again["options"][0].get("table_drops").is_some() || Instant::now() > deadline {
+            break again;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    };
+    assert_eq!(filled["options"][0]["table_drops"], json!(["30012"]), "{filled}");
+    assert!(server.data.path().join("cache/stage_drops.json").is_file());
 }

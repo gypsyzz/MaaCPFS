@@ -116,6 +116,17 @@ fn parse_time(token: &Value, key: &str, hours: i64) -> Option<Timestamp> {
     local.to_zoned_datetime(offset.to_time_zone()).ok().map(|time| time.timestamp())
 }
 
+/// The start and expiry of an activity token in UTC (the GUI's ParseDateTime: local time less `TimeZone` hours); a
+/// missing or bad time is None; None as a whole when `TimeZone` is not a number.
+pub fn activity_times(token: &Value) -> Option<(Option<Timestamp>, Option<Timestamp>)> {
+    let hours = match &token["TimeZone"] {
+        Value::Null => 0,
+        zone if zone == &json!(0) || zone == "" || zone == &json!(false) => 0,
+        zone => zone.as_i64().or_else(|| zone.as_str().and_then(|text| text.trim().parse().ok()))?,
+    };
+    Some((parse_time(token, "UtcStartTime", hours), parse_time(token, "UtcExpireTime", hours)))
+}
+
 /// An entry of the activity list: value, display, tip, start, expiry, the MaaCore version it needs.
 struct Parsed {
     value: String,

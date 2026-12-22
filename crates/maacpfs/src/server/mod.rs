@@ -14,12 +14,14 @@ pub mod install;
 pub mod log;
 pub mod names;
 pub mod niuza;
+pub mod options;
 pub mod page;
 pub mod profile;
 pub mod render;
 pub mod resource;
 pub mod run;
 pub mod scheduler;
+pub mod stagedrops;
 pub mod stock;
 pub mod store;
 

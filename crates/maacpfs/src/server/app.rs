@@ -29,11 +29,11 @@ use super::{
     guards::{self, Guard},
     install::{self, InstallLock},
     log::Level,
-    names, niuza, page,
+    names, niuza, options, page,
     profile::Profile,
     render, resource,
     run::{self, Start},
-    scheduler, stock,
+    scheduler, stagedrops, stock,
     store::{self, TASK_TYPES},
 };
 
@@ -53,11 +53,13 @@ pub struct ServerSettings {
     pub activity_url: String,
     /// prts.plus, where 作业 come from.
     pub copilot_url: String,
+    /// The game's stage table, for the normal drops of event stages (none: off).
+    pub stage_table_urls: Vec<String>,
 }
 
 impl Default for ServerSettings {
     fn default() -> Self {
-        Self { host: "127.0.0.1".into(), port: 6001, allowed_hosts: Vec::new(), main: None, touch: false, activity_url: niuza::DEFAULT_ACTIVITY_URL.into(), copilot_url: copilot::DEFAULT_URL.into() }
+        Self { host: "127.0.0.1".into(), port: 6001, allowed_hosts: Vec::new(), main: None, touch: false, activity_url: niuza::DEFAULT_ACTIVITY_URL.into(), copilot_url: copilot::DEFAULT_URL.into(), stage_table_urls: stagedrops::DEFAULT_URLS.iter().map(|url| (*url).to_owned()).collect() }
     }
 }
 
@@ -76,6 +78,9 @@ impl ServerSettings {
             settings.touch = stored["touch"] == true;
             if let Some(url) = stored["activity_url"].as_str() {
                 settings.activity_url = url.to_owned();
+            }
+            if let Some(urls) = stored["stage_table_urls"].as_array() {
+                settings.stage_table_urls = urls.iter().filter_map(|url| url.as_str().map(str::to_owned)).collect();
             }
             if let Some(url) = stored["copilot_url"].as_str() {
                 settings.copilot_url = url.trim_end_matches('/').to_owned();
@@ -98,6 +103,7 @@ pub struct App {
     /// Runs share the MaaCore installation; an update takes it alone.
     pub install: Arc<InstallLock>,
     pub activity: Arc<niuza::ActivitySource>,
+    pub stage_drops: Arc<stagedrops::StageDrops>,
     adding: tokio::sync::Mutex<()>,
 }
 
@@ -116,6 +122,7 @@ impl App {
     /// As `open`, with the program that runs the workers (the tests' own build of `maacpfs`).
     pub fn open_with(data: &Path, settings: ServerSettings, web: Option<PathBuf>, program: PathBuf) -> Arc<App> {
         let activity = Arc::new(niuza::ActivitySource::new(settings.activity_url.clone(), data.join("cache/StageActivityV2.json")));
+        let stage_drops = Arc::new(stagedrops::StageDrops::new(settings.stage_table_urls.clone(), data.join("cache")));
         let catalog = Catalog::get();
         let mut profiles = BTreeMap::new();
         let folder = data.join("profiles");
@@ -126,7 +133,7 @@ impl App {
                 profiles.insert(slug.clone(), Profile::open(&slug, &entry.path(), catalog, &settings.copilot_url));
             }
         }
-        Arc::new(App { data: data.to_owned(), boot: random_id(), settings, catalog, profiles: RwLock::new(profiles), web, program, install: Arc::new(InstallLock::default()), activity, adding: tokio::sync::Mutex::new(()) })
+        Arc::new(App { data: data.to_owned(), boot: random_id(), settings, catalog, profiles: RwLock::new(profiles), web, program, install: Arc::new(InstallLock::default()), activity, stage_drops, adding: tokio::sync::Mutex::new(()) })
     }
 
     pub fn profile(&self, slug: &str) -> ApiResult<Arc<Profile>> {
@@ -614,6 +621,58 @@ async fn copilot_summary(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<Str
     Ok(axum::Json(copilot::summaries(&app, &profile, query.get("ids").map(String::as_str)).await?).into_response())
 }
 
+/// `GET /api/options/<source>`: `stages`, `operators` or `items`.
+async fn options(State(app): State<Arc<App>>, UrlPath((slug, source)): UrlPath<(String, String)>) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    let installation = install::installed(&app.data).map(|installed| (installed.installation, installed.version));
+    let answer = match source.as_str() {
+        "operators" | "items" => {
+            let wanted = source.clone();
+            tokio::task::spawn_blocking(move || match installation {
+                None => json!({"options": [], "available": false}),
+                Some((installation, _)) if wanted == "operators" => options::operators(&installation),
+                Some((installation, _)) => options::items(&installation),
+            })
+            .await
+            .unwrap_or_else(|_| json!({"options": [], "available": false}))
+        }
+        "stages" => {
+            let client_type = profile.store.lock().await.config()["client_type"].as_str().unwrap_or("Official").to_owned();
+            let stock = profile.depot.lock().expect("depot lock").items.clone();
+            let (worker, client) = (app.clone(), client_type.clone());
+            let (result, table) = tokio::task::spawn_blocking(move || {
+                let fetched = worker.activity.get(false);
+                let table = if stagedrops::CLIENT_TYPES.contains(&client.as_str()) { worker.stage_drops.table() } else { Default::default() };
+                let (names, version, drops) = match &installation {
+                    Some((installation, version)) => (niuza::task_names(installation), version.clone(), options::DropData { names: options::item_names(installation), main: options::main_drops(installation), stock, table: table.clone() }),
+                    None => (Default::default(), String::new(), options::DropData { stock, table: table.clone(), ..Default::default() }),
+                };
+                let mut result = options::stage_options(worker.catalog.stages.as_slice(), fetched.data.as_ref(), &client, jiff::Timestamp::now(), &names, &version, &drops);
+                result["fetched_at"] = json!(fetched.fetched_at.map(|at| at.strftime("%Y-%m-%dT%H:%M:%SZ").to_string()));
+                result["source"] = json!(fetched.source);
+                if !fetched.error.is_empty() {
+                    result["error"] = json!(fetched.error);
+                }
+                (result, table)
+            })
+            .await
+            .map_err(|_| ApiError::new(500, "the stage suggestions could not be made"))?;
+            if stagedrops::CLIENT_TYPES.contains(&client_type.as_str()) {
+                // In the background, never holding up this answer; open pages hear of a new extract on the event stream.
+                let notify = app.clone();
+                app.stage_drops.want(options::table_gaps(&result, &table), move || {
+                    for profile in notify.listed() {
+                        profile.emit("stages", json!({}));
+                    }
+                });
+            }
+            result
+        }
+        _ => return Err(ApiError::not_found(format!("unknown option source '{source}'"))),
+    };
+    Ok(axum::Json(answer).into_response())
+}
+
 async fn stop_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     Ok(axum::Json(run::stop(&profile)).into_response())
@@ -721,6 +780,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/{slug}/api/log/stream", get(log_stream))
         .route("/{slug}/api/catalog", get(catalog))
         .route("/{slug}/api/info/{name}", get(info))
+        .route("/{slug}/api/options/{source}", get(options))
         .route("/{slug}/api/config", get(get_config).put(put_config))
         .route("/{slug}/api/queue", get(get_queue).put(put_queue))
         .route("/{slug}/api/queue/import", post(import_queue))
