@@ -102,7 +102,8 @@ jobs:
         run: |
           cd maa
           cmake -B build --preset windows-publish-${{ matrix.arch }} -DMAA_HASH_VERSION="$env:TAG" -DINSTALL_RESOURCE=OFF -DINSTALL_PYTHON=OFF
-          cmake --build --preset windows-publish-${{ matrix.arch }} --target MaaCore --parallel $env:NUMBER_OF_PROCESSORS
+          # MAA's install step also installs its updater, so it is built too, as MAA's CI does.
+          cmake --build --preset windows-publish-${{ matrix.arch }} --target MaaCore MAA.Updater --parallel $env:NUMBER_OF_PROCESSORS
           cmake --install build --config RelWithDebInfo --prefix install
       - name: Check
         run: |
