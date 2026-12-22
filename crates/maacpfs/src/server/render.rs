@@ -334,7 +334,13 @@ pub fn plan(config: &Value, library: PathBuf, installation: &Installation, folde
         gpu_ocr: config["static_options"]["gpu_ocr"].as_i64().map(|gpu| gpu.to_string()),
         resources: installation.layers(&client_type, false, std::slice::from_ref(&folders.resource)),
         options,
-        connection: Connection::Adb { adb_path, address: text(&connection["address"]), config: config_name, extras: None },
+        // The game's Windows client: its window is looked up just before the run (`emulator::game_window`).
+        connection: if connection["preset"] == "PC" {
+            let (screencap, mouse, keyboard) = super::emulator::window_methods(config);
+            Connection::Window { window: 0, screencap, mouse, keyboard }
+        } else {
+            Connection::Adb { adb_path, address: text(&connection["address"]), config: config_name, extras: None }
+        },
         tasks,
     }
 }

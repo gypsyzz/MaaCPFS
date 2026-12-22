@@ -240,6 +240,59 @@ pub fn ldplayer_console(config: &Value) -> Option<(PathBuf, u32)> {
     Some((Path::new(settings["ld_path"].as_str().unwrap_or_default()).join("ldconsole.exe"), index))
 }
 
+/// The game's own Windows client (SPEC 5.1 `window`): the title of its window for the client type, as MAA's GUI looks
+/// for it.
+pub fn game_window_title(client_type: &str) -> &'static str {
+    match client_type {
+        "YoStarEN" => "Arknights",
+        "YoStarJP" => "アークナイツ",
+        "YoStarKR" => "명일방주",
+        _ => "明日方舟",
+    }
+}
+
+/// The methods the GUI offers for the window, by MaaCore's numbers, its default first: PrintWindow, FramePool,
+/// ScreenDC, DesktopDup of the window; PostMessage with the window's or the cursor's position, Seize, AnchoredTouch;
+/// SendMessage, PostMessage, Seize.
+pub const SCREENCAP_METHODS: &[u64] = &[16, 2, 32, 8];
+pub const MOUSE_METHODS: &[u64] = &[256, 64, 1, 1024];
+pub const KEYBOARD_METHODS: &[u64] = &[2, 4, 1];
+
+/// The methods a run attaches with: the profile's `window` settings; with the window's position for the mouse the
+/// picture is PrintWindow's, as the GUI enforces.
+pub fn window_methods(config: &Value) -> (u64, u64, u64) {
+    let settings = &config["window"];
+    let pick = |key: &str, choices: &[u64]| settings[key].as_u64().filter(|value| choices.contains(value)).unwrap_or(choices[0]);
+    let mouse = pick("mouse", MOUSE_METHODS);
+    let screencap = if mouse == 256 { 16 } else { pick("screencap", SCREENCAP_METHODS) };
+    (screencap, mouse, pick("keyboard", KEYBOARD_METHODS))
+}
+
+/// The game's window for a run, or why there is none: Windows only, with administrator rights (MAA's GUI asks for
+/// them: the game takes no input from a program with fewer rights than its own), and the window open.
+pub fn game_window(config: &Value) -> Result<u64, String> {
+    if !cfg!(windows) {
+        return Err("the game's Windows client works only on Windows".into());
+    }
+    if !system::elevated() {
+        return Err("attaching to the game's window needs MaaCPFS to run as administrator, as MAA's GUI does".into());
+    }
+    let title = game_window_title(config["client_type"].as_str().unwrap_or("Official"));
+    system::windows_titled(title).first().copied().ok_or_else(|| format!("the game's window \"{title}\" is not open"))
+}
+
+/// The connection test's steps for the game's Windows client.
+pub fn window_test(config: &Value) -> Value {
+    let title = game_window_title(config["client_type"].as_str().unwrap_or("Official"));
+    let elevated = system::elevated();
+    let found = system::windows_titled(title);
+    let steps = [
+        json!({"name": "admin", "ok": elevated, "detail": if elevated { "MaaCPFS runs as administrator" } else { "MaaCPFS must run as administrator to attach to the game's window" }}),
+        json!({"name": "window", "ok": !found.is_empty(), "detail": if found.is_empty() { format!("no open window titled \"{title}\"") } else { format!("\"{title}\" found") }}),
+    ];
+    json!({"ok": elevated && !found.is_empty() && cfg!(windows), "steps": steps})
+}
+
 /// A running emulator, as `GET /api/emulators` lists it.
 pub struct Found {
     pub emulator: Emulator,
@@ -283,7 +336,7 @@ mod system {
             Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
             Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess},
         },
-        UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId, PostMessageW, WM_CLOSE},
+        UI::WindowsAndMessaging::{EnumWindows, FindWindowW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE},
     };
 
     fn text(wide: &[u16]) -> String {
@@ -349,6 +402,48 @@ mod system {
         None
     }
 
+    /// The visible windows with exactly this title, by handle, as MAA's GUI finds the game's.
+    pub fn windows_titled(title: &str) -> Vec<u64> {
+        struct Search {
+            title: Vec<u16>,
+            found: Vec<u64>,
+        }
+        unsafe extern "system" fn each(window: HWND, search: LPARAM) -> i32 {
+            let search = unsafe { &mut *(search as *mut Search) };
+            if unsafe { IsWindowVisible(window) } == 0 {
+                return 1;
+            }
+            let mut buffer = [0u16; 512];
+            let length = unsafe { GetWindowTextW(window, buffer.as_mut_ptr(), buffer.len() as i32) };
+            if length > 0 && buffer[..length as usize] == search.title[..] {
+                search.found.push(window as usize as u64);
+            }
+            1
+        }
+        let mut search = Search { title: title.encode_utf16().collect(), found: Vec::new() };
+        unsafe { EnumWindows(Some(each), &raw mut search as LPARAM) };
+        search.found
+    }
+
+    /// Whether this program runs with administrator rights (an elevated token).
+    pub fn elevated() -> bool {
+        use windows_sys::Win32::{
+            Security::{GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation},
+            System::Threading::{GetCurrentProcess, OpenProcessToken},
+        };
+        unsafe {
+            let mut token = std::ptr::null_mut();
+            if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) == 0 {
+                return false;
+            }
+            let mut elevation: TOKEN_ELEVATION = std::mem::zeroed();
+            let mut size = 0u32;
+            let ok = GetTokenInformation(token, TokenElevation, (&raw mut elevation).cast(), size_of::<TOKEN_ELEVATION>() as u32, &mut size) != 0;
+            CloseHandle(token);
+            ok && elevation.TokenIsElevated != 0
+        }
+    }
+
     pub fn kill(pid: u32) -> bool {
         unsafe {
             let process = OpenProcess(PROCESS_TERMINATE, 0, pid);
@@ -375,6 +470,14 @@ mod system {
     }
 
     pub fn kill(_pid: u32) -> bool {
+        false
+    }
+
+    pub fn windows_titled(_title: &str) -> Vec<u64> {
+        Vec::new()
+    }
+
+    pub fn elevated() -> bool {
         false
     }
 }
@@ -437,6 +540,19 @@ mod tests {
         let conf = "bst.installed_images=\"Rvc64,Pie64\"\nbst.instance.Rvc64.status.adb_port=\"5625\"\nbst.instance.Pie64.status.adb_port=\"5635\"\n";
         assert_eq!(bluestacks_address(conf, None), Some("127.0.0.1:5625".into()));
         assert_eq!(bluestacks_address(conf, Some("bst.instance.Pie64.status.adb_port")), Some("127.0.0.1:5635".into()));
+    }
+
+    #[test]
+    fn the_game_window_and_its_methods() {
+        assert_eq!(game_window_title("YoStarJP"), "アークナイツ");
+        assert_eq!(game_window_title("Bilibili"), "明日方舟");
+        assert_eq!(window_methods(&json!({})), (16, 256, 2), "the GUI's defaults");
+        assert_eq!(window_methods(&json!({"window": {"screencap": 2, "mouse": 256, "keyboard": 4}})), (16, 256, 4), "PrintWindow with the window's position");
+        assert_eq!(window_methods(&json!({"window": {"screencap": 2, "mouse": 64, "keyboard": 9}})), (2, 64, 2), "an unknown method: the default");
+        if !cfg!(windows) {
+            assert_eq!(game_window(&json!({})), Err("the game's Windows client works only on Windows".to_owned()));
+            assert_eq!(window_test(&json!({}))["ok"], false);
+        }
     }
 
     #[test]

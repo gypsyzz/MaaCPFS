@@ -7,7 +7,7 @@
   // config is taken (a `reload`), never while the reader types.
   import {onMount, tick, untrack} from "svelte";
   import {errorText, get, post} from "../../lib/api";
-  import {addressPlaceholderKey, connectionConfigs, emulatorPatch, extrasKind, presetHelpKey} from "../../lib/device";
+  import {WINDOW_METHODS, addressPlaceholderKey, connectionConfigs, emulatorPatch, extrasKind, presetChoices, presetHelpKey} from "../../lib/device";
   import {formatTime, lang, setLang, t} from "../../lib/i18n.svelte";
   import {nextId} from "../../lib/ids";
   import type {LogStore} from "../../lib/log";
@@ -25,7 +25,6 @@
   import Row from "./settings/Row.svelte";
   import Section from "./settings/Section.svelte";
 
-  const PRESETS = ["ADB", "Waydroid"];
   const TOUCH_MODES = ["ADB", "MiniTouch", "MaaTouch", "MaaFwAdb"];
   const CLIENT_TYPES = ["Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR"];
   const THEMES = ["system", "light", "dark"];
@@ -569,6 +568,13 @@
   </select>
 {/snippet}
 
+<!-- One of MaaCore's methods for the game's window, by its number. -->
+{#snippet methodSelect(path: string, choices: number[], id: string, disabled: boolean)}
+  <select class="input" {id} value={String(value(path))} {disabled} onchange={(event) => set(path, Number(event.currentTarget.value))}>
+    {#each choices as choice}<option value={String(choice)}>{t(`settings.${path}.${choice}`)}</option>{/each}
+  </select>
+{/snippet}
+
 {#snippet text(path: string, id: string, placeholderKey?: string)}
   <input type="text" class="input" {id} value={value(path) ?? ""} autocomplete="off" spellcheck="false" placeholder={placeholderKey ? t(placeholderKey) : undefined} oninput={(event) => set(path, event.currentTarget.value)} />
 {/snippet}
@@ -638,8 +644,19 @@
         <Section key="connection">
           <!-- With the preset Waydroid the address may stay empty (DESIGN 9.5): another placeholder and help line. -->
           <Row path="connection.preset" labelKey="settings.connection.preset" helpKey={presetHelpKey(preset)} error={errors["connection.preset"]}>
-            {#snippet children(id)}{@render select("connection.preset", PRESETS.map((option) => ({value: option, text: option})), id, (next) => (preset = next))}{/snippet}
+            {#snippet children(id)}{@render select("connection.preset", presetChoices(runState.system, preset).map((option: string) => (option === "PC" ? {value: option, key: "settings.connection.preset_pc"} : {value: option, text: option})), id, (next) => (preset = next))}{/snippet}
           </Row>
+          {#if preset === "PC"}
+            <Row path="window.screencap" labelKey="settings.window.screencap" helpKey={Number(value("window.mouse")) === 256 ? "settings.window.printwindow_only" : undefined} error={errors["window.screencap"]}>
+              {#snippet children(id)}{@render methodSelect("window.screencap", WINDOW_METHODS.screencap, id, Number(value("window.mouse")) === 256)}{/snippet}
+            </Row>
+            <Row path="window.mouse" labelKey="settings.window.mouse" error={errors["window.mouse"]}>
+              {#snippet children(id)}{@render methodSelect("window.mouse", WINDOW_METHODS.mouse, id, false)}{/snippet}
+            </Row>
+            <Row path="window.keyboard" labelKey="settings.window.keyboard" error={errors["window.keyboard"]}>
+              {#snippet children(id)}{@render methodSelect("window.keyboard", WINDOW_METHODS.keyboard, id, false)}{/snippet}
+            </Row>
+          {:else}
           <Row path="connection.address" labelKey="settings.connection.address" error={errors["connection.address"]}>
             {#snippet children(id)}{@render text("connection.address", id, addressPlaceholderKey(preset))}{/snippet}
           </Row>
@@ -679,9 +696,10 @@
           <Check path="instance_options.adb_lite_enabled" labelKey="settings.connection.adb_lite" helpKey="settings.connection.adb_lite_help" checked={value("instance_options.adb_lite_enabled") === true} error={errors["instance_options.adb_lite_enabled"]} onchange={(checked) => set("instance_options.adb_lite_enabled", checked)} />
           <Check path="instance_options.kill_adb_on_exit" labelKey="settings.connection.kill_adb_on_exit" checked={value("instance_options.kill_adb_on_exit") === true} error={errors["instance_options.kill_adb_on_exit"]} onchange={(checked) => set("instance_options.kill_adb_on_exit", checked)} />
           <Check path="instance_options.deployment_with_pause" labelKey="settings.connection.deployment_with_pause" checked={value("instance_options.deployment_with_pause") === true} error={errors["instance_options.deployment_with_pause"]} onchange={(checked) => set("instance_options.deployment_with_pause", checked)} />
+          {/if}
           <div class="section-actions">
             <button type="button" class="btn" disabled={testing} onclick={testConnection}><Icon name="check" size={14} /><span>{t("btn.test_connection")}</span></button>
-            {#if runState.system === "windows"}<button type="button" class="btn" disabled={finding} onclick={findEmulators}><Icon name="search" size={14} /><span>{t(finding ? "settings.connection.finding" : "btn.find_emulators")}</span></button>{/if}
+            {#if runState.system === "windows" && preset !== "PC"}<button type="button" class="btn" disabled={finding} onclick={findEmulators}><Icon name="search" size={14} /><span>{t(finding ? "settings.connection.finding" : "btn.find_emulators")}</span></button>{/if}
           </div>
           {#if emulators}
             <div class="found-emulators" aria-live="polite">

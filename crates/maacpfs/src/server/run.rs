@@ -185,6 +185,17 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, start: Star
         if let crate::protocol::Connection::Adb { extras, .. } = &mut plan.connection {
             *extras = emulator::extras(&config, ld_pid);
         }
+        // The game's Windows client: its window now (SPEC 5.1).
+        if let crate::protocol::Connection::Window { window, .. } = &mut plan.connection {
+            match emulator::game_window(&config) {
+                Ok(found) => *window = found,
+                Err(reason) => {
+                    profile.say(Level::Error, &format!("{reason}; MaaCore was not started"));
+                    finish(&app, &profile, start.kind, None).await;
+                    return;
+                }
+            }
+        }
         drive(&app, &profile, plan, options, context).await;
     });
     Ok(object)

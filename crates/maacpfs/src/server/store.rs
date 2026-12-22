@@ -19,7 +19,8 @@ pub const TIMER_COUNT: usize = 8;
 pub const TASK_TYPES: &[&str] = &["StartUp", "CloseDown", "Fight", "Recruit", "Infrast", "Mall", "Award", "Roguelike", "Copilot", "SSSCopilot", "ParadoxCopilot", "Depot", "OperBox", "Reclamation", "Custom", "SingleStep", "VideoRecognition", "SwitchTheme", "OperProgress", "StrongholdProtocol"];
 /// Task types of the web UI itself, turned into MaaCore tasks when a run starts.
 pub const OWN_TASK_TYPES: &[&str] = &["StockCraft"];
-pub const CONNECTION_PRESETS: &[&str] = &["ADB", "Waydroid"];
+/// `PC`: the game's own Windows client, by its window (SPEC 5.1 `window`).
+pub const CONNECTION_PRESETS: &[&str] = &["ADB", "Waydroid", "PC"];
 pub const TOUCH_MODES: &[&str] = &["ADB", "MiniTouch", "MaaTouch", "MaaFwAdb"];
 pub const CLIENT_TYPES: &[&str] = &["Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR"];
 pub const POST_ACTIONS: &[&str] = &["none", "exit_game", "exit_container"];
@@ -30,7 +31,7 @@ pub const CONTAINER_STOP_DELAY_MINUTES: (i64, i64) = (1, 120);
 /// The GUI's default list, seeded on first start: type and whether it is ticked.
 pub const DEFAULT_QUEUE: &[(&str, bool)] = &[("StartUp", true), ("Fight", true), ("Recruit", true), ("Infrast", true), ("Mall", true), ("Award", true), ("Roguelike", false), ("Reclamation", false)];
 
-const TOP_KEYS: &[&str] = &["version", "connection", "instance_options", "static_options", "client_type", "post_action", "timers", "niuza", "updates", "container", "emulator", "ui"];
+const TOP_KEYS: &[&str] = &["version", "connection", "instance_options", "static_options", "client_type", "post_action", "timers", "niuza", "updates", "container", "emulator", "window", "ui"];
 const SECTIONS: &[(&str, &[&str])] = &[
     ("connection", &["preset", "adb_path", "address", "config"]),
     ("instance_options", &["touch_mode", "deployment_with_pause", "adb_lite_enabled", "kill_adb_on_exit"]),
@@ -40,6 +41,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
     ("updates", &["auto", "interval_hours"]),
     ("container", &["name", "start", "stop", "stop_delay_minutes"]),
     ("emulator", &["mumu_extras", "mumu_path", "mumu_bridge", "mumu_index", "ld_extras", "ld_path", "ld_index"]),
+    ("window", &["screencap", "mouse", "keyboard"]),
     ("ui", &["lang", "theme", "hide_closed_stages"]),
 ];
 /// Keys older versions stored: dropped on load instead of failing validation; the API still rejects them.
@@ -67,6 +69,9 @@ pub fn default_config() -> Value {
         "container": {"name": null, "start": false, "stop": false, "stop_delay_minutes": 6},
         // Windows: the screenshot extras of MuMu and LDPlayer (SPEC 5.2); `ld_index` null: from the address.
         "emulator": {"mumu_extras": false, "mumu_path": "", "mumu_bridge": false, "mumu_index": 0, "ld_extras": false, "ld_path": "", "ld_index": null},
+        // The game's Windows client (preset PC): MaaCore's methods, the GUI's defaults (PrintWindow, PostMessage with the
+        // window's position, SendMessage).
+        "window": {"screencap": 16, "mouse": 256, "keyboard": 2},
         "ui": {"lang": "zh", "theme": "system", "hide_closed_stages": true},
     })
 }
@@ -155,6 +160,11 @@ pub fn validate_config(config: &Value) -> ApiResult<()> {
     }
     if !emulator["ld_index"].is_null() && !doc::whole(&emulator["ld_index"]).is_some_and(|index| (0..=1023).contains(&index)) {
         return Err(ApiError::invalid("emulator.ld_index must be null (from the address) or an instance number from 0", "emulator.ld_index"));
+    }
+    for (key, choices) in [("screencap", super::emulator::SCREENCAP_METHODS), ("mouse", super::emulator::MOUSE_METHODS), ("keyboard", super::emulator::KEYBOARD_METHODS)] {
+        if !top["window"][key].as_u64().is_some_and(|value| choices.contains(&value)) {
+            return Err(ApiError::invalid(format!("window.{key} must be one of {choices:?}"), format!("window.{key}")));
+        }
     }
     doc::choice(&top["ui"]["lang"], "ui.lang", UI_LANGS)?;
     doc::choice(&top["ui"]["theme"], "ui.theme", UI_THEMES)?;

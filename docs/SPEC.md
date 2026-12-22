@@ -194,6 +194,7 @@ Same behaviour as in maa-webui. They do not touch maa-cli today, apart from the 
 **`window`**
 - Screenshot method (FramePool, PrintWindow, ScreenDC, DesktopDup of the window), mouse method (Seize, SendMessage with cursor position, SendMessage with window position), keyboard method (Seize, SendMessage, PostMessage): the choices and numbers of the Windows GUI.
 - The server must run in the logged-in desktop session, never as a Windows service.
+- As built (M5): the connection preset `PC`, offered on Windows; the profile's section `window` holds `screencap`, `mouse` and `keyboard` by MaaCore's numbers, the GUI's defaults PrintWindow (16), PostMessage with the window's position (256, which forces PrintWindow), SendMessage (2). Before a run the window is found by its exact title for the client type (明日方舟, Arknights, アークナイツ, 명일방주) and MaaCPFS must run as administrator, as MAA's GUI asks; otherwise the run ends with the reason before MaaCore starts. The connection test checks both. The screenshot panel answers that it is not available for this kind yet (5.4's view worker is not built).
 
 ### 5.3 Starting and stopping the device
 

@@ -4,7 +4,7 @@
 import assert from "./assert";
 import {test} from "vitest";
 
-import {CONTAINER_PROBLEMS, addressPlaceholderKey, connectionConfigs, containerChoices, emulatorPatch, extrasKind, postActions, presetHelpKey} from "../src/lib/device";
+import {CONTAINER_PROBLEMS, addressPlaceholderKey, connectionConfigs, containerChoices, emulatorPatch, extrasKind, postActions, presetChoices, presetHelpKey} from "../src/lib/device";
 
 test("with the preset Waydroid the page says that the address may stay empty", () => {
   assert.equal(addressPlaceholderKey("ADB"), "settings.connection.address_placeholder");
@@ -84,4 +84,11 @@ test("a found emulator fills in the connection and its install folder", () => {
   const mumu = {name: "MuMu", config: "MuMuEmulator12", adb: "C:\\MuMu\\nx_main\\adb.exe", install: "C:\\MuMu", addresses: ["127.0.0.1:16384"]};
   assert.deepEqual(emulatorPatch(mumu, "127.0.0.1:16384"), {connection: {preset: "ADB", address: "127.0.0.1:16384", config: "MuMuEmulator12", adb_path: "C:\\MuMu\\nx_main\\adb.exe"}, emulator: {mumu_path: "C:\\MuMu"}});
   assert.deepEqual(emulatorPatch({name: "Nox", config: "Nox", adb: null, install: null}, "127.0.0.1:62001"), {connection: {preset: "ADB", address: "127.0.0.1:62001", config: "Nox"}});
+});
+
+test("the presets per system: Waydroid on Linux, the game's Windows client on Windows", () => {
+  assert.deepEqual(presetChoices("linux", "ADB"), ["ADB", "Waydroid"]);
+  assert.deepEqual(presetChoices("windows", "ADB"), ["ADB", "PC"]);
+  assert.deepEqual(presetChoices("windows", "Waydroid"), ["ADB", "PC", "Waydroid"]);
+  assert.equal(presetHelpKey("PC"), "settings.connection.preset_help_pc");
 });

@@ -318,7 +318,7 @@ impl App {
             "device_power": container::device_of(self, profile, config).is_some(),
             "core_patch": core_patch,
             "system": std::env::consts::OS,
-            "kind": "adb",
+            "kind": if config["connection"]["preset"] == "PC" { "window" } else { "adb" },
         })
     }
 }
@@ -1045,6 +1045,13 @@ async fn emulators(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) 
 async fn connection_test(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     let config = profile.store.lock().await.config().clone();
+    if config["connection"]["preset"] == "PC" {
+        let result = emulator::window_test(&config);
+        if result["ok"] == true {
+            end_setup_hint(&profile);
+        }
+        return Ok(axum::Json(result).into_response());
+    }
     let waydroid = container::device_of(&app, &profile, &config) == Some("waydroid");
     let mut address = device::stored_address(&config);
     let mut first = None;
@@ -1080,9 +1087,15 @@ async fn connection_test(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<Str
     Ok(axum::Json(result).into_response())
 }
 
+/// The screenshot panel needs adb; the game's Windows client has none (SPEC 5.4: a view worker, later).
+const NO_PANEL_PC: &str = "the screenshot panel is not available for the game's Windows client yet; the game is in its own window";
+
 async fn screenshot(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     let config = profile.store.lock().await.config().clone();
+    if config["connection"]["preset"] == "PC" {
+        return Err(ApiError::new(503, NO_PANEL_PC).code("no_panel"));
+    }
     if let Some(off) = waydroid_off(&app, &profile, &config).await {
         return Err(off); // never started for a screenshot (DESIGN 9.5)
     }
@@ -1118,6 +1131,9 @@ async fn touch(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, byte
     }
     let body = body(&bytes)?;
     let config = profile.store.lock().await.config().clone();
+    if config["connection"]["preset"] == "PC" {
+        return Err(ApiError::new(503, NO_PANEL_PC).code("no_panel"));
+    }
     let mut shots = profile.shots.lock().await;
     let words = device::input_words(&body, shots.size)?;
     if let Some(off) = waydroid_off(&app, &profile, &config).await {

@@ -10,8 +10,18 @@ export function addressPlaceholderKey(preset) {
 
 // The preset's help line.
 export function presetHelpKey(preset) {
+  if (preset === "PC") return "settings.connection.preset_help_pc";
   return preset === "Waydroid" ? "settings.connection.preset_help_waydroid" : "settings.connection.preset_help";
 }
+
+// The presets per system (SPEC 5.1): Waydroid on Linux, the game's Windows client (PC) on Windows; a stored one stays.
+export function presetChoices(system, current) {
+  const list = system === "windows" ? ["ADB", "PC"] : system === "macos" ? ["ADB"] : ["ADB", "Waydroid"];
+  return current && !list.includes(current) ? [...list, current] : list;
+}
+
+// MaaCore's methods for the game's window, the GUI's default first (the server's emulator::*_METHODS).
+export const WINDOW_METHODS = {screencap: [16, 2, 32, 8], mouse: [256, 64, 1, 1024], keyboard: [2, 4, 1]};
 
 // 任务完成后: 退出容器 only when there is something to stop, a configured container (`container`, from /api/state) or the
 // preset Waydroid. A stored value stays in the list, so the select shows what is saved (the server then closes the game).
