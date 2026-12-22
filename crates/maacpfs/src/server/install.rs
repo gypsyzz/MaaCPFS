@@ -88,6 +88,11 @@ impl InstallLock {
         Ok(Held { lock: self.clone(), exclusive: false })
     }
 
+    /// Whether an update holds the installation now.
+    pub fn updating(&self) -> bool {
+        self.state.lock().expect("install lock").1
+    }
+
     pub fn exclusive(self: &Arc<Self>) -> ApiResult<Held> {
         let mut state = self.state.lock().expect("install lock");
         if state.1 {

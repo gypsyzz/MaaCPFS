@@ -16,6 +16,7 @@ pub mod profile;
 pub mod render;
 pub mod resource;
 pub mod run;
+pub mod scheduler;
 pub mod stock;
 pub mod store;
 
@@ -48,6 +49,7 @@ pub async fn serve(data: &Path, host: Option<String>, port: Option<u16>, web: Op
     let address = format!("{}:{}", settings.host, settings.port);
     let app = app::App::open(data, settings, web);
     let listener = tokio::net::TcpListener::bind(&address).await?;
+    tokio::spawn(scheduler::run(app.clone()));
     eprintln!("MaaCPFS serves {} profiles on http://{address}/", app.profiles.read().expect("profiles lock").len());
     axum::serve(listener, app::router(app))
         .with_graceful_shutdown(async {

@@ -1,0 +1,244 @@
+//! The timers (maa-webui's `scheduler.py`, DESIGN 4 and 12.4): eight times a day per profile, each start once per day
+//! and time (`fired` in `state.json`), the timer switch, `timers.force` (stop what runs, close the game first), and a
+//! timer that falls into an update waits for it, at most 30 minutes. One task serves every profile.
+
+use std::{sync::Arc, time::Duration};
+
+use jiff::{ToSpan, ZonedDateTime, civil};
+use serde_json::{Value, json};
+
+use super::{
+    app::{App, start_queue_with},
+    install,
+    log::Level,
+    profile::Profile,
+    render,
+};
+
+/// How often the timers are looked at.
+pub const INTERVAL: Duration = Duration::from_secs(20);
+/// How long a timer waits for an update.
+pub const DEFER_LIMIT_MINUTES: i64 = 30;
+const KEEP_SLOTS: usize = 64;
+
+fn slot(day: civil::Date, hhmm: &str) -> String {
+    format!("{day}T{hhmm}")
+}
+
+/// The enabled times of a config, each once, in order.
+pub fn enabled_times(config: &Value) -> Vec<String> {
+    let mut times: Vec<String> = config["timers"]["items"].as_array().into_iter().flatten().filter(|item| item["enabled"] == true).filter_map(|item| item["time"].as_str().map(str::to_owned)).collect();
+    times.sort();
+    times.dedup();
+    times
+}
+
+fn iso(time: &ZonedDateTime) -> String {
+    time.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string()
+}
+
+/// The next enabled slot that has not fired; None while the timers are switched off.
+pub fn next_timer(config: &Value, fired: &[String], enabled: bool, now: &ZonedDateTime) -> Option<String> {
+    if !enabled {
+        return None;
+    }
+    let minute = now.datetime().with().second(0).subsec_nanosecond(0).build().ok()?;
+    let mut best: Option<civil::DateTime> = None;
+    for hhmm in enabled_times(config) {
+        let (hour, minutes) = hhmm.split_once(':')?;
+        let mut candidate = minute.with().hour(hour.parse().ok()?).minute(minutes.parse().ok()?).build().ok()?;
+        if candidate < minute || fired.contains(&slot(candidate.date(), &hhmm)) {
+            candidate = candidate.checked_add(1.day()).ok()?;
+        }
+        if best.is_none_or(|best| candidate < best) {
+            best = Some(candidate);
+        }
+    }
+    best.and_then(|best| best.to_zoned_datetime(now.time_zone().clone()).ok()).map(|time| iso(&time))
+}
+
+fn fired(profile: &Profile) -> Vec<String> {
+    profile.state.lock().expect("state lock").get("fired").as_array().into_iter().flatten().filter_map(|slot| slot.as_str().map(str::to_owned)).collect()
+}
+
+/// `next_timer` of a profile now.
+pub async fn next_of(profile: &Profile) -> Option<String> {
+    let config = profile.store.lock().await.config().clone();
+    let enabled = profile.state.lock().expect("state lock").timers_enabled();
+    next_timer(&config, &fired(profile), enabled, &ZonedDateTime::now())
+}
+
+/// The timer switch (DESIGN 12.4), kept in state.json: off drops a timer waiting for an update; a run goes on.
+pub fn set_enabled(profile: &Profile, enabled: bool) {
+    let changed = {
+        let mut state = profile.state.lock().expect("state lock");
+        let changed = state.timers_enabled() != enabled;
+        state.set("timers_enabled", json!(enabled));
+        changed
+    };
+    if !changed {
+        return;
+    }
+    profile.say(Level::Info, if enabled { "timers switched on" } else { "timers switched off: timed runs do not start; starting by hand works as before" });
+    if !enabled && let Some((hhmm, _)) = profile.deferred.lock().expect("deferred lock").take() {
+        profile.say(Level::Warn, &format!("timer {hhmm}: dropped, timers are switched off"));
+    }
+    profile.emit("enabled", json!({"enabled": enabled}));
+}
+
+/// Whether an update holds the installation for another profile than this one.
+fn updating_elsewhere(app: &App, profile: &Profile) -> bool {
+    app.install.updating() && profile.run_info().kind != Some("update")
+}
+
+/// One step for every profile: a deferred timer, then the current slot.
+pub async fn tick(app: &Arc<App>, now: &ZonedDateTime) {
+    for profile in app.listed() {
+        tick_deferred(app, &profile, now).await;
+        tick_timer(app, &profile, now).await;
+    }
+}
+
+async fn tick_timer(app: &Arc<App>, profile: &Arc<Profile>, now: &ZonedDateTime) {
+    let config = profile.store.lock().await.config().clone();
+    let hhmm = now.strftime("%H:%M").to_string();
+    if !enabled_times(&config).contains(&hhmm) {
+        return;
+    }
+    let key = slot(now.date(), &hhmm);
+    {
+        let mut state = profile.state.lock().expect("state lock");
+        let mut slots: Vec<Value> = state.get("fired").as_array().cloned().unwrap_or_default();
+        if slots.iter().any(|fired| fired == &json!(key)) {
+            return;
+        }
+        slots.push(json!(key));
+        let excess = slots.len().saturating_sub(KEEP_SLOTS);
+        slots.drain(..excess);
+        state.set("fired", Value::Array(slots));
+    }
+    fire(app, profile, &hhmm, now, None).await;
+}
+
+/// Every timed start goes through here: a slot that came due, or a deferred timer whose update has ended (`resumed`:
+/// its deadline) or that found another run started meanwhile.
+async fn fire(app: &Arc<App>, profile: &Arc<Profile>, hhmm: &str, now: &ZonedDateTime, resumed: Option<ZonedDateTime>) {
+    if !profile.state.lock().expect("state lock").timers_enabled() {
+        // The slot counts as fired already, so switching on a moment later does not start it.
+        profile.say(Level::Info, &format!("timer {hhmm}: skipped, timers are switched off"));
+        return;
+    }
+    let (config, tasks) = {
+        let store = profile.store.lock().await;
+        (store.config().clone(), store.tasks().to_vec())
+    };
+    let plan = render::plan_queue(&tasks, config["client_type"].as_str().unwrap_or("Official"), now.timestamp(), &app.catalog.weekly_types());
+    if plan.run.is_empty() {
+        match plan.refusal() {
+            Some(refusal) if !plan.skipped.is_empty() => profile.say(Level::Warn, &format!("timer {hhmm}: {}", refusal.message)),
+            _ => profile.say(Level::Error, &format!("timer {hhmm}: {}", render::NO_TASK_ENABLED)),
+        }
+        return;
+    }
+    let force = config["timers"]["force"] == true;
+    let deadline = resumed.clone().unwrap_or_else(|| now.checked_add(DEFER_LIMIT_MINUTES.minutes()).unwrap_or_else(|_| now.clone()));
+    let idle = profile.is_idle();
+    if idle && updating_elsewhere(app, profile) {
+        defer(profile, hhmm, deadline, true);
+        return;
+    }
+    if !idle {
+        if profile.run_info().kind == Some("update") {
+            // Never interrupt an update, not even with timers.force: start the list once it has ended.
+            defer(profile, hhmm, deadline, false);
+            return;
+        }
+        if !force {
+            profile.say(Level::Warn, &format!("timer {hhmm}: skipped, a run is active"));
+            return;
+        }
+        profile.say(Level::Warn, &format!("timer {hhmm}: stopping the current run to start the task queue"));
+        super::run::stop(profile);
+        wait_idle(profile).await;
+    }
+    let lead = if resumed.is_some() { "the update has ended; " } else { "" };
+    let action = if force { "closing the game, then starting the task queue" } else { "starting the task queue" };
+    profile.say(Level::Info, &format!("timer {hhmm}: {lead}{action}"));
+    if let Err(error) = start_queue_with(app, profile, force).await {
+        if error.message == install::UPDATING {
+            // An update began just now: wait for it like for any update.
+            defer(profile, hhmm, deadline, true);
+        } else if error.field.as_deref() == Some("weekdays") {
+            profile.say(Level::Warn, &format!("timer {hhmm}: {}", error.message));
+        } else {
+            profile.say(Level::Error, &format!("timer {hhmm}: {}", error.message));
+        }
+    }
+}
+
+async fn wait_idle(profile: &Profile) {
+    for _ in 0..600 {
+        if profile.is_idle() {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+}
+
+/// One deferred timer at a time (a later one replaces it); it starts the list when the update has ended.
+fn defer(profile: &Profile, hhmm: &str, deadline: ZonedDateTime, elsewhere: bool) {
+    *profile.deferred.lock().expect("deferred lock") = Some((hhmm.to_owned(), deadline));
+    let what = if elsewhere { "the MaaCore installation is being updated" } else { "an update is running" };
+    profile.say(Level::Warn, &format!("timer {hhmm}: {what}; the task queue starts when it ends (waiting at most {DEFER_LIMIT_MINUTES} min)"));
+}
+
+async fn tick_deferred(app: &Arc<App>, profile: &Arc<Profile>, now: &ZonedDateTime) {
+    let Some((hhmm, deadline)) = profile.deferred.lock().expect("deferred lock").clone() else {
+        return;
+    };
+    let idle = profile.is_idle();
+    if idle && !updating_elsewhere(app, profile) {
+        profile.deferred.lock().expect("deferred lock").take();
+        fire(app, profile, &hhmm, now, Some(deadline)).await;
+    } else if !idle && profile.run_info().kind != Some("update") {
+        // Another run started before this tick: the timer's ordinary busy rules apply.
+        profile.deferred.lock().expect("deferred lock").take();
+        fire(app, profile, &hhmm, now, None).await;
+    } else if now >= &deadline {
+        profile.deferred.lock().expect("deferred lock").take();
+        profile.say(Level::Warn, &format!("timer {hhmm}: dropped, the update is still running after {DEFER_LIMIT_MINUTES} min"));
+    }
+}
+
+/// The scheduler, until the server ends.
+pub async fn run(app: Arc<App>) {
+    loop {
+        tick(&app, &ZonedDateTime::now()).await;
+        tokio::time::sleep(INTERVAL).await;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::server::store::default_config;
+
+    fn at(text: &str) -> ZonedDateTime {
+        format!("{text}[Asia/Shanghai]").parse().unwrap()
+    }
+
+    #[test]
+    fn the_next_timer_skips_fired_slots_and_wraps_to_tomorrow() {
+        let mut config = default_config();
+        for (index, time) in [(0, "04:02"), (1, "10:32"), (2, "15:50")] {
+            config["timers"]["items"][index] = json!({"enabled": true, "time": time});
+        }
+        assert_eq!(enabled_times(&config), ["04:02", "10:32", "15:50"]);
+        let now = at("2026-12-22T11:45:10+08:00");
+        assert_eq!(next_timer(&config, &[], true, &now).as_deref(), Some("2026-12-22T15:50:00+08:00"));
+        assert_eq!(next_timer(&config, &["2026-12-22T15:50".into()], true, &now).as_deref(), Some("2026-12-23T04:02:00+08:00"));
+        assert_eq!(next_timer(&config, &[], true, &at("2026-12-22T15:50:30+08:00")).as_deref(), Some("2026-12-22T15:50:00+08:00"), "this minute, not fired yet");
+        assert_eq!(next_timer(&config, &[], false, &now), None);
+        assert_eq!(next_timer(&default_config(), &[], true, &now), None);
+    }
+}

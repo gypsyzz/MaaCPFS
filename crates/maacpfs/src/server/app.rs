@@ -33,7 +33,7 @@ use super::{
     profile::Profile,
     render, resource,
     run::{self, Start},
-    stock,
+    scheduler, stock,
     store::{self, TASK_TYPES},
 };
 
@@ -155,13 +155,14 @@ impl App {
         Ok((slug, name.to_owned()))
     }
 
-    pub fn state_of(&self, profile: &Profile) -> Value {
+    pub async fn state_of(&self, profile: &Profile) -> Value {
+        let next_timer = scheduler::next_of(profile).await;
         let state = profile.state.lock().expect("state lock");
         json!({
             "boot": self.boot,
             "version": env!("CARGO_PKG_VERSION"),
             "run": profile.run_object(),
-            "next_timer": null,
+            "next_timer": next_timer,
             "next_update": null,
             "last_auto_update": state.get("last_auto_update"),
             "maa_update_failed": false,
@@ -200,20 +201,18 @@ fn json_answer(status: u16, value: Value) -> Response {
 // Selector --------------------------------------------------------------------------------------------------------
 
 async fn instances(State(app): State<Arc<App>>) -> Response {
-    let list: Vec<Value> = app
-        .listed()
-        .iter()
-        .map(|profile| {
-            let run = profile.run_object();
-            let state = run["state"].as_str().unwrap_or("idle").to_owned();
-            let label = if state == "idle" { String::new() } else { run["label"].as_str().unwrap_or_default().to_owned() };
-            let enabled = profile.state.lock().expect("state lock").timers_enabled();
-            json!({
-                "slug": profile.slug, "name": profile.name(), "main": app.settings.main.as_deref() == Some(profile.slug.as_str()),
-                "state": state, "label": label, "next_timer": null, "enabled": enabled,
-            })
-        })
-        .collect();
+    let mut list = Vec::new();
+    for profile in app.listed() {
+        let run = profile.run_object();
+        let state = run["state"].as_str().unwrap_or("idle").to_owned();
+        let label = if state == "idle" { String::new() } else { run["label"].as_str().unwrap_or_default().to_owned() };
+        let next_timer = scheduler::next_of(&profile).await;
+        let enabled = profile.state.lock().expect("state lock").timers_enabled();
+        list.push(json!({
+            "slug": profile.slug, "name": profile.name(), "main": app.settings.main.as_deref() == Some(profile.slug.as_str()),
+            "state": state, "label": label, "next_timer": next_timer, "enabled": enabled,
+        }));
+    }
     axum::Json(Value::Array(list)).into_response()
 }
 
@@ -232,35 +231,23 @@ async fn instance_enabled(State(app): State<Arc<App>>, bytes: Bytes) -> ApiResul
     let slug = doc::string(&body["slug"], "slug")?;
     let enabled = doc::boolean(&body["enabled"], "enabled")?;
     let profile = app.profile(slug).map_err(|error| error.field("slug"))?;
-    set_enabled(&profile, enabled);
+    scheduler::set_enabled(&profile, enabled);
     Ok(axum::Json(json!({"slug": slug, "enabled": enabled})).into_response())
-}
-
-fn set_enabled(profile: &Profile, enabled: bool) {
-    let changed = {
-        let mut state = profile.state.lock().expect("state lock");
-        let changed = state.timers_enabled() != enabled;
-        state.set("timers_enabled", json!(enabled));
-        changed
-    };
-    if changed {
-        profile.emit("enabled", json!({"enabled": enabled}));
-    }
 }
 
 // A profile's API -------------------------------------------------------------------------------------------------
 
 async fn state(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
-    Ok(axum::Json(app.state_of(&profile)).into_response())
+    Ok(axum::Json(app.state_of(&profile).await).into_response())
 }
 
 async fn enabled(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     let body = body(&bytes)?;
     exact(&body, &["enabled"])?;
-    set_enabled(&profile, doc::boolean(&body["enabled"], "enabled")?);
-    Ok(axum::Json(app.state_of(&profile)).into_response())
+    scheduler::set_enabled(&profile, doc::boolean(&body["enabled"], "enabled")?);
+    Ok(axum::Json(app.state_of(&profile).await).into_response())
 }
 
 async fn setup_hint(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {
@@ -270,7 +257,7 @@ async fn setup_hint(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>,
         return Err(ApiError::invalid("the body must be exactly {\"show\": false}", "show"));
     }
     end_setup_hint(&profile);
-    Ok(axum::Json(app.state_of(&profile)).into_response())
+    Ok(axum::Json(app.state_of(&profile).await).into_response())
 }
 
 pub fn end_setup_hint(profile: &Profile) {
@@ -459,6 +446,11 @@ fn prepare_stock(tasks: Vec<Value>, installed: &install::Installed, single: bool
 
 /// A list run: the enabled tasks of the game day (DESIGN 5).
 pub async fn start_queue(app: &Arc<App>, profile: &Arc<Profile>) -> ApiResult<Value> {
+    start_queue_with(app, profile, false).await
+}
+
+/// A list run; `restart_game` (a timer with `timers.force`): the game is closed first.
+pub async fn start_queue_with(app: &Arc<App>, profile: &Arc<Profile>, restart_game: bool) -> ApiResult<Value> {
     let (config, tasks) = {
         let store = profile.store.lock().await;
         (store.config().clone(), store.tasks().to_vec())
@@ -477,7 +469,7 @@ pub async fn start_queue(app: &Arc<App>, profile: &Arc<Profile>) -> ApiResult<Va
     let mut table = None;
     let mut crafting = |task: &Value, notes: &mut Vec<String>| stock::render(task, table.get_or_insert_with(|| resource::item_table(&installed.installation, &client_type)), notes);
     let mut empty = Vec::new();
-    let entries = render::queue_tasks(&config, &tasks, app.catalog, false, device_stops, &mut empty, &mut crafting);
+    let entries = render::queue_tasks(&config, &tasks, app.catalog, restart_game, device_stops, &mut empty, &mut crafting);
     if entries.iter().all(|task| task.kind == "CloseDown") {
         return Err(ApiError::new(400, format!("nothing left to run: {}", warnings.iter().chain(&empty).cloned().collect::<Vec<_>>().join("; "))));
     }

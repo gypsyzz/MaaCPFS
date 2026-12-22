@@ -12,7 +12,7 @@ mod common;
 use maacpfs::server::{
     app::{App, ServerSettings, router},
     log::Level,
-    render,
+    render, scheduler,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -20,6 +20,8 @@ use tempfile::TempDir;
 struct Server {
     base: String,
     app: Arc<App>,
+    /// The server's runtime, for steps the tests take themselves (a timer's tick).
+    handle: tokio::runtime::Handle,
     agent: ureq::Agent,
     data: TempDir,
 }
@@ -49,19 +51,19 @@ fn start() -> Server {
     std::fs::write(web.join("selector.html"), r#"<html lang="__MAACPFS_HTML_LANG__"><title>__MAACPFS_TITLE__</title><body data-instances="__MAACPFS_INSTANCES__" data-can-add="__MAACPFS_CAN_ADD__">"#).unwrap();
     std::fs::write(web.join("static/index-abc123.js"), "export {};").unwrap();
     let app = App::open_with(data.path(), settings, Some(web), env!("CARGO_BIN_EXE_maacpfs").into());
-    let (ready, started) = mpsc::channel();
+    let (ready, started) = mpsc::channel::<tokio::runtime::Handle>();
     let served = app.clone();
     std::thread::spawn(move || {
         let runtime = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
         runtime.block_on(async move {
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
-            ready.send(()).unwrap();
+            ready.send(tokio::runtime::Handle::current()).unwrap();
             axum::serve(listener, router(served)).await.unwrap();
         });
     });
-    started.recv().unwrap();
+    let handle = started.recv().unwrap();
     let agent = ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).timeout_global(Some(Duration::from_secs(10))).build().into();
-    Server { base: format!("http://127.0.0.1:{port}"), app, agent, data }
+    Server { base: format!("http://127.0.0.1:{port}"), app, handle, agent, data }
 }
 
 impl Server {
@@ -507,4 +509,92 @@ fn our_task_files_and_the_permits() {
     server.wait_for(&slug, "idle");
     assert!(layer.join("waits.json").is_file());
     assert!(!layer.join("permits.json").exists());
+}
+
+impl Server {
+    /// The timers: these times enabled, the others not, `force` as given.
+    fn set_timers(&self, slug: &str, times: &[String], force: bool) {
+        let config = self.get(&format!("/{slug}/api/config")).body;
+        let items: Vec<Value> = (0..8)
+            .map(|index| match times.get(index) {
+                Some(time) => json!({"enabled": true, "time": time}),
+                None => json!({"enabled": false, "time": format!("{:02}:00", index * 3)}),
+            })
+            .collect();
+        let saved = self.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"timers": {"force": force, "items": items}}, "rev": config["rev"]}));
+        assert_eq!(saved.status, 200, "{}", saved.body);
+    }
+
+    fn tick(&self, at: &jiff::ZonedDateTime) {
+        self.handle.block_on(scheduler::tick(&self.app, at));
+    }
+}
+
+#[test]
+fn timers_start_the_list() {
+    let server = start();
+    let slug = server.add("张三");
+    server.install_fake();
+    server.set_list(&slug, json!([{"type": "Custom", "name": "定时", "params": {"task_names": ["Wait"], "sleep_ms": 100}}]));
+    let minute = |offset: i64| jiff::ZonedDateTime::now().checked_add(jiff::SignedDuration::from_mins(offset)).unwrap();
+    let hhmm = |at: &jiff::ZonedDateTime| at.strftime("%H:%M").to_string();
+    let lines = |text: &str| server.log_texts(&slug).iter().filter(|line| line.contains(text)).count();
+
+    // Due: the list starts, once.
+    let first = minute(0);
+    server.set_timers(&slug, &[hhmm(&first)], false);
+    server.tick(&first);
+    assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0);
+    assert_eq!(lines(&format!("info timer {}: starting the task queue", hhmm(&first))), 1, "{:?}", server.log_texts(&slug));
+    server.tick(&first);
+    assert_eq!(lines("info run (queue): 定时"), 1, "a slot starts once");
+    let state = server.get(&format!("/{slug}/api/state")).body;
+    assert!(state["next_timer"].as_str().unwrap().contains('T'), "{state}");
+
+    // Switched off: nothing.
+    let second = minute(1);
+    server.set_timers(&slug, &[hhmm(&second)], false);
+    server.send("POST", &format!("/{slug}/api/enabled"), json!({"enabled": false}));
+    server.tick(&second);
+    assert_eq!(lines(&format!("info timer {}: skipped, timers are switched off", hhmm(&second))), 1);
+    assert_eq!(server.get(&format!("/{slug}/api/state")).body["next_timer"], Value::Null);
+    server.send("POST", &format!("/{slug}/api/enabled"), json!({"enabled": true}));
+
+    // A run is active: skipped, or with timers.force stopped and the game closed first.
+    server.set_list(&slug, json!([{"type": "Custom", "name": "长", "params": {"task_names": ["Wait"], "sleep_ms": 30000}}]));
+    let third = minute(2);
+    server.set_timers(&slug, &[hhmm(&third)], false);
+    let id = server.get(&format!("/{slug}/api/queue")).body["tasks"][0]["id"].clone();
+    server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": id}));
+    server.wait_for(&slug, "running");
+    server.tick(&third);
+    assert_eq!(lines(&format!("warn timer {}: skipped, a run is active", hhmm(&third))), 1);
+    let fourth = minute(3);
+    server.set_timers(&slug, &[hhmm(&fourth)], true);
+    server.tick(&fourth);
+    assert_eq!(lines(&format!("warn timer {}: stopping the current run to start the task queue", hhmm(&fourth))), 1);
+    assert_eq!(lines(&format!("info timer {}: closing the game, then starting the task queue", hhmm(&fourth))), 1, "{:?}", server.log_texts(&slug));
+    assert_eq!(server.get(&format!("/{slug}/api/state")).body["run"]["kind"], "queue");
+    server.send("POST", &format!("/{slug}/api/stop"), json!({}));
+    server.wait_for(&slug, "idle");
+    assert!(lines("info run (queue): CloseDown, 长") == 1, "{:?}", server.log_texts(&slug));
+
+    // Nothing enabled: one line.
+    server.set_list(&slug, json!([]));
+    let fifth = minute(4);
+    server.set_timers(&slug, &[hhmm(&fifth)], false);
+    server.tick(&fifth);
+    assert_eq!(lines(&format!("error timer {}: no task is enabled", hhmm(&fifth))), 1);
+
+    // An update holds the installation: the timer waits, then starts.
+    server.set_list(&slug, json!([{"type": "Custom", "name": "等更新", "params": {"task_names": ["Wait"], "sleep_ms": 100}}]));
+    let sixth = minute(5);
+    server.set_timers(&slug, &[hhmm(&sixth)], false);
+    let update = server.app.install.exclusive().unwrap();
+    server.tick(&sixth);
+    assert_eq!(lines(&format!("warn timer {}: the MaaCore installation is being updated; the task queue starts when it ends (waiting at most 30 min)", hhmm(&sixth))), 1);
+    drop(update);
+    server.tick(&minute(6));
+    assert_eq!(lines(&format!("info timer {}: the update has ended; starting the task queue", hhmm(&sixth))), 1, "{:?}", server.log_texts(&slug));
+    assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0);
 }
