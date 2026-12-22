@@ -157,7 +157,7 @@ fn guards_and_headers() {
     assert!(page.header("content-security-policy").unwrap().starts_with("default-src 'self'"));
     assert_eq!(page.header("cache-control"), Some("no-cache"));
     let version = env!("CARGO_PKG_VERSION");
-    assert_eq!(page.body, json!(format!(r#"<html lang="en" data-theme="system"><title>李四 · MAA WebUI</title><body data-view="settings" data-name="李四" data-prefix="/lisi" data-version="{version}">"#)));
+    assert_eq!(page.body, json!(format!(r#"<html lang="en" data-theme="system"><title>李四 · MaaCPFS</title><body data-view="settings" data-name="李四" data-prefix="/lisi" data-version="{version}">"#)));
     assert_eq!(server.get("/lisi/other").status, 404);
     let root = server.get("/lisi/?lang=en");
     assert_eq!((root.status, root.header("location")), (302, Some("/lisi/farm?lang=en")));
@@ -165,7 +165,7 @@ fn guards_and_headers() {
     assert_eq!((selector.status, selector.header("location")), (302, Some("/lisi/farm")), "one profile: straight to it");
     let listed = server.get("/?list");
     assert_eq!(listed.status, 200);
-    assert_eq!(listed.body, json!(r#"<html lang="zh-CN"><title>选择实例 · MAA WebUI</title><body data-instances="[{&quot;slug&quot;:&quot;lisi&quot;,&quot;name&quot;:&quot;李四&quot;,&quot;main&quot;:false}]" data-can-add="true">"#));
+    assert_eq!(listed.body, json!(r#"<html lang="zh-CN"><title>选择实例 · MaaCPFS</title><body data-instances="[{&quot;slug&quot;:&quot;lisi&quot;,&quot;name&quot;:&quot;李四&quot;,&quot;main&quot;:false}]" data-can-add="true">"#));
     let script = server.get("/static/index-abc123.js");
     assert_eq!((script.status, script.header("cache-control")), (200, Some("public, max-age=31536000, immutable")));
     assert_eq!(script.header("content-type"), Some("text/javascript; charset=utf-8"));
@@ -968,4 +968,21 @@ fn waydroid_as_the_device() {
         std::thread::sleep(Duration::from_millis(50));
     }
     assert!(!folder.path().join("running").exists());
+}
+
+#[test]
+fn versions_and_links() {
+    let server = start();
+    let slug = server.add("张三");
+    let before = server.get(&format!("/{slug}/api/versions")).body;
+    assert_eq!((before["maa_core"].clone(), before["maa_cli"].clone(), before["webui"].clone()), (json!(""), json!(""), json!(env!("CARGO_PKG_VERSION"))));
+    assert_eq!(before["notes"].as_array().unwrap().len(), 1, "{before}");
+    server.install_fake();
+    std::fs::write(server.data.path().join("core/v0/resource/version.json"), json!({"last_updated": "2026-12-20 10:00:00.000", "activity": {"name": "某活动"}}).to_string()).unwrap();
+    let after = server.get(&format!("/{slug}/api/versions")).body;
+    assert_eq!((after["maa_core"].clone(), after["resource"].clone()), (json!("v0"), json!({"last_updated": "2026-12-20 10:00:00.000", "activity": "某活动"})));
+    let about = server.get(&format!("/{slug}/api/about")).body;
+    assert_eq!(about["changelog"]["webui"], format!("{}/releases", env!("CARGO_PKG_REPOSITORY")));
+    let keys: Vec<&str> = about["project"].as_array().unwrap().iter().chain(about["maa"].as_array().unwrap()).map(|link| link["key"].as_str().unwrap()).collect();
+    assert_eq!(keys, ["source", "changelog", "issues", "maa_site", "maa_docs", "maa_github"]);
 }

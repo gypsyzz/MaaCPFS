@@ -44,7 +44,7 @@
   let mainLog: LogPanel | undefined = $state();
 
   const logStore = new LogStore((run) => runState.setRun(run));
-  const pageTitle = (name: View) => [t(TITLES[name]), INSTANCE, "MAA WebUI"].filter(Boolean).join(" · ");
+  const pageTitle = (name: View) => [t(TITLES[name]), INSTANCE, "MaaCPFS"].filter(Boolean).join(" · ");
   // Under its prefix the name badge links to the user selector at `/?list` (DESIGN 12.3, 12.5).
   const badge = $derived(PREFIX ? INSTANCE || t("selector.main") : INSTANCE);
 
@@ -208,7 +208,7 @@
 
 <header class="topbar">
   <div class="brand">
-    <img src="/static/icon.svg" alt="" width="20" height="20" /><span>MAA WebUI</span>
+    <img src="/static/icon.svg" alt="" width="20" height="20" /><span>MaaCPFS</span>
     {#if PREFIX && badge}
       <a class="instance-name" href="/?list" title={t("selector.back")}>{badge}</a>
     {:else if badge}
@@ -242,7 +242,7 @@
       <ShotPanel active={shown !== null && hasSideColumn(shown)} />
     </aside>
   {:else if bootError}
-    <p class="boot-message error-text"><strong>MAA WebUI: </strong><span>{bootError}</span> <button type="button" class="btn" onclick={() => location.reload()}>Reload</button></p>
+    <p class="boot-message error-text"><strong>MaaCPFS: </strong><span>{bootError}</span> <button type="button" class="btn" onclick={() => location.reload()}>Reload</button></p>
   {:else}
     <p class="boot-message">{t("msg.loading")}</p>
   {/if}

@@ -35,7 +35,7 @@ use super::{
     run::{self, Start},
     scheduler, stagedrops, stock,
     store::{self, TASK_TYPES},
-    waydroid,
+    versions, waydroid,
 };
 
 pub const MAX_PROFILES: usize = 32;
@@ -732,6 +732,18 @@ async fn containers(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>)
     Ok(axum::Json(container::containers(&app, &profile).await).into_response())
 }
 
+async fn versions(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
+    app.profile(&slug)?;
+    let data = app.data.clone();
+    let answer = tokio::task::spawn_blocking(move || versions::versions(&data)).await.map_err(|_| ApiError::new(500, "the versions could not be read"))?;
+    Ok(axum::Json(answer).into_response())
+}
+
+async fn about(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
+    app.profile(&slug)?;
+    Ok(axum::Json(versions::about()).into_response())
+}
+
 async fn stop_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     Ok(axum::Json(run::stop(&profile)).into_response())
@@ -942,6 +954,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/{slug}/api/copilot/load", post(copilot_load))
         .route("/{slug}/api/copilot/summary", get(copilot_summary))
         .route("/{slug}/api/containers", get(containers))
+        .route("/{slug}/api/versions", get(versions))
+        .route("/{slug}/api/about", get(about))
         .route("/{slug}/api/connection/test", post(connection_test))
         .route("/{slug}/api/screenshot.png", get(screenshot))
         .route("/{slug}/api/touch", post(touch))

@@ -114,7 +114,7 @@ pub fn selector(app: &App, query: &BTreeMap<String, String>, headers: &HeaderMap
     let lang = asked_lang(query).unwrap_or_else(|| browser_lang(headers));
     let texts = app.catalog.i18n[lang].as_object().cloned().unwrap_or_default();
     let strings: Map<String, Value> = texts.into_iter().filter(|(key, _)| key.starts_with("selector.") || key.starts_with("timers.") || key == "msg.network_error").collect();
-    let title = strings.get("selector.title").and_then(Value::as_str).map(|title| format!("{title} · MAA WebUI")).unwrap_or_else(|| "MAA WebUI".into());
+    let title = strings.get("selector.title").and_then(Value::as_str).map(|title| format!("{title} · MaaCPFS")).unwrap_or_else(|| "MaaCPFS".into());
     let main = app.settings.main.clone();
     let instances: Vec<Value> = app.listed().iter().map(|profile| json!({"slug": profile.slug, "name": profile.name(), "main": main.as_deref() == Some(profile.slug.as_str())})).collect();
     html(fill(&String::from_utf8_lossy(&shell), &[("HTML_LANG", html_lang(lang)), ("TITLE", title), ("LANG", lang.into()), ("INSTANCES", Value::Array(instances).to_string()), ("STRINGS", Value::Object(strings).to_string()), ("CAN_ADD", "true".into())]))
@@ -128,7 +128,7 @@ pub fn profile(app: &App, slug: &str, view: &str, query: &BTreeMap<String, Strin
     let lang = asked_lang(query).unwrap_or(if config["ui"]["lang"] == "en" { "en" } else { "zh" });
     let theme = config["ui"]["theme"].as_str().filter(|theme| ["system", "light", "dark"].contains(theme)).unwrap_or("system");
     let scheme = if theme == "system" { "light dark" } else { theme };
-    let title = if name.is_empty() { "MAA WebUI".to_owned() } else { format!("{name} · MAA WebUI") };
+    let title = if name.is_empty() { "MaaCPFS".to_owned() } else { format!("{name} · MaaCPFS") };
     html(fill(
         &String::from_utf8_lossy(&shell),
         &[("HTML_LANG", html_lang(lang)), ("THEME", theme.into()), ("COLOR_SCHEME", scheme.into()), ("TITLE", title), ("LANG", lang.into()), ("VIEW", view.into()), ("NAME", name.into()), ("PREFIX", format!("/{slug}")), ("VERSION", env!("CARGO_PKG_VERSION").into())],
@@ -167,8 +167,8 @@ mod tests {
     #[test]
     fn placeholders_are_filled_escaped() {
         let shell = r#"<html lang="__MAACPFS_HTML_LANG__"><title>__MAACPFS_TITLE__</title><body data-name="__MAACPFS_NAME__" data-x="__MAACPFS_NAME__">"#;
-        let filled = fill(shell, &[("HTML_LANG", "zh-CN".into()), ("TITLE", "A&B · MAA WebUI".into()), ("NAME", "\"<x>'".into())]);
-        assert_eq!(filled, r#"<html lang="zh-CN"><title>A&amp;B · MAA WebUI</title><body data-name="&quot;&lt;x&gt;&#39;" data-x="&quot;&lt;x&gt;&#39;">"#);
+        let filled = fill(shell, &[("HTML_LANG", "zh-CN".into()), ("TITLE", "A&B · MaaCPFS".into()), ("NAME", "\"<x>'".into())]);
+        assert_eq!(filled, r#"<html lang="zh-CN"><title>A&amp;B · MaaCPFS</title><body data-name="&quot;&lt;x&gt;&#39;" data-x="&quot;&lt;x&gt;&#39;">"#);
     }
 
     #[test]

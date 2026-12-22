@@ -142,7 +142,7 @@
 </script>
 
 <header class="topbar">
-  <div class="brand"><img src="/static/icon.svg" alt="" width="20" height="20" /><span>MAA WebUI</span></div>
+  <div class="brand"><img src="/static/icon.svg" alt="" width="20" height="20" /><span>MaaCPFS</span></div>
   <h1 class={["selector-title", squeezed && "is-squeezed"]} bind:this={titleElement}>{title}</h1>
   {#if canAdd}<AddUser onAdded={added} />{/if}
 </header>

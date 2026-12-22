@@ -57,7 +57,7 @@ Each placeholder stands in an attribute value or in the text of `<title>`, never
 | `__MAACPFS_HTML_LANG__` | `<html lang>` | `zh-CN` or `en`: the page's language (`?lang=` when valid, else the profile's `ui.lang`) |
 | `__MAACPFS_THEME__` | `<html data-theme>` | `system`, `light` or `dark`: the profile's `ui.theme`, so the page never flashes in the other colours |
 | `__MAACPFS_COLOR_SCHEME__` | `<meta name="color-scheme" content>` | `light dark` for `system`, else the theme (`light` or `dark`) |
-| `__MAACPFS_TITLE__` | `<title>` | `<display name> · MAA WebUI`, or `MAA WebUI` for a profile without one; the script sets the view's title once it runs |
+| `__MAACPFS_TITLE__` | `<title>` | `<display name> · MaaCPFS`, or `MaaCPFS` for a profile without one; the script sets the view's title once it runs |
 | `__MAACPFS_LANG__` | `<body data-lang>` | `zh` or `en`, the same language |
 | `__MAACPFS_VIEW__` | `<body data-initial-view>` | `farm`, `battle`, `niuza` or `settings`, by the path; `farm` for `/<slug>/` |
 | `__MAACPFS_NAME__` | `<body data-instance-name>` | the profile's display name, may be empty (the badge then shows the catalog's `selector.main`) |
@@ -69,7 +69,7 @@ Each placeholder stands in an attribute value or in the text of `<title>`, never
 | Placeholder | Where | Value |
 |---|---|---|
 | `__MAACPFS_HTML_LANG__` | `<html lang>` | `zh-CN` or `en` (`?lang=`, else the first of Chinese and English in `Accept-Language`, else Chinese, DESIGN 12.3) |
-| `__MAACPFS_TITLE__` | `<title>` | `<selector.title> · MAA WebUI` in that language |
+| `__MAACPFS_TITLE__` | `<title>` | `<selector.title> · MaaCPFS` in that language |
 | `__MAACPFS_LANG__` | `<body data-lang>` | `zh` or `en` |
 | `__MAACPFS_INSTANCES__` | `<body data-instances>` | JSON array, the list in its order: `[{"slug", "name", "main"}]`, as `GET /api/instances` without the states; the boxes are drawn from it before the first answer |
 | `__MAACPFS_STRINGS__` | `<body data-strings>` | JSON object: the catalog's UI strings (`i18n/<lang>.json`) of that language whose keys start with `selector.` or `timers.`, plus `msg.network_error` |

@@ -707,7 +707,7 @@
 
         <!-- 关于: the version and the links of this project and of MAA (DESIGN 11). MAA's own support channels are left out. -->
         <Section key="about">
-          <p class="about-name">{`MAA WebUI ${about.version || runState.version}`}</p>
+          <p class="about-name">{`MaaCPFS ${about.version || runState.version}`}</p>
           <p class="help">{t("about.text")}</p>
           {@render linkGroup("project", about.project)}
           {@render linkGroup("maa", about.maa)}
