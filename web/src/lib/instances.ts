@@ -8,6 +8,13 @@ export function boxHref(slug) {
   return `/${encodeURIComponent(slug)}/farm`;
 }
 
+// A link that keeps the language chosen in the selector's address (`?lang=zh` or `?lang=en`, the welcome's choice), so
+// that the first user added opens in it too.
+export function withLang(href, search) {
+  const lang = new URLSearchParams(search || "").get("lang");
+  return lang === "zh" || lang === "en" ? `${href}?lang=${lang}` : href;
+}
+
 // The name in the box; an entry marked `main` without a name gets a word for it.
 export function boxName(entry, t) {
   return entry.name || (entry.main ? t("selector.main") : entry.slug);

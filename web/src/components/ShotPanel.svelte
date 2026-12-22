@@ -12,7 +12,7 @@
   // hint. Short of room, the space between the controls shrinks, then the title's text goes (the toggle keeps its name);
   // only then is a hint cut to two lines.
   import {onDestroy, onMount, tick, untrack} from "svelte";
-  import {errorText, post} from "../lib/api";
+  import {errorText, followLogin, post} from "../lib/api";
   import {onLangChange, t} from "../lib/i18n.svelte";
   import {nextId} from "../lib/ids";
   import {at, storageKey} from "../lib/prefix";
@@ -168,6 +168,7 @@
         let code = null;
         try {
           const body = await response.json();
+          followLogin(response.status, body);
           if (body && body.error) text = body.error;
           if (body && body.code) code = body.code;
         } catch {

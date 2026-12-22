@@ -4,7 +4,7 @@
 import assert from "./assert";
 import {test} from "vitest";
 
-import {ADD_ERRORS, addErrorText, boxHref, boxName, nameUsable, rowsFor, sameInstances, statusLine, switchFor} from "../src/lib/instances";
+import {ADD_ERRORS, addErrorText, boxHref, boxName, nameUsable, rowsFor, sameInstances, statusLine, switchFor, withLang} from "../src/lib/instances";
 
 const STRINGS = {
   "selector.main": "Main",
@@ -29,6 +29,14 @@ test("a box links to the user's 一键长草 under its slug, on the page's own o
   assert.equal(boxHref("second"), "/second/farm");
   assert.equal(boxHref("main"), "/main/farm");
   assert.equal(boxHref("a_b-1"), "/a_b-1/farm");
+});
+
+test("a box's link keeps the language chosen in the selector's address (the welcome's choice)", () => {
+  assert.equal(withLang("/zhangsan/farm", "?lang=en"), "/zhangsan/farm?lang=en");
+  assert.equal(withLang("/zhangsan/farm", "?list&lang=zh"), "/zhangsan/farm?lang=zh");
+  assert.equal(withLang("/zhangsan/farm", ""), "/zhangsan/farm");
+  assert.equal(withLang("/zhangsan/farm", "?list"), "/zhangsan/farm");
+  assert.equal(withLang("/zhangsan/farm", "?lang=fr"), "/zhangsan/farm", "only zh and en");
 });
 
 test("names: an entry marked main without one gets a word for it", () => {

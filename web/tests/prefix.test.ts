@@ -53,7 +53,9 @@ test("the front end asks for nothing outside the prefix", () => {
     for (const match of text.matchAll(/const STORAGE_KEY = (.*);/g)) {
       if (!match[1].startsWith("storageKey(")) found.push(`${name}: ${match[0]}`);
     }
-    if (/sessionStorage|document\.cookie|indexedDB/.test(text)) found.push(`${name}: other browser storage`);
+    // The one exception: the local settings keep the app's token for their tab (SPEC 6), in their entry alone.
+    const storage = name === "local.ts" ? /document\.cookie|indexedDB|localStorage/ : /sessionStorage|document\.cookie|indexedDB/;
+    if (storage.test(text)) found.push(`${name}: other browser storage`);
   }
   assert.deepEqual(found, []);
   // The API, the event stream and the screenshot, nothing else.

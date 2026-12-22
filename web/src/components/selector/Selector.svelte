@@ -8,14 +8,19 @@
   //
   // At the right end of the top bar, when the server can add users, a button 添加用户 that opens a small panel under it
   // with a form asking for a name (AddUser.svelte). When the top bar is short of room, the title gives way; the button
-  // keeps its text.
+  // keeps its text. After it, 退出登录 for a browser that had to log in (SPEC 7).
+  //
+  // Without any user (the first run) a short welcome takes the boxes' place, with the form of 添加用户 in it.
   import {onMount} from "svelte";
   import {errorText, get, post} from "../../lib/api";
-  import {formatTime, initI18n, t} from "../../lib/i18n.svelte";
-  import {boxHref, boxName, rowsFor, sameInstances, statusLine, switchFor} from "../../lib/instances";
+  import {formatTime, t} from "../../lib/i18n.svelte";
+  import {boxHref, boxName, rowsFor, sameInstances, statusLine, switchFor, withLang} from "../../lib/instances";
+  import {initShellStrings, shellJson} from "../../lib/shell";
   import Icon from "../Icon.svelte";
+  import LogoutButton from "../LogoutButton.svelte";
   import TimerSwitch from "../TimerSwitch.svelte";
   import AddUser from "./AddUser.svelte";
+  import Welcome from "./Welcome.svelte";
 
   interface Entry {
     slug: string;
@@ -31,25 +36,20 @@
   const MARKS: Record<string, string> = {starting: "play", running: "play", stopping: "stop", offline: "x"};
   const body = document.body.dataset;
 
-  function parse(text: string | undefined, fallback: any) {
-    try {
-      return JSON.parse(text || "") ?? fallback;
-    } catch {
-      return fallback;
-    }
-  }
-
-  const strings = parse(body.strings, {});
-  initI18n({zh: strings, en: strings}, body.lang);
+  initShellStrings(body);
   const canAdd = body.canAdd === "true";
   const title = t("selector.title");
+  // The boxes link on in the language of `?lang=`, when the address has one.
+  const search = location.search;
 
-  const initial: Entry[] = (Array.isArray(parse(body.instances, [])) ? parse(body.instances, []) : []).map(({slug, name, main}: Entry) => ({slug, name, main: Boolean(main)}));
+  const listed = shellJson(body.instances, []);
+  const initial: Entry[] = (Array.isArray(listed) ? listed : []).map(({slug, name, main}: Entry) => ({slug, name, main: Boolean(main)}));
   let entries: Entry[] = $state.raw(initial);
+  const firstRun = $derived(entries.length === 0);
   // Per box, by slug: a switch request under way, and the error it ended with.
   let busy: Record<string, boolean> = $state({});
   let errors: Record<string, string> = $state({});
-  let grid: HTMLElement;
+  let grid: HTMLElement | undefined = $state();
   let titleElement: HTMLElement;
   let squeezed = $state(false);
   let asking = false;
@@ -65,7 +65,7 @@
   );
 
   $effect(() => {
-    grid.style.setProperty("--rows", String(rowsFor(entries.length)));
+    grid?.style.setProperty("--rows", String(rowsFor(entries.length)));
   });
 
   async function toggle(entry: Entry, on: boolean) {
@@ -144,22 +144,27 @@
 <header class="topbar">
   <div class="brand"><img src="/static/icon.svg" alt="" width="20" height="20" /><span>MaaCPFS</span></div>
   <h1 class={["selector-title", squeezed && "is-squeezed"]} bind:this={titleElement}>{title}</h1>
-  {#if canAdd}<AddUser onAdded={added} />{/if}
+  {#if canAdd && !firstRun}<AddUser onAdded={added} />{/if}
+  <LogoutButton labelKey="selector.logout" class="selector-logout" />
 </header>
-<main class="selector">
-  <nav class="selector-grid" id="instances" aria-label={title} bind:this={grid}>
-    {#each boxes as box (box.entry.slug)}
-      <div class="instance-cell" data-timers={box.view.usable && !box.view.on ? "off" : "on"}>
-        <a class="instance-box" href={boxHref(box.entry.slug)} data-state={box.line.state}>
-          <span class="instance-box-name" title={box.label}>{box.label}</span>
-          <span class="instance-box-status"><span class="instance-box-mark" aria-hidden="true">{#if MARKS[box.line.state]}<Icon name={MARKS[box.line.state]} size={14} />{/if}</span><span class="instance-box-text" title={box.line.text}>{box.line.text}</span></span>
-          <span class="instance-box-timer" hidden={!box.line.timer}>{box.line.timer}</span>
-        </a>
-        <div class="instance-box-foot">
-          <span class="instance-box-error" role="status" hidden={!errors[box.entry.slug]} title={errors[box.entry.slug] || ""}>{errors[box.entry.slug] || ""}</span>
-          <TimerSwitch on={box.view.on} name={box.name} usable={box.view.usable && !busy[box.entry.slug]} busy={Boolean(busy[box.entry.slug])} hidden={!box.view.usable} class="box-switch" onToggle={(on) => toggle(box.entry, on)} />
+<main class={["selector", firstRun && "is-first-run"]}>
+  {#if firstRun}
+    <Welcome {canAdd} onAdded={added} />
+  {:else}
+    <nav class="selector-grid" id="instances" aria-label={title} bind:this={grid}>
+      {#each boxes as box (box.entry.slug)}
+        <div class="instance-cell" data-timers={box.view.usable && !box.view.on ? "off" : "on"}>
+          <a class="instance-box" href={withLang(boxHref(box.entry.slug), search)} data-state={box.line.state}>
+            <span class="instance-box-name" title={box.label}>{box.label}</span>
+            <span class="instance-box-status"><span class="instance-box-mark" aria-hidden="true">{#if MARKS[box.line.state]}<Icon name={MARKS[box.line.state]} size={14} />{/if}</span><span class="instance-box-text" title={box.line.text}>{box.line.text}</span></span>
+            <span class="instance-box-timer" hidden={!box.line.timer}>{box.line.timer}</span>
+          </a>
+          <div class="instance-box-foot">
+            <span class="instance-box-error" role="status" hidden={!errors[box.entry.slug]} title={errors[box.entry.slug] || ""}>{errors[box.entry.slug] || ""}</span>
+            <TimerSwitch on={box.view.on} name={box.name} usable={box.view.usable && !busy[box.entry.slug]} busy={Boolean(busy[box.entry.slug])} hidden={!box.view.usable} class="box-switch" onToggle={(on) => toggle(box.entry, on)} />
+          </div>
         </div>
-      </div>
-    {/each}
-  </nav>
+      {/each}
+    </nav>
+  {/if}
 </main>

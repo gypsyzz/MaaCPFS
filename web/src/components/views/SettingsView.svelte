@@ -1,5 +1,6 @@
 <script lang="ts">
-  // 设置: 连接设置, 容器 (with a device container, or docker to choose one), 游戏设置, 定时执行, 性能设置, 界面设置, 关于, 软件更新.
+  // 设置: 连接设置, 容器 (with a device container, or docker to choose one), 游戏设置, 定时执行, 性能设置, 界面设置 (with
+  // 退出登录 for a browser that had to log in, SPEC 7), 关于, 软件更新.
   // Every control saves its config path at once (debounced, see the store); the server's validation errors show next to
   // the control that owns the path. 软件更新 has three parts: what both share, MAA (versions and the update buttons) and
   // WebUI (its own releases, DESIGN 13). The controls are built from the config once, and again when the server's
@@ -17,6 +18,7 @@
   import {toast} from "../../state/ui.svelte";
   import Icon from "../Icon.svelte";
   import LogPanel from "../LogPanel.svelte";
+  import LogoutButton from "../LogoutButton.svelte";
   import Check from "./settings/Check.svelte";
   import ContainerSection from "./settings/ContainerSection.svelte";
   import Part from "./settings/Part.svelte";
@@ -704,6 +706,8 @@
           <Row path="ui.theme" labelKey="settings.ui.theme" error={errors["ui.theme"]}>
             {#snippet children(id)}{@render select("ui.theme", THEMES.map((option) => ({value: option, key: `settings.ui.theme.${option}`})), id, applyTheme)}{/snippet}
           </Row>
+          <!-- 退出登录, for a browser that had to log in (SPEC 7). -->
+          <div class="section-actions logout-row"><LogoutButton /></div>
         </Section>
 
         <!-- 关于: the version and the links of this project and of MAA (DESIGN 11). MAA's own support channels are left out. -->

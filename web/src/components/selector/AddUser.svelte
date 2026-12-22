@@ -4,15 +4,22 @@
   // or tap outside closes it without that (a focus ring would look like a selection); nothing closes it while an add is
   // under way. Only the name is asked; the server chooses everything else, and the new user's device is then set in its
   // own 设置.
+  //
+  // `inline`: the form alone, always open, where it stands (the selector's welcome before the first user), without the
+  // button and 取消.
   import {tick} from "svelte";
   import {errorText, post} from "../../lib/api";
   import {t} from "../../lib/i18n.svelte";
+  import {nextId} from "../../lib/ids";
   import {addErrorText, nameUsable} from "../../lib/instances";
   import Icon from "../Icon.svelte";
 
   const NAME_MAX = 40;
-  let {onAdded}: {onAdded: () => void} = $props();
-  let open = $state(false);
+  let {onAdded, inline = false}: {onAdded: () => void; inline?: boolean} = $props();
+  // svelte-ignore state_referenced_locally
+  let open = $state(inline);
+  const panelId = nextId("add-user");
+  const errorId = nextId("add-user-error");
   let name = $state("");
   let busy = $state(false);
   let error = $state("");
@@ -29,7 +36,7 @@
 
   // Closed and emptied; the button gets the focus only after Escape.
   function close(focus = false) {
-    open = false;
+    open = inline;
     name = "";
     error = "";
     busy = false;
@@ -43,14 +50,14 @@
   }
 
   function keydown(event: KeyboardEvent) {
-    if (event.key !== "Escape" || !open || busy) return;
+    if (inline || event.key !== "Escape" || !open || busy) return;
     event.preventDefault();
     close(true);
   }
 
   function pointerdown(event: PointerEvent) {
     const target = event.target as Node | null;
-    if (!open || busy || panel?.contains(target) || button?.contains(target)) return;
+    if (inline || !open || busy || panel?.contains(target) || button?.contains(target)) return;
     close();
   }
 
@@ -75,8 +82,8 @@
 
 <svelte:document onkeydown={keydown} onpointerdown={pointerdown} />
 
-<button type="button" class="btn selector-add-open" aria-expanded={open} aria-controls="add-user-panel" bind:this={button} onclick={toggle}><Icon name="plus" size={14} /><span>{t("selector.add")}</span></button>
-<form class="selector-add-panel" id="add-user-panel" hidden={!open} aria-label={t("selector.add")} bind:this={panel} onsubmit={submit}>
+{#if !inline}<button type="button" class="btn selector-add-open" aria-expanded={open} aria-controls={panelId} bind:this={button} onclick={toggle}><Icon name="plus" size={14} /><span>{t("selector.add")}</span></button>{/if}
+<form class={inline ? "selector-add-inline" : "selector-add-panel"} id={panelId} hidden={!open} aria-label={t("selector.add")} bind:this={panel} onsubmit={submit}>
   <div class="selector-add-row">
     <input
       type="text"
@@ -86,14 +93,14 @@
       maxlength={NAME_MAX}
       autocomplete="off"
       aria-invalid={error ? "true" : undefined}
-      aria-describedby="add-user-error"
+      aria-describedby={errorId}
       disabled={busy}
       bind:this={input}
       bind:value={name}
       oninput={() => (error = "")}
     />
     <button type="submit" class="btn btn-primary" disabled={busy || !nameUsable(name)}>{t(busy ? "selector.add.busy" : "selector.add.submit")}</button>
-    <button type="button" class="btn" disabled={busy} onclick={() => close()}>{t("selector.add.cancel")}</button>
+    {#if !inline}<button type="button" class="btn" disabled={busy} onclick={() => close()}>{t("selector.add.cancel")}</button>{/if}
   </div>
-  <p class="selector-add-error" id="add-user-error" role="alert" hidden={!error}>{error}</p>
+  <p class="selector-add-error" id={errorId} role="alert" hidden={!error}>{error}</p>
 </form>
