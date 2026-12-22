@@ -436,6 +436,7 @@ fn stock_crafting_needs_the_patch() {
 
     // The patched library beside it: the crafting task reaches MaaCore with its plan.
     std::fs::copy(common::fake_core(), server.data.path().join("core/v0").join(maacpfs::server::install::patched_file())).unwrap();
+    assert_eq!(server.get(&format!("/{slug}/api/state")).body["capabilities"]["core_patch"], Value::Null, "not known before a run loads it");
     let started = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": stock_id}));
     assert_eq!((started.status, started.body["label"].clone()), (200, json!("StockCraft")), "as maa-webui, the name, else the type: {}", started.body);
     assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0, "{:?}", server.log_texts(&slug));
@@ -443,6 +444,7 @@ fn stock_crafting_needs_the_patch() {
     let appended = calls.lines().rev().find(|line| line.contains("MiniGame@MaterialSynthesis@Begin")).expect("the crafting task was appended");
     assert!(appended.contains(r#""wants":[{"id":"3303","target":7}]"#), "{appended}");
     assert!(appended.contains(r#""3301":{"kind":"other"}"#), "{appended}");
+    assert_eq!(server.get(&format!("/{slug}/api/state")).body["capabilities"]["core_patch"], 7, "the stand-in's number");
     let unticked = server.set_list(&slug, json!([{"type": "StockCraft", "params": {}}]));
     let none = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": unticked["tasks"][0]["id"]}));
     assert_eq!((none.status, none.body["field"].clone()), (400, json!("params.gold")));
@@ -979,6 +981,8 @@ fn versions_and_links() {
     assert_eq!(before["notes"].as_array().unwrap().len(), 1, "{before}");
     server.install_fake();
     std::fs::write(server.data.path().join("core/v0/resource/version.json"), json!({"last_updated": "2026-12-20 10:00:00.000", "activity": {"name": "某活动"}}).to_string()).unwrap();
+    let state = server.get(&format!("/{slug}/api/state")).body;
+    assert_eq!(state["capabilities"], json!({"touch": ["tap", "swipe", "key"], "device_power": false, "core_patch": 0, "system": std::env::consts::OS, "kind": "adb"}), "MAA's own library");
     let after = server.get(&format!("/{slug}/api/versions")).body;
     assert_eq!((after["maa_core"].clone(), after["resource"].clone()), (json!("v0"), json!({"last_updated": "2026-12-20 10:00:00.000", "activity": "某活动"})));
     let about = server.get(&format!("/{slug}/api/about")).body;

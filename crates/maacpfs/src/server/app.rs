@@ -133,6 +133,8 @@ pub struct App {
     pub stage_drops: Arc<stagedrops::StageDrops>,
     /// The desktop user's one Waydroid session.
     pub waydroid: waydroid::Waydroid,
+    /// The number of our patch a run's worker found in a library (SPEC 5.5), until another library is installed.
+    pub core_patch: std::sync::Mutex<Option<(PathBuf, u32)>>,
     /// The Android containers docker lists, shared for 3 s.
     pub containers: tokio::sync::Mutex<Option<(std::time::Instant, container::Listing)>>,
     adding: tokio::sync::Mutex<()>,
@@ -165,7 +167,22 @@ impl App {
                 profiles.insert(slug.clone(), Profile::open(&slug, &entry.path(), catalog, &settings.copilot_url));
             }
         }
-        Arc::new(App { data: data.to_owned(), boot: random_id(), settings, catalog, profiles: RwLock::new(profiles), web, program, install: Arc::new(InstallLock::default()), activity, stage_drops, waydroid, containers: tokio::sync::Mutex::new(None), adding: tokio::sync::Mutex::new(()) })
+        Arc::new(App {
+            data: data.to_owned(),
+            boot: random_id(),
+            settings,
+            catalog,
+            profiles: RwLock::new(profiles),
+            web,
+            program,
+            install: Arc::new(InstallLock::default()),
+            activity,
+            stage_drops,
+            waydroid,
+            core_patch: std::sync::Mutex::new(None),
+            containers: tokio::sync::Mutex::new(None),
+            adding: tokio::sync::Mutex::new(()),
+        })
     }
 
     pub fn profile(&self, slug: &str) -> ApiResult<Arc<Profile>> {
@@ -215,6 +232,7 @@ impl App {
         let configured = !container::effective_name(&config, self.settings.containers.get(&profile.slug).map(String::as_str)).is_empty();
         let stop_at = container::planned_stop(profile).filter(|_| configured).map(|at| at.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string());
         let container = json!({"configured": configured, "available": device::resolve(&self.settings.docker).is_some(), "stop_at": stop_at});
+        let capabilities = self.capabilities(profile, &config);
         let state = profile.state.lock().expect("state lock");
         json!({
             "boot": self.boot,
@@ -229,6 +247,28 @@ impl App {
             "touch": self.settings.touch,
             "enabled": state.timers_enabled(),
             "setup_hint": state.setup_hint(),
+            "capabilities": capabilities,
+        })
+    }
+
+    /// What this profile's device and installation allow (SPEC 5.5): the touch actions of its kind of device, whether
+    /// the server starts and stops the device, the number of our patch in the MaaCore in use (0: MAA's own library;
+    /// null: not known before a run has loaded it, or nothing installed), the system and the kind of device.
+    fn capabilities(&self, profile: &Profile, config: &Value) -> Value {
+        let core_patch = match install::installed(&self.data) {
+            None => Value::Null,
+            Some(installed) if !installed.patched => json!(0),
+            Some(installed) => match &*self.core_patch.lock().expect("core patch lock") {
+                Some((library, patch)) if *library == installed.library => json!(patch),
+                _ => Value::Null,
+            },
+        };
+        json!({
+            "touch": ["tap", "swipe", "key"],
+            "device_power": container::device_of(self, profile, config).is_some(),
+            "core_patch": core_patch,
+            "system": std::env::consts::OS,
+            "kind": "adb",
         })
     }
 }
@@ -388,8 +428,10 @@ async fn log_stream(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>,
 async fn catalog(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     app.profile(&slug)?;
     let mut answer = app.catalog.to_api();
-    // The task types the installed MaaCore knows, and ours whose parts it knows. Until MaaCore's own list is read
-    // (step 2), every type of this version.
+    // maa-webui's `cli_types` are the types maa-cli knows. MaaCore has no list of its types, and AsstAppendTask also
+    // refuses a type it knows when the params are not complete, so it cannot be asked: every type this program sends
+    // is offered, and a type MaaCore does not know is refused when the run appends it (SPEC 2, "decided which task
+    // types exist").
     let mut types: Vec<&str> = TASK_TYPES.to_vec();
     types.push("StockCraft");
     answer["cli_types"] = json!(types);

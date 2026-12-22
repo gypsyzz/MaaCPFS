@@ -96,6 +96,8 @@ Fields the page reads that DESIGN 8 does not list:
 - `GET /api/webui`: in `eligible`, the values of the sentence that says why 更新到 is disabled: `tag`, `count`, `found`, `repo` (`webui.blocked.<reason>`).
 - `GET /api/screenshot.png`: an error answer is JSON `{"error", "code"}`; `code: container_off` draws the black screen.
 
+Fields the server sends that the page does not read yet: `GET /api/state` `capabilities` (SPEC 5.5: `touch`, the actions of the device's kind; `device_power`; `core_patch`, 0 for MAA's own library and null when not known; `system`; `kind`).
+
 ## Source
 
 ```text

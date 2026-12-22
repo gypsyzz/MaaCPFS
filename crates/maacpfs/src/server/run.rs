@@ -242,7 +242,7 @@ async fn message(profile: &Profile, context: &mut Context, code: i32, details: &
 }
 
 async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Plan, options: Options, mut context: Context) {
-    let kind = context.kind;
+    let (kind, library) = (context.kind, plan.library.clone());
     if let Err(error) = std::fs::create_dir_all(&plan.user_dir) {
         profile.say(Level::Error, &format!("cannot make MaaCore's folder {}: {error}", plan.user_dir.display()));
         finish(app, profile, kind, None).await;
@@ -272,6 +272,9 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
         tokio::select! {
             event = events.recv() => match event {
                 Some(Event::Line(line)) => profile.say(level(line.level), &line.text),
+                Some(Event::Ready { patch, .. }) => {
+                    *app.core_patch.lock().expect("core patch lock") = Some((library.clone(), patch));
+                }
                 Some(Event::Appended { id, task_id }) => {
                     context.facts.appended.insert(task_id, id);
                 }
