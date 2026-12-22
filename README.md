@@ -44,7 +44,9 @@ cargo test --workspace
 (cd web && npm test && npm run check)
 ```
 
-`maacpfs serve`（M3 进行中）在 `http://127.0.0.1:6001/` 提供所有用户的网页；数据目录为 `~/.local/share/maacpfs`（可用 `--data` 指定）。
+`maacpfs serve` 在 `http://127.0.0.1:6001/` 提供所有用户的网页（地址和端口可用 `--host`、`--port` 或数据目录中的 `server.json` 设定）；数据目录为 `~/.local/share/maacpfs`（可用 `--data` 指定）。首次启动时尚未安装任何东西：在 设置 → 软件更新 中更新，即可安装 MaaCore（本系统的 MAA 安装包和我们的补丁库）及资源。
+
+从 maa-webui 迁移：`maacpfs migrate <maa-webui 目录>` 把各实例复制为用户（所有定时器关闭），把网关地址写入 `server.json`，并列出需要停用的 systemd 单元；不改动原目录。加 `--adopt-core` 则直接使用 maa-cli 安装的 MaaCore，不再下载。
 
 目前可以直接运行 maa-webui 生成的任务列表（不经过 maa-cli）：
 

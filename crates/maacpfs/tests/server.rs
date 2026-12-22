@@ -1304,3 +1304,39 @@ fn a_maa_webui_checkout_becomes_profiles() {
 fn doc_json(path: &std::path::Path) -> Value {
     serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
 }
+
+/// `maacpfs serve` ends on SIGTERM (as systemd stops it) also while a page keeps its event stream open.
+#[cfg(unix)]
+#[test]
+fn the_server_stops_with_an_open_event_stream() {
+    let data = tempfile::tempdir().unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let mut server = std::process::Command::new(env!("CARGO_BIN_EXE_maacpfs")).args(["serve", "--data"]).arg(data.path()).args(["--port", &port.to_string()]).stderr(std::process::Stdio::null()).spawn().unwrap();
+    let base = format!("http://127.0.0.1:{port}");
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while agent.get(format!("{base}/api/instances")).call().is_err() {
+        assert!(Instant::now() < deadline, "the server did not start");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let mut added = agent.post(format!("{base}/api/instances")).header("X-MAA-WebUI", "1").header("Content-Type", "application/json").send(r#"{"name": "张三"}"#).unwrap();
+    assert_eq!(added.status(), 201);
+    let slug = serde_json::from_str::<Value>(&added.body_mut().read_to_string().unwrap()).unwrap()["slug"].as_str().unwrap().to_owned();
+    let mut stream = agent.get(format!("{base}/{slug}/api/log/stream")).call().unwrap();
+    let mut reader = BufReader::new(stream.body_mut().as_reader());
+    let mut first = String::new();
+    reader.read_line(&mut first).unwrap();
+    std::process::Command::new("kill").args(["-TERM", &server.id().to_string()]).status().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let ended = loop {
+        if let Some(status) = server.try_wait().unwrap() {
+            break Some(status);
+        }
+        if Instant::now() > deadline {
+            let _ = server.kill();
+            break None;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    };
+    assert!(ended.is_some_and(|status| status.success()), "still running with a stream open: {ended:?}");
+}

@@ -67,10 +67,34 @@ pub async fn serve(data: &Path, host: Option<String>, port: Option<u16>, web: Op
     let listener = tokio::net::TcpListener::bind(&address).await?;
     tokio::spawn(scheduler::run(app.clone()));
     eprintln!("MaaCPFS serves {} profiles on http://{address}/", app.profiles.read().expect("profiles lock").len());
+    let shutdown = app.shutdown.clone();
     axum::serve(listener, app::router(app))
-        .with_graceful_shutdown(async {
-            let _ = tokio::signal::ctrl_c().await;
+        .with_graceful_shutdown(async move {
+            stop_signal().await;
+            eprintln!("MaaCPFS is shutting down");
+            shutdown.send_replace(true);
         })
         .await?;
     Ok(())
+}
+
+/// Ctrl+C, or SIGTERM as systemd stops a service.
+async fn stop_signal() {
+    #[cfg(unix)]
+    {
+        let terminate = async {
+            match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+                Ok(mut signal) => {
+                    signal.recv().await;
+                }
+                Err(_) => std::future::pending::<()>().await,
+            }
+        };
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            () = terminate => {}
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = tokio::signal::ctrl_c().await;
 }

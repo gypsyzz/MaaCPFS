@@ -124,6 +124,8 @@ impl ServerSettings {
 pub struct App {
     pub data: PathBuf,
     pub boot: String,
+    /// True once the server is shutting down: the event streams end, so that the graceful shutdown can finish.
+    pub shutdown: tokio::sync::watch::Sender<bool>,
     pub settings: ServerSettings,
     pub catalog: &'static Catalog,
     pub profiles: RwLock<BTreeMap<String, Arc<Profile>>>,
@@ -174,6 +176,7 @@ impl App {
         Arc::new(App {
             data: data.to_owned(),
             boot: random_id(),
+            shutdown: tokio::sync::watch::Sender::new(false),
             settings,
             catalog,
             profiles: RwLock::new(profiles),
@@ -375,7 +378,7 @@ pub fn end_setup_hint(profile: &Profile) {
         was
     };
     if ended {
-        profile.emit("setup_hint", json!({"setup_hint": false}));
+        profile.emit("setup_hint", json!({"show": false}));
     }
 }
 
@@ -426,7 +429,10 @@ async fn log_stream(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>,
             }
             Some(SseEvent::default().event(event.name).data(event.data.to_string()))
         })
-        .map(Ok::<_, Infallible>);
+        .map(Some);
+    // The stream ends when the server shuts down; a page's EventSource would otherwise hold the shutdown up for good.
+    let down = tokio_stream::wrappers::WatchStream::new(app.shutdown.subscribe()).filter(|down| *down).map(|_| None);
+    let live = live.merge(down).take_while(Option::is_some).filter_map(|event| event).map(Ok::<_, Infallible>);
     let stream: std::pin::Pin<Box<dyn Stream<Item = Result<SseEvent, Infallible>> + Send>> = Box::pin(tokio_stream::iter(first.into_iter().map(Ok)).chain(live));
     let mut response = Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)).text("keepalive")).into_response();
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));

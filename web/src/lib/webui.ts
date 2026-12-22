@@ -69,12 +69,26 @@ export function whenParts(iso, now = new Date()) {
   return {day, date: dayOf(date), time: `${pad(date.getHours())}:${pad(date.getMinutes())}`};
 }
 
-// Why the update button is off, as an i18n key and its values; null when it may be pressed.
+// Why the update button is off, as an i18n key and its values; null when it may be pressed. A reason the page has no
+// sentence of its own for names the server's `detail` when it sends one (MaaCPFS: installing comes with its packages),
+// else the reason itself.
 export function blockedText(eligible) {
   if (!eligible || eligible.ok) return null;
   const known = ["no_git", "not_git", "origin", "not_service", "dirty", "unreleased", "mismatch"];
   const reason = known.includes(eligible.reason) ? eligible.reason : "other";
-  return {key: `webui.blocked.${reason}`, vars: {tag: eligible.tag || "", count: eligible.count ?? "", found: eligible.found || "", repo: eligible.repo || "", reason: eligible.reason || ""}};
+  const detail = typeof eligible.detail === "string" ? eligible.detail.trim() : "";
+  return {key: `webui.blocked.${reason}`, vars: {tag: eligible.tag || "", count: eligible.count ?? "", found: eligible.found || "", repo: eligible.repo || "", reason: (reason === "other" && detail) || eligible.reason || ""}};
+}
+
+// The buttons of MAA's part of 软件更新, by `target` of POST /api/update. 更新 maa-cli only where the server names an
+// installed maa-cli in GET /api/versions (maa-webui); MaaCPFS has none and refuses that target (SPEC 4.4).
+export function maaUpdateTargets(versions) {
+  return ["hot-update", "core", ...(hasMaaCli(versions) ? ["cli"] : [])];
+}
+
+// Whether GET /api/versions names an installed maa-cli: its version row and button show only then.
+export function hasMaaCli(versions) {
+  return Boolean(versions && typeof versions.maa_cli === "string" && versions.maa_cli.trim());
 }
 
 // What the last update says: running, done (to the version this page runs), failed (gone back or not), or nothing.

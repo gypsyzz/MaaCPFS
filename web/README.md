@@ -93,7 +93,7 @@ Fields the page reads that DESIGN 8 does not list:
 - `GET /api/versions`: `notes`, a list of texts, shown there as a warning list.
 - `POST /api/queue/import`: `warnings`, a list of texts, shown after the import.
 - `GET /api/niuza` and `POST /api/niuza/refresh`: `error`, why the event list could not be fetched, shown in 牛杂's line under its list (and after 刷新).
-- `GET /api/webui`: in `eligible`, the values of the sentence that says why 更新到 is disabled: `tag`, `count`, `found`, `repo` (`webui.blocked.<reason>`).
+- `GET /api/webui`: in `eligible`, the values of the sentence that says why 更新到 is disabled: `tag`, `count`, `found`, `repo` (`webui.blocked.<reason>`), and `detail`, a text that names a reason the page has no sentence for (`webui.blocked.other`).
 - `GET /api/screenshot.png`: an error answer is JSON `{"error", "code"}`; `code: container_off` draws the black screen.
 
 Fields the server sends that the page does not read yet: `GET /api/state` `capabilities` (SPEC 5.5: `touch`, the actions of the device's kind; `device_power`; `core_patch`, 0 for MAA's own library and null when not known; `system`; `kind`).
@@ -124,3 +124,4 @@ The documents (the task list, the config) are plain objects that the forms chang
 - Alt+↑ / Alt+↓ on a task's name also shows that task's settings; maa-webui left the previously shown task's settings in the middle column.
 - When the settings are taken from the server again, the output panel of an MAA update in 软件更新 starts again from the same line, so a 清空 there is forgotten.
 - After a failed request for 作业 summaries the list is not drawn again; maa-webui kept asking while the request failed.
+- 软件更新 shows the maa-cli version and 更新 maa-cli only when `GET /api/versions` names an installed maa-cli (`maa_cli` not empty): MaaCPFS has none and refuses the target `cli` (SPEC 4.4).

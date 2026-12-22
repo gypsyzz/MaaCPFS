@@ -4,7 +4,7 @@
 import assert from "./assert";
 import {test} from "vitest";
 
-import {blockedText, linkUrl, needsReload, noteBlocks, stepList, topNotice, updateOutcome, whenParts} from "../src/lib/webui";
+import {blockedText, hasMaaCli, linkUrl, maaUpdateTargets, needsReload, noteBlocks, stepList, topNotice, updateOutcome, whenParts} from "../src/lib/webui";
 
 test("the label says a new web UI version first, else a failed automatic MAA update", () => {
   assert.deepEqual(topNotice({webui_latest: "0.3.0", maa_update_failed: true}), {kind: "webui", version: "0.3.0"});
@@ -48,6 +48,20 @@ test("why the update button is off, with what the sentence names", () => {
   assert.deepEqual(blockedText({ok: false, reason: "dirty", count: 2, commands: []}), {key: "webui.blocked.dirty", vars: {tag: "", count: 2, found: "", repo: "", reason: "dirty"}});
   assert.equal(blockedText({ok: false, reason: "unreleased", tag: "v0.3.0"})!.vars.tag, "v0.3.0");
   assert.equal(blockedText({ok: false, reason: "something new"})!.key, "webui.blocked.other");
+  assert.equal(blockedText({ok: false, reason: "something new"})!.vars.reason, "something new");
+  const other = blockedText({ok: false, reason: "other", commands: [], detail: " download the new version from GitHub "})!;
+  assert.deepEqual([other.key, other.vars.reason], ["webui.blocked.other", "download the new version from GitHub"], "the server's detail names the reason");
+  assert.equal(blockedText({ok: false, reason: "dirty", count: 1, detail: "x"})!.vars.reason, "dirty", "a reason with its own sentence keeps it");
+});
+
+test("更新 maa-cli and its version only where the server names an installed maa-cli", () => {
+  assert.deepEqual(maaUpdateTargets({maa_cli: "0.5.4", maa_core: "v6.0.0"}), ["hot-update", "core", "cli"]);
+  assert.deepEqual(maaUpdateTargets({maa_cli: "", maa_core: "v6.0.0"}), ["hot-update", "core"], "MaaCPFS: no maa-cli");
+  assert.deepEqual(maaUpdateTargets(null), ["hot-update", "core"], "before the versions arrive");
+  assert.deepEqual(maaUpdateTargets({error: "HTTP 500"}), ["hot-update", "core"]);
+  assert.equal(hasMaaCli({maa_cli: "0.5.4"}), true);
+  assert.equal(hasMaaCli({maa_cli: " "}), false);
+  assert.equal(hasMaaCli({}), false);
 });
 
 test("the last update: running, done, gone back or failed before anything changed", () => {

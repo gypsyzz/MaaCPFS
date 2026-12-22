@@ -12,7 +12,7 @@
   import type {LogStore} from "../../lib/log";
   import {getPath} from "../../lib/paths";
   import {configPatch} from "../../lib/schema";
-  import {blockedText, linkUrl, noteBlocks, stepList, topNotice, updateOutcome, whenParts} from "../../lib/webui";
+  import {blockedText, hasMaaCli, linkUrl, maaUpdateTargets, noteBlocks, stepList, topNotice, updateOutcome, whenParts} from "../../lib/webui";
   import {about, catalog, config, runState} from "../../state/store.svelte";
   import {toast} from "../../state/ui.svelte";
   import Icon from "../Icon.svelte";
@@ -26,7 +26,6 @@
   const PRESETS = ["ADB", "Waydroid"];
   const TOUCH_MODES = ["ADB", "MiniTouch", "MaaTouch", "MaaFwAdb"];
   const CLIENT_TYPES = ["Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR"];
-  const UPDATE_TARGETS = ["hot-update", "core", "cli"];
   const THEMES = ["system", "light", "dark"];
   // 软件更新 last, so that scrolling to the end shows it; 关于 right before it.
   const SECTIONS = ["connection", "container", "game", "schedule", "performance", "ui", "about", "update"];
@@ -199,6 +198,8 @@
   let updateLogKey = $state(0);
   let updateLogElement: HTMLElement | undefined = $state();
 
+  // 更新 maa-cli and its version only where the server names an installed maa-cli (maa-webui); MaaCPFS has none.
+  const updateTargets = $derived(maaUpdateTargets(versions));
   const versionNotes = $derived(versions && !versions.error ? [...(versions.notes || []), ...(catalog.problems || []).map((problem) => `catalog: ${problem}`)] : []);
 
   async function loadVersions() {
@@ -732,7 +733,7 @@
               {:else}
                 {const resource = $derived(versions.resource || {})}
                 <dl class="version-list">
-                  {#each [["versions.maa_cli", versions.maa_cli], ["versions.maa_core", versions.maa_core], ["versions.resource_date", resource.last_updated], ["versions.activity", resource.activity]] as [key, shown]}
+                  {#each [...(hasMaaCli(versions) ? [["versions.maa_cli", versions.maa_cli]] : []), ["versions.maa_core", versions.maa_core], ["versions.resource_date", resource.last_updated], ["versions.activity", resource.activity]] as [key, shown]}
                     <dt>{t(key)}</dt>
                     <dd>{shown || "—"}</dd>
                   {/each}
@@ -744,7 +745,7 @@
               {/if}
             </div>
             <div class="section-actions">
-              {#each UPDATE_TARGETS as target}
+              {#each updateTargets as target (target)}
                 <button type="button" class="btn" data-target={target} disabled={updateBusy || !runState.idle} onclick={() => startUpdate(target)}>{t(`update.${target}`)}</button>
               {/each}
               <span class="spacer"></span>

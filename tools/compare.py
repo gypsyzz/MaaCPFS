@@ -224,6 +224,7 @@ INTENDED = [
     (r"^/api/state\.(enabled|next_timer):", "migrate switches every timer off (SPEC 13)"),
     (r"^/api/niuza\.error:", "another HTTP library's wording of the same refused connection"),
     (r"^/api/versions\.maa_cli:", "there is no maa-cli (SPEC 3.3)"),
+    (r"^/api/catalog\.i18n\.(zh|en)\.", "texts worded for MaaCPFS: no maa-cli, its own name"),
     (r"^/api/about\.", "the program's own links, none to maa-cli (versions.rs)"),
     (r"^POST /api/update: .*target must be one of hot-update, core, all", "the target cli is gone with maa-cli (SPEC 4.4)"),
     (r"^/api/webui\.enabled:", "MaaCPFS checks its own releases; this copy of maa-webui has no release address"),

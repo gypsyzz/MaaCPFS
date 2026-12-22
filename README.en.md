@@ -44,7 +44,9 @@ cargo test --workspace
 (cd web && npm test && npm run check)
 ```
 
-`maacpfs serve` (under way, M3) serves every profile at `http://127.0.0.1:6001/`; its data folder is `~/.local/share/maacpfs` (`--data` for another).
+`maacpfs serve` serves every profile at `http://127.0.0.1:6001/` (`--host` and `--port`, or `server.json` in the data folder); its data folder is `~/.local/share/maacpfs` (`--data` for another). On a first start nothing is installed yet: an update under 设置 → 软件更新 installs MaaCore (MAA's package for this system and our patched library) and the resources.
+
+Moving from maa-webui: `maacpfs migrate <maa-webui checkout>` copies its instances into profiles, with every timer switched off, puts its gateway's address into `server.json` and names the systemd units to stop; nothing in the checkout is changed. With `--adopt-core` MaaCore as maa-cli installed it is used in place instead of downloaded.
 
 What can be run today is a task list as maa-webui writes it, without maa-cli:
 

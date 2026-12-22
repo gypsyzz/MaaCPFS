@@ -172,6 +172,9 @@
     const status = $state({error: ""});
     let text = "";
     let mode: "append" | "replace" = "append";
+    // The tasks before the import, taken when it is sent: the server's `queue` event can bring the new list in before the
+    // dialog closes.
+    let before = new Set<string>();
     const result = await openDialog({
       titleKey: "import.title",
       body: ImportBody,
@@ -191,6 +194,7 @@
           action: async () => {
             status.error = "";
             if (!(await queue.flush())) return false;
+            before = new Set(queue.tasks.map((task) => task.id));
             try {
               return await post("/api/queue/import", {text, mode});
             } catch (failure) {
@@ -202,7 +206,6 @@
       ],
     });
     if (!result) return;
-    const before = new Set(queue.tasks.map((task) => task.id));
     queue.replace(result);
     const added = queue.tasks.filter((task) => !before.has(task.id));
     if (added.length) {
