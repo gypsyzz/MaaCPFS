@@ -1,0 +1,17 @@
+[Unit]
+Description=MaaCPFS: MAA's task lists for every profile, with their web page
+Documentation=https://github.com/gypsyzz/MaaCPFS
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/maacpfs serve
+# A failure (not a stop or `maacpfs config`'s quit) starts it again.
+Restart=on-failure
+RestartSec=5
+# SIGTERM ends the server gracefully; its workers end with it.
+KillMode=mixed
+TimeoutStopSec=40
+
+[Install]
+WantedBy=default.target

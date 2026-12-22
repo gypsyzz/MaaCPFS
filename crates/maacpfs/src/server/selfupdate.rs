@@ -1,0 +1,257 @@
+//! The program's own update (SPEC 12): from this project's GitHub releases, on a click, never by itself, digest
+//! checked, the old program kept for going back, refused while a run is active or a timer is due within ten minutes.
+//! Done by the server for an install of the `tar.gz` package (`install.sh` leaves `.maacpfs-install` beside the
+//! program); the app updates the AppImage, the package manager the `.deb`, git and cargo a build from the source.
+//!
+//! The steps are kept in `cache/webui_update.json` as maa-webui's page reads them (DESIGN 13), their lines in
+//! `cache/webui_update.log`; the new program, once it serves, marks the update done.
+
+use std::{
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use flate2::read::GzDecoder;
+use jiff::Timestamp;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use super::{doc, update::Sources};
+
+pub const STEPS: [&str; 4] = ["download", "check", "replace", "restart"];
+const MAX_PACKAGE: u64 = 256 * 1024 * 1024;
+
+/// How this program was installed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Kind {
+    /// The `tar.gz` package with `install.sh`: the program at this path, which the server replaces.
+    Tarball(PathBuf),
+    /// The AppImage at this path: the app updates it.
+    AppImage(PathBuf),
+    /// A system package (`.deb`): the package manager updates it.
+    Package,
+    /// A build from the source.
+    Development,
+}
+
+pub fn kind() -> Kind {
+    if let Some(image) = std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|path| path.is_file()) {
+        return Kind::AppImage(image);
+    }
+    let Ok(exe) = std::env::current_exe().and_then(std::fs::canonicalize) else { return Kind::Development };
+    let marker = exe.parent().map(|folder| folder.join(".maacpfs-install"));
+    if marker.and_then(|marker| std::fs::read_to_string(marker).ok()).is_some_and(|text| text.trim() == "tarball") {
+        return Kind::Tarball(exe);
+    }
+    if exe.starts_with("/usr") || exe.starts_with("/opt") {
+        return Kind::Package;
+    }
+    Kind::Development
+}
+
+/// `eligible` of `GET /api/webui` for a newer release: whether the page may install it, else why not.
+pub fn eligible(kind: &Kind) -> Value {
+    let refused = |detail: &str| json!({"ok": false, "reason": "other", "commands": [], "detail": detail});
+    match kind {
+        Kind::Tarball(exe) if exe.parent().is_some_and(writable) => json!({"ok": true, "commands": []}),
+        Kind::Tarball(exe) => refused(&format!("this user cannot write {}", exe.parent().unwrap_or(exe).display())),
+        Kind::AppImage(_) => refused("the app updates itself: use its menu"),
+        Kind::Package => refused("installed by the package manager: install the new .deb from the release"),
+        Kind::Development => refused("a build from the source: update it with git and cargo"),
+    }
+}
+
+fn writable(folder: &Path) -> bool {
+    let probe = folder.join(format!(".maacpfs-write-{}", std::process::id()));
+    let ok = std::fs::write(&probe, b"").is_ok();
+    let _ = std::fs::remove_file(probe);
+    ok
+}
+
+fn progress_path(data: &Path) -> PathBuf {
+    data.join("cache/webui_update.json")
+}
+
+fn log_path(data: &Path) -> PathBuf {
+    data.join("cache/webui_update.log")
+}
+
+/// The last update, as `update` of `GET /api/webui`; null when there was none.
+pub fn progress(data: &Path) -> Value {
+    doc::read_json(&progress_path(data)).ok().filter(|stored| stored["version"] == 1).unwrap_or(Value::Null)
+}
+
+/// `GET /api/webui/log`: the last update's lines.
+pub fn log_text(data: &Path) -> String {
+    let text = std::fs::read_to_string(log_path(data)).unwrap_or_default();
+    let skip = text.len().saturating_sub(256 * 1024);
+    text[text.char_indices().find(|(index, _)| *index >= skip).map_or(0, |(index, _)| index)..].to_owned()
+}
+
+fn now() -> String {
+    Timestamp::now().strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+struct Steps<'a> {
+    data: &'a Path,
+    doc: Value,
+}
+
+impl Steps<'_> {
+    fn line(&self, text: &str) {
+        if let Ok(mut file) = std::fs::OpenOptions::new().create(true).append(true).open(log_path(self.data)) {
+            let _ = writeln!(file, "{} {text}", now());
+        }
+    }
+
+    fn save(&self) {
+        let _ = doc::write_json(&progress_path(self.data), &self.doc);
+    }
+
+    fn step(&mut self, name: &str, state: &str) {
+        self.doc["step"] = json!(name);
+        if let Some(step) = self.doc["steps"].as_array_mut().into_iter().flatten().find(|step| step["name"] == name) {
+            step["state"] = json!(state);
+        }
+        self.save();
+    }
+
+    fn fail(&mut self, reason: &str) -> String {
+        if let Some(name) = self.doc["step"].as_str().map(str::to_owned) {
+            self.step(&name, "failed");
+        }
+        self.doc["status"] = json!("failed");
+        self.doc["reason"] = json!(reason);
+        self.doc["finished_at"] = json!(now());
+        self.save();
+        self.line(&format!("failed: {reason}"));
+        reason.to_owned()
+    }
+}
+
+/// The program of the release `v<version>` for this machine in place of `exe`, the old one kept as `<exe>.old`. Blocks;
+/// the restart is the caller's.
+pub fn install(data: &Path, sources: &Sources, version: &str, exe: &Path) -> Result<(), String> {
+    let _ = std::fs::create_dir_all(data.join("cache"));
+    let _ = std::fs::write(log_path(data), b"");
+    let mut steps = Steps {
+        data,
+        doc: json!({
+            "version": 1, "status": "running", "from": env!("CARGO_PKG_VERSION"), "to": version, "tag": format!("v{version}"),
+            "started_at": now(), "finished_at": null, "pid": std::process::id(), "step": "download",
+            "steps": STEPS.iter().map(|name| json!({"name": name, "state": "pending"})).collect::<Vec<_>>(), "reason": "", "rolled_back": false, "rollback_problems": [],
+        }),
+    };
+    steps.step("download", "running");
+    let arch = std::env::consts::ARCH;
+    let folder = format!("maacpfs-{version}-linux-{arch}");
+    let name = format!("{folder}.tar.gz");
+    steps.line(&format!("from {} to {version}: {name}", env!("CARGO_PKG_VERSION")));
+    let agent: ureq::Agent = ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(30))).timeout_recv_body(Some(Duration::from_secs(1800))).http_status_as_error(false).user_agent(concat!("MaaCPFS/", env!("CARGO_PKG_VERSION"))).build().into();
+    let release_url = format!("{}/repos/{}/releases/tags/v{version}", sources.github_api, sources.own_repo);
+    let release: Value = agent.get(&release_url).call().map_err(|error| steps.fail(&format!("the release: {error}")))?.body_mut().read_json_text().map_err(|error| steps.fail(&format!("the release: {error}")))?;
+    let asset = release["assets"].as_array().into_iter().flatten().find(|asset| asset["name"] == name.as_str()).ok_or_else(|| steps.fail(&format!("the release v{version} has no {name}")))?;
+    let digest = asset["digest"].as_str().and_then(|digest| digest.strip_prefix("sha256:")).map(str::to_lowercase).ok_or_else(|| steps.fail(&format!("GitHub reports no SHA-256 for {name}")))?;
+    let address = asset["browser_download_url"].as_str().unwrap_or_default().to_owned();
+    let mut response = agent.get(&address).call().map_err(|error| steps.fail(&format!("{name}: {error}")))?;
+    if response.status() != 200 {
+        return Err(steps.fail(&format!("{name}: HTTP {}", response.status())));
+    }
+    let mut bytes = Vec::new();
+    response.body_mut().with_config().limit(MAX_PACKAGE).reader().read_to_end(&mut bytes).map_err(|error| steps.fail(&format!("{name}: {error}")))?;
+    steps.step("download", "done");
+
+    steps.step("check", "running");
+    let found: String = Sha256::digest(&bytes).iter().map(|byte| format!("{byte:02x}")).collect();
+    if found != digest {
+        return Err(steps.fail(&format!("{name}: the SHA-256 does not match the one GitHub reports")));
+    }
+    let new = exe.with_extension("new");
+    let wanted = PathBuf::from(&folder).join("maacpfs");
+    let mut archive = tar::Archive::new(GzDecoder::new(bytes.as_slice()));
+    let mut written = false;
+    for entry in archive.entries().map_err(|error| steps.fail(&format!("{name}: {error}")))? {
+        let mut entry = entry.map_err(|error| steps.fail(&format!("{name}: {error}")))?;
+        let path = entry.path().map_err(|error| steps.fail(&format!("{name}: {error}")))?.into_owned();
+        if path.components().filter(|part| !matches!(part, std::path::Component::CurDir)).collect::<PathBuf>() == wanted && entry.header().entry_type().is_file() {
+            let mut output = std::fs::File::create(&new).map_err(|error| steps.fail(&format!("cannot write {}: {error}", new.display())))?;
+            std::io::copy(&mut entry, &mut output).map_err(|error| steps.fail(&format!("{name}: {error}")))?;
+            written = true;
+            break;
+        }
+    }
+    if !written {
+        return Err(steps.fail(&format!("{name} holds no {}", wanted.display())));
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755));
+    }
+    let said = std::process::Command::new(&new).arg("--version").output().map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned()).unwrap_or_default();
+    if said != format!("maacpfs {version}") {
+        let _ = std::fs::remove_file(&new);
+        return Err(steps.fail(&format!("the new program says {said:?}, not maacpfs {version}")));
+    }
+    steps.line(&format!("checked: SHA-256 as GitHub reports it, and it says {said}"));
+    steps.step("check", "done");
+
+    steps.step("replace", "running");
+    let old = exe.with_extension("old");
+    let _ = std::fs::remove_file(&old);
+    std::fs::rename(exe, &old).map_err(|error| steps.fail(&format!("cannot keep the old program as {}: {error}", old.display())))?;
+    if let Err(error) = std::fs::rename(&new, exe) {
+        let _ = std::fs::rename(&old, exe);
+        steps.doc["rolled_back"] = json!(true);
+        return Err(steps.fail(&format!("cannot put the new program in place: {error}")));
+    }
+    steps.line(&format!("{} replaced; the old program is {}", exe.display(), old.display()));
+    steps.step("replace", "done");
+    steps.step("restart", "running");
+    steps.line("restarting");
+    Ok(())
+}
+
+/// At the start of the new program: an update that was restarting is done when this is its version.
+pub fn after_start(data: &Path) {
+    let mut stored = progress(data);
+    if stored["status"] != "running" || stored["step"] != "restart" {
+        return;
+    }
+    let done = stored["to"] == env!("CARGO_PKG_VERSION");
+    stored["status"] = json!(if done { "done" } else { "failed" });
+    stored["finished_at"] = json!(now());
+    if let Some(step) = stored["steps"].as_array_mut().into_iter().flatten().find(|step| step["name"] == "restart") {
+        step["state"] = json!(if done { "done" } else { "failed" });
+    }
+    if !done {
+        stored["reason"] = json!(format!("{} started instead of {}", env!("CARGO_PKG_VERSION"), stored["to"].as_str().unwrap_or_default()));
+    }
+    let _ = doc::write_json(&progress_path(data), &stored);
+}
+
+trait ReadJsonText {
+    fn read_json_text(&mut self) -> Result<Value, String>;
+}
+
+impl ReadJsonText for ureq::Body {
+    fn read_json_text(&mut self) -> Result<Value, String> {
+        let text = self.with_config().limit(8 * 1024 * 1024).read_to_string().map_err(|error| error.to_string())?;
+        serde_json::from_str(&text).map_err(|error| error.to_string())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn eligibility_by_kind() {
+        let folder = tempfile::tempdir().unwrap();
+        assert_eq!(eligible(&Kind::Tarball(folder.path().join("maacpfs")))["ok"], true);
+        assert_eq!(eligible(&Kind::Package)["ok"], false);
+        assert!(eligible(&Kind::AppImage(PathBuf::from("/x.AppImage")))["detail"].as_str().unwrap().contains("app"));
+        assert_eq!(progress(folder.path()), Value::Null);
+    }
+}

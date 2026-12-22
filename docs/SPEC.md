@@ -373,6 +373,8 @@ Written again: of the backend's 12,100 lines of Python about 9,000, in Rust (the
 
 - MaaCore is not inside the package; the first run downloads MAA's package and our patched library.
 - Own updates: from this project's GitHub releases, on a click, never by itself, digest checked, the old version kept for going back, refused while a run is active or a timer is due within ten minutes. This replaces the update by `git`.
+- Releases: a tag `vX.Y.Z` naming the workspace's version starts `.github/workflows/release.yml`, which builds the page and the program for x86-64 and aarch64 and puts `maacpfs-X.Y.Z-linux-<arch>.tar.gz` (the program, `install.sh`, `maacpfs.service`, `README.txt`, the licence) into the release of that tag; the Tauri packages join it with the app. `install.sh` puts the program into `~/.local/bin`, marks it as such an install (`.maacpfs-install`), and enables the systemd user unit `maacpfs.service` (`--no-service`, `--uninstall`, which keeps the data).
+- The update itself, for such an install (`POST /api/webui/update` `{"version"}`, the newer release the page showed): the release's package for this machine, its SHA-256 checked against GitHub's digest, the new program checked to say `maacpfs X.Y.Z`, the old one kept as `maacpfs.old`, then the server ends gracefully and the new program takes the same process with the same arguments. Its steps (`download`, `check`, `replace`, `restart`) are in `cache/webui_update.json` as maa-webui's page reads them, its lines in `cache/webui_update.log` (`GET /api/webui/log`); the new program marks it done when it serves. An AppImage is updated by the app, a `.deb` by the package manager, a build from the source by git and cargo: `eligible` says so.
 
 ## 13. maa-webui and the move
 

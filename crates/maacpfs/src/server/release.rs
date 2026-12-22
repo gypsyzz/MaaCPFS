@@ -10,8 +10,6 @@ use serde_json::{Value, json};
 
 use super::{doc, options::parse_version, update::Sources};
 
-pub const NOT_YET: &str = "updating MaaCPFS from the page comes with its packages; download the new version from GitHub";
-
 fn file(data: &Path) -> std::path::PathBuf {
     data.join("cache/webui_release.json")
 }
@@ -46,8 +44,9 @@ pub fn answer(data: &Path) -> Value {
         "newer": newer,
         "checked_at": stored["checked_at"],
         "error": stored["error"],
-        "eligible": newer.as_ref().map(|_| json!({"ok": false, "reason": "other", "commands": [], "detail": NOT_YET})),
-        "update": null,
+        // Only with a newer release and no update under way (maa-webui DESIGN 13).
+        "eligible": newer.as_ref().filter(|_| super::selfupdate::progress(data)["status"] != "running").map(|_| super::selfupdate::eligible(&super::selfupdate::kind())),
+        "update": super::selfupdate::progress(data),
     })
 }
 

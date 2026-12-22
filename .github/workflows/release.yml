@@ -1,0 +1,72 @@
+name: Release
+
+# On a tag vX.Y.Z: the packages of docs/SPEC.md section 12 into the GitHub release of that tag, whose asset digests
+# the program's own update checks. The tag must name the workspace's version. Tags maacore-* (core.yml) do not match.
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  headless:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+      - name: The tag names this version
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          test "v${version}" = "${GITHUB_REF_NAME}" || { echo "the tag is ${GITHUB_REF_NAME}, the version ${version}" >&2; exit 1; }
+          echo "VERSION=${version}" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: The page
+        working-directory: web
+        run: npm ci && npm run build
+      - run: rustup update --no-self-update stable && rustup default stable
+      - run: cargo build --release --locked -p maacpfs
+      - name: The package
+        run: |
+          name="maacpfs-${VERSION}-linux-${{ matrix.arch }}"
+          mkdir "$name"
+          cp target/release/maacpfs "$name/"
+          strip "$name/maacpfs"
+          cp packaging/linux/install.sh packaging/linux/maacpfs.service packaging/linux/README.txt LICENSE "$name/"
+          test "$("$name/maacpfs" --version)" = "maacpfs ${VERSION}"
+          tar -czf "$name.tar.gz" "$name"
+          ls -la "$name.tar.gz"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: headless-${{ matrix.arch }}
+          path: maacpfs-*.tar.gz
+
+  release:
+    needs: headless
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: packages
+          merge-multiple: true
+      - name: The release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          ls -la packages
+          gh release create "$GITHUB_REF_NAME" packages/* -R "$REPO" --title "MaaCPFS ${GITHUB_REF_NAME#v}" --generate-notes --verify-tag

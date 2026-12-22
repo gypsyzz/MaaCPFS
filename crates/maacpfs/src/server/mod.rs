@@ -27,6 +27,7 @@ pub mod render;
 pub mod resource;
 pub mod run;
 pub mod scheduler;
+pub mod selfupdate;
 pub mod stagedrops;
 pub mod stock;
 pub mod store;
@@ -51,7 +52,8 @@ pub fn default_data() -> PathBuf {
 }
 
 /// Runs the server until it is stopped. `host` and `port`, when given, take the place of `server.json`'s.
-pub async fn serve(data: &Path, host: Option<String>, port: Option<u16>, web: Option<PathBuf>) -> anyhow::Result<()> {
+/// Serves until a stop; true when the program's own update wants the new program started in its place.
+pub async fn serve(data: &Path, host: Option<String>, port: Option<u16>, web: Option<PathBuf>) -> anyhow::Result<bool> {
     std::fs::create_dir_all(data)?;
     let mut settings = app::ServerSettings::load(&data.join("server.json"));
     if let Some(host) = host {
@@ -62,6 +64,7 @@ pub async fn serve(data: &Path, host: Option<String>, port: Option<u16>, web: Op
     }
     let address = format!("{}:{}", settings.host, settings.port);
     let app = app::App::open(data, settings, web);
+    selfupdate::after_start(data);
     // A planned stop of a device's container that came due while the server was down: one delay from now.
     for profile in app.listed() {
         let config = profile.store.lock().await.config().clone();
@@ -70,7 +73,7 @@ pub async fn serve(data: &Path, host: Option<String>, port: Option<u16>, web: Op
     let listener = tokio::net::TcpListener::bind(&address).await?;
     tokio::spawn(scheduler::run(app.clone()));
     eprintln!("MaaCPFS serves {} profiles on http://{address}/", app.profiles.read().expect("profiles lock").len());
-    let (shutdown, quitting) = (app.shutdown.clone(), app.clone());
+    let (shutdown, quitting, restarting) = (app.shutdown.clone(), app.clone(), app.clone());
     axum::serve(listener, app::router(app).into_make_service_with_connect_info::<std::net::SocketAddr>())
         .with_graceful_shutdown(async move {
             tokio::select! {
@@ -81,7 +84,7 @@ pub async fn serve(data: &Path, host: Option<String>, port: Option<u16>, web: Op
             shutdown.send_replace(true);
         })
         .await?;
-    Ok(())
+    Ok(restarting.restart.load(std::sync::atomic::Ordering::SeqCst))
 }
 
 /// Ctrl+C, or SIGTERM as systemd stops a service.

@@ -1452,3 +1452,77 @@ fn the_password_and_the_local_settings() {
     assert!(std::path::Path::new(removed["kept_in"].as_str().unwrap()).join("profile.json").is_file(), "{removed}");
     assert_eq!(server.get("/api/instances").body, json!([]));
 }
+
+/// The program's own update of a `tar.gz` install: the new program from the release, the old one kept, and the new one
+/// started in its place with the same arguments.
+#[cfg(unix)]
+#[test]
+fn the_program_updates_itself() {
+    use axum::routing::get;
+    use std::{io::Write, os::unix::fs::PermissionsExt};
+    let folder = tempfile::tempdir().unwrap();
+    let (bin, data) = (folder.path().join("bin"), folder.path().join("data"));
+    std::fs::create_dir_all(&bin).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_maacpfs"), bin.join("maacpfs")).unwrap();
+    std::fs::write(bin.join(".maacpfs-install"), "tarball\n").unwrap();
+    // The release's "program": answers --version and leaves a mark with its arguments when started.
+    let mark = folder.path().join("started");
+    let script = format!("#!/bin/sh\nif [ \"$1\" = --version ]; then echo 'maacpfs 99.0.0'; exit 0; fi\necho \"$@\" > '{}'\n", mark.display());
+    let folder_name = format!("maacpfs-99.0.0-linux-{}", std::env::consts::ARCH);
+    let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
+    let mut header = tar::Header::new_gnu();
+    header.set_size(script.len() as u64);
+    header.set_mode(0o755);
+    header.set_cksum();
+    tar.append_data(&mut header, format!("{folder_name}/maacpfs"), script.as_bytes()).unwrap();
+    let package = tar.into_inner().unwrap().finish().unwrap();
+    let digest = maacpfs::server::update::sha256_hex(&package);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    listener.set_nonblocking(true).unwrap();
+    let release = json!({"tag_name": "v99.0.0", "draft": false, "prerelease": false, "body": "", "html_url": "x", "published_at": "2026-12-22T00:00:00Z",
+        "assets": [{"name": format!("{folder_name}.tar.gz"), "size": package.len(), "digest": format!("sha256:{digest}"), "browser_download_url": format!("{base}/package")}]});
+    let (listed, tagged) = (release.clone(), release);
+    let router = axum::Router::new().route("/github/repos/own/repo/releases", get(move || async move { axum::Json(json!([listed])) })).route("/github/repos/own/repo/releases/tags/v99.0.0", get(move || async move { axum::Json(tagged) })).route("/package", get(move || async move { package }));
+    std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async move {
+            axum::serve(tokio::net::TcpListener::from_std(listener).unwrap(), router).await.unwrap();
+        });
+    });
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    std::fs::create_dir_all(&data).unwrap();
+    let settings = json!({"port": port, "update_sources": {"github_api": format!("{base}/github"), "own_repo": "own/repo", "maa_api": "http://127.0.0.1:9"}, "activity_url": "http://127.0.0.1:9/a.json"});
+    std::fs::File::create(data.join("server.json")).unwrap().write_all(settings.to_string().as_bytes()).unwrap();
+    let mut server = std::process::Command::new(bin.join("maacpfs")).args(["serve", "--data"]).arg(&data).stderr(std::process::Stdio::null()).spawn().unwrap();
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let local = format!("http://127.0.0.1:{port}");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while agent.get(format!("{local}/api/instances")).call().is_err() {
+        assert!(Instant::now() < deadline, "the server did not start");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let post = |path: &str, body: Value| {
+        let mut response = agent.post(format!("{local}{path}")).header("X-MAA-WebUI", "1").header("Content-Type", "application/json").send(body.to_string()).unwrap();
+        (response.status().as_u16(), serde_json::from_str::<Value>(&response.body_mut().read_to_string().unwrap()).unwrap_or(Value::Null))
+    };
+    let (_, added) = post("/api/instances", json!({"name": "张三"}));
+    let slug = added["slug"].as_str().unwrap().to_owned();
+    let (_, checked) = post(&format!("/{slug}/api/webui/check"), json!({}));
+    assert_eq!((checked["newer"].clone(), checked["eligible"]["ok"].clone()), (json!("99.0.0"), json!(true)), "{checked}");
+    assert_eq!(post(&format!("/{slug}/api/webui/update"), json!({"version": "98.0.0"})).0, 409, "only the newer one shown");
+    let (status, started) = post(&format!("/{slug}/api/webui/update"), json!({"version": "99.0.0"}));
+    assert_eq!(status, 202, "{started}");
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while !mark.is_file() {
+        assert!(Instant::now() < deadline, "the new program was not started: {}", std::fs::read_to_string(data.join("cache/webui_update.log")).unwrap_or_default());
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    let status = server.wait().unwrap();
+    assert!(status.success(), "{status:?}");
+    assert_eq!(std::fs::read_to_string(&mark).unwrap().trim(), format!("serve --data {}", data.display()), "the same arguments");
+    assert_eq!(std::fs::read_to_string(bin.join("maacpfs")).unwrap(), script, "the new program in place");
+    assert!(std::fs::metadata(bin.join("maacpfs.old")).unwrap().len() > 1_000_000, "the old one kept");
+    assert!(std::fs::metadata(bin.join("maacpfs")).unwrap().permissions().mode() & 0o111 != 0);
+    let progress: Value = serde_json::from_str(&std::fs::read_to_string(data.join("cache/webui_update.json")).unwrap()).unwrap();
+    assert_eq!((progress["status"].clone(), progress["step"].clone(), progress["to"].clone()), (json!("running"), json!("restart"), json!("99.0.0")), "the new program marks it done when it serves");
+}

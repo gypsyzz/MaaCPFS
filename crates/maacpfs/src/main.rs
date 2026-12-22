@@ -138,7 +138,23 @@ fn main() -> Result<ExitCode> {
         }
         Command::Serve { data, host, port, web } => {
             let data = data.unwrap_or_else(maacpfs::server::default_data);
-            tokio::runtime::Runtime::new()?.block_on(maacpfs::server::serve(&data, host, port, web))?;
+            // Taken now: once the update has moved this program aside, the system names the moved file.
+            let program = std::env::current_exe().context("the path of this program")?;
+            let restart = tokio::runtime::Runtime::new()?.block_on(maacpfs::server::serve(&data, host, port, web))?;
+            if restart {
+                // The program's own update put the new program in place: it takes this one's place, same arguments.
+                let arguments: Vec<_> = std::env::args_os().skip(1).collect();
+                #[cfg(unix)]
+                {
+                    use std::os::unix::process::CommandExt;
+                    let error = std::process::Command::new(&program).args(&arguments).exec();
+                    anyhow::bail!("cannot start the new program: {error}");
+                }
+                #[cfg(not(unix))]
+                {
+                    std::process::Command::new(&program).args(&arguments).spawn().context("cannot start the new program")?;
+                }
+            }
             Ok(ExitCode::SUCCESS)
         }
         Command::Run { maa_config, maa_data, maa_cache, state, only, record } => {
