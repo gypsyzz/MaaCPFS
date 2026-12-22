@@ -24,5 +24,6 @@ export const ICONS: Record<string, string[]> = {
   clear: ["M4 7h16", "M4 12h10", "M4 17h6", "M16 15l5 5", "M21 15l-5 5"],
   arrowDown: ["M12 5v14", "M5 12l7 7 7-7"],
   arrowUp: ["M12 19V5", "M6 11l6-6 6 6"],
+  search: ["M19 11a8 8 0 1 1-16 0a8 8 0 0 1 16 0", "m21 21-4.35-4.35"],
   clock: ["M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20z", "M12 6v6l4 2"],
 };

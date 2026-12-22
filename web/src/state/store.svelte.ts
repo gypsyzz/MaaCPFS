@@ -490,6 +490,7 @@ class RunStore extends Emitter {
   container = $state.raw<{configured: boolean; available?: boolean; stop_at: string | null} | null>(null);
   containerAvailable = $state(false); // docker is there to choose one under 设置 → 容器 (DESIGN 9.2)
   touch = $state(false); // touch input from the screenshot panel is allowed (DESIGN 9.3)
+  system = $state(""); // the server's system: windows, macos, linux (SPEC 5.5 capabilities)
   boot: string | null = null;
   streamConnected = false;
 
@@ -529,6 +530,7 @@ class RunStore extends Emitter {
     this.container = doc.container && doc.container.configured ? doc.container : null;
     this.containerAvailable = Boolean(doc.container && doc.container.available);
     this.touch = doc.touch === true;
+    if (doc.capabilities && typeof doc.capabilities.system === "string") this.system = doc.capabilities.system;
     this.setupHint = doc.setup_hint === true;
     if (!this.streamConnected) this.setRun(doc.run);
     this.emit("state", doc);

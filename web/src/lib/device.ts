@@ -41,3 +41,33 @@ export function containerChoices(answer, stored, t): {options: {value: string; l
   const problem = problemOf(answer) ? `settings.container.problem.${answer.problem}` : null;
   return {options, selected, known, problem};
 }
+
+// MaaCore's connection configs offered per system, as MAA's GUIs offer them (SPEC 5.2); "" lets the server choose by the
+// preset. A stored value that is not in the list stays offered, so the select shows what is saved.
+export const CONNECTION_CONFIGS = {
+  windows: ["General", "BlueStacks", "MuMuEmulator12", "LDPlayer", "Nox", "XYAZ", "WSA", "Compatible", "SecondResolution", "GeneralWithoutScreencapErr"],
+  macos: ["CompatMac", "Compatible"],
+  linux: ["General", "CompatPOSIXShell", "Waydroid"],
+};
+
+export function connectionConfigs(system, current) {
+  const list = CONNECTION_CONFIGS[system] || CONNECTION_CONFIGS.linux;
+  return current && !list.includes(current) ? [...list, current] : list;
+}
+
+// The screenshot extras the connection config has (Windows only): MuMu's, LDPlayer's, or none.
+export function extrasKind(system, config) {
+  if (system !== "windows") return null;
+  return config === "MuMuEmulator12" ? "mumu" : config === "LDPlayer" ? "ld" : null;
+}
+
+// One emulator of GET /api/emulators, with the address chosen, as a config patch: the preset, the address, its own adb,
+// its config, and the install folder its extras ask for.
+export function emulatorPatch(found, address) {
+  const connection: Record<string, string> = {preset: "ADB", address, config: found.config};
+  if (found.adb) connection.adb_path = found.adb;
+  const patch: Record<string, Record<string, string>> = {connection};
+  if (found.install && found.config === "MuMuEmulator12") patch.emulator = {mumu_path: found.install};
+  if (found.install && found.config === "LDPlayer") patch.emulator = {ld_path: found.install};
+  return patch;
+}

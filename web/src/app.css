@@ -2216,6 +2216,20 @@ p.field-drops .drop-part {
   width: 100px;
 }
 
+/* 检测模拟器: the running emulators, one button per address (SPEC 5.2). */
+.found-emulators {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.emulator-addresses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
 .test-result:empty {
   display: none;
 }

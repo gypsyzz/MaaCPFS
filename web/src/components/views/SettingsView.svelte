@@ -7,7 +7,7 @@
   // config is taken (a `reload`), never while the reader types.
   import {onMount, tick, untrack} from "svelte";
   import {errorText, get, post} from "../../lib/api";
-  import {addressPlaceholderKey, presetHelpKey} from "../../lib/device";
+  import {addressPlaceholderKey, connectionConfigs, emulatorPatch, extrasKind, presetHelpKey} from "../../lib/device";
   import {formatTime, lang, setLang, t} from "../../lib/i18n.svelte";
   import {nextId} from "../../lib/ids";
   import type {LogStore} from "../../lib/log";
@@ -78,6 +78,38 @@
   // 连接设置 ------------------------------------------------------------------------------------------------------------
 
   let preset = $state(String(value("connection.preset")));
+  let configName = $state(String(value("connection.config") ?? ""));
+  // 检测模拟器 (Windows, SPEC 5.2): the running emulators of GET /api/emulators, null before the first look.
+  let emulators: any[] | null = $state(null);
+  let finding = $state(false);
+
+  async function findEmulators() {
+    finding = true;
+    try {
+      emulators = (await get("/api/emulators")).emulators || [];
+    } catch (error) {
+      emulators = null;
+      toast(errorText(error), "error");
+    } finally {
+      finding = false;
+    }
+  }
+
+  function useEmulator(found: any, address: string) {
+    clearError("connection.address");
+    clearError("connection.adb_path");
+    config.patch(emulatorPatch(found, address));
+    preset = "ADB";
+    configName = found.config;
+  }
+
+  // 实例编号 of LDPlayer: empty for the number the address stands for.
+  function ldIndexInput(event: Event & {currentTarget: HTMLInputElement}) {
+    if (event.currentTarget.value.trim() === "") {
+      event.currentTarget.setAttribute("aria-invalid", "false");
+      set("emulator.ld_index", null);
+    } else wholeInput("emulator.ld_index", 0, 1023)(event);
+  }
   let testResult: {running?: boolean; ok?: boolean; steps?: {name: string; ok: boolean; detail?: string}[]; error?: string} | null = $state(null);
   let testing = $state(false);
 
@@ -482,6 +514,7 @@
         const top = content.scrollTop;
         snapshot = config.doc;
         preset = String(getPath(config.doc, "connection.preset"));
+        configName = String(getPath(config.doc, "connection.config") ?? "");
         timers = timerRows(getPath(config.doc, "timers.items"));
         gpuOn = isSet(getPath(config.doc, "static_options.gpu_ocr"));
         gpuInvalid = null;
@@ -614,8 +647,32 @@
             {#snippet children(id)}{@render text("connection.adb_path", id)}{/snippet}
           </Row>
           <Row path="connection.config" labelKey="settings.connection.config" helpKey="settings.connection.config_help" error={errors["connection.config"]}>
-            {#snippet children(id)}{@render text("connection.config", id, "settings.connection.config_placeholder")}{/snippet}
+            {#snippet children(id)}{@render select("connection.config", [{value: "", key: "settings.connection.config_auto"}, ...connectionConfigs(runState.system, configName).map((option: string) => ({value: option, text: option}))], id, (next) => (configName = next))}{/snippet}
           </Row>
+          {#if extrasKind(runState.system, configName) === "mumu"}
+            <Check path="emulator.mumu_extras" labelKey="settings.emulator.mumu_extras" helpKey="settings.emulator.mumu_extras_help" checked={value("emulator.mumu_extras") === true} error={errors["emulator.mumu_extras"]} onchange={(checked) => set("emulator.mumu_extras", checked)} />
+            {#if value("emulator.mumu_extras") === true}
+              <Row path="emulator.mumu_path" labelKey="settings.emulator.mumu_path" error={errors["emulator.mumu_path"]}>
+                {#snippet children(id)}{@render text("emulator.mumu_path", id, "settings.emulator.path_placeholder")}{/snippet}
+              </Row>
+              <Check path="emulator.mumu_bridge" labelKey="settings.emulator.mumu_bridge" helpKey="settings.emulator.mumu_bridge_help" checked={value("emulator.mumu_bridge") === true} error={errors["emulator.mumu_bridge"]} onchange={(checked) => set("emulator.mumu_bridge", checked)} />
+              {#if value("emulator.mumu_bridge") === true}
+                <Row path="emulator.mumu_index" labelKey="settings.emulator.index" error={errors["emulator.mumu_index"]}>
+                  {#snippet children(id)}<input type="number" class="input input-number" {id} min="0" max="1023" step="1" value={String(value("emulator.mumu_index") ?? 0)} inputmode="numeric" oninput={wholeInput("emulator.mumu_index", 0, 1023)} />{/snippet}
+                </Row>
+              {/if}
+            {/if}
+          {:else if extrasKind(runState.system, configName) === "ld"}
+            <Check path="emulator.ld_extras" labelKey="settings.emulator.ld_extras" helpKey="settings.emulator.ld_extras_help" checked={value("emulator.ld_extras") === true} error={errors["emulator.ld_extras"]} onchange={(checked) => set("emulator.ld_extras", checked)} />
+            {#if value("emulator.ld_extras") === true}
+              <Row path="emulator.ld_path" labelKey="settings.emulator.ld_path" error={errors["emulator.ld_path"]}>
+                {#snippet children(id)}{@render text("emulator.ld_path", id, "settings.emulator.path_placeholder")}{/snippet}
+              </Row>
+              <Row path="emulator.ld_index" labelKey="settings.emulator.index" error={errors["emulator.ld_index"]}>
+                {#snippet children(id)}<input type="number" class="input input-number" {id} min="0" max="1023" step="1" value={value("emulator.ld_index") === null || value("emulator.ld_index") === undefined ? "" : String(value("emulator.ld_index"))} placeholder={t("settings.emulator.ld_index_placeholder")} inputmode="numeric" oninput={ldIndexInput} />{/snippet}
+              </Row>
+            {/if}
+          {/if}
           <Row path="instance_options.touch_mode" labelKey="settings.connection.touch_mode" error={errors["instance_options.touch_mode"]}>
             {#snippet children(id)}{@render select("instance_options.touch_mode", TOUCH_MODES.map((option) => ({value: option, key: `touch_mode.${option}`})), id)}{/snippet}
           </Row>
@@ -624,7 +681,24 @@
           <Check path="instance_options.deployment_with_pause" labelKey="settings.connection.deployment_with_pause" checked={value("instance_options.deployment_with_pause") === true} error={errors["instance_options.deployment_with_pause"]} onchange={(checked) => set("instance_options.deployment_with_pause", checked)} />
           <div class="section-actions">
             <button type="button" class="btn" disabled={testing} onclick={testConnection}><Icon name="check" size={14} /><span>{t("btn.test_connection")}</span></button>
+            {#if runState.system === "windows"}<button type="button" class="btn" disabled={finding} onclick={findEmulators}><Icon name="search" size={14} /><span>{t(finding ? "settings.connection.finding" : "btn.find_emulators")}</span></button>{/if}
           </div>
+          {#if emulators}
+            <div class="found-emulators" aria-live="polite">
+              {#if emulators.length === 0}
+                <p class="muted">{t("settings.connection.no_emulators")}</p>
+              {:else}
+                <p class="help">{t("settings.connection.emulators_help")}</p>
+                {#each emulators as found}
+                  {#if !found.adb_listed}<p class="muted">{t("settings.connection.emulator_usual", {name: found.name})}</p>{/if}
+                  {#if !found.adb}<p class="muted">{t("settings.connection.emulator_no_adb", {name: found.name})}</p>{/if}
+                  <div class="emulator-addresses">
+                    {#each found.addresses as address}<button type="button" class="btn btn-small" onclick={() => useEmulator(found, address)}>{`${found.name} · ${address}`}</button>{/each}
+                  </div>
+                {/each}
+              {/if}
+            </div>
+          {/if}
           <div class="test-result" aria-live="polite">{#if testResult}
               {#if testResult.running}
                 <p class="muted">{t("settings.connection.testing")}</p>
