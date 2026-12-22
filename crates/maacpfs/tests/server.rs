@@ -526,7 +526,7 @@ fn our_task_files_and_the_permits() {
     assert_eq!(reading["RecruitBegin"]["next"], json!(["MaaCPFSPermitsPage"]));
     let calls = std::fs::read_to_string(server.data.path().join(format!("profiles/{slug}/state/calls.log"))).unwrap();
     let layers: Vec<&str> = calls.lines().filter(|line| line.starts_with("resource ")).collect();
-    assert!(layers.last().unwrap().ends_with("generated/resource"), "ours load last: {layers:?}");
+    assert!(layers.last().unwrap().replace('\\', "/").ends_with("generated/resource"), "ours load last: {layers:?}");
 
     // A run without a Recruit task gets the waits but no reading.
     server.set_list(&slug, json!([{"type": "Award"}]));
@@ -749,7 +749,7 @@ fn niuza_entries_and_copilot() {
     assert_eq!(battle.status, 200, "{}", battle.body);
     assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0);
     let appended = calls().lines().rev().find(|line| line.starts_with("task Copilot")).unwrap().to_owned();
-    assert!(appended.contains("copilot/101.json"), "{appended}");
+    assert!(appended.replace("\\\\", "/").contains("copilot/101.json"), "{appended}");
     assert_eq!(server.get(&format!("/{slug}/api/config")).body["config"]["niuza"]["selected_battle"], "Copilot");
 }
 

@@ -27,6 +27,8 @@ use super::{doc, install, log::Level, options::parse_version};
 
 /// The largest download accepted: MAA's packages are 190 to 300 MiB.
 const MAX_DOWNLOAD: u64 = 1024 * 1024 * 1024;
+/// Downloads from this size on say how far they are.
+const PROGRESS_FROM: u64 = 32 * 1024 * 1024;
 /// How long a release is waited for its patched library.
 const PATCH_WAIT_HOURS: i64 = 24;
 /// The changed tasks are fetched before a run at most this often (maa-cli's check interval).
@@ -165,7 +167,7 @@ impl Updater<'_> {
     /// Downloads to `to`, checking the SHA-256 on the way; progress lines at each quarter of a large file.
     fn download(&self, url: &str, to: &Path, sha256: &str, size: u64, label: &str) -> Step<()> {
         self.check()?;
-        if size > 4 * 1024 * 1024 {
+        if size > PROGRESS_FROM {
             self.info(&format!("downloading {label} ({})", mib(size)));
         }
         let mut response = agent().get(url).call().map_err(|error| failed(format!("{label}: {error}")))?;
@@ -189,7 +191,7 @@ impl Updater<'_> {
             hasher.update(&buffer[..read]);
             file.write_all(&buffer[..read]).map_err(|error| failed(format!("cannot write {}: {error}", to.display())))?;
             done += read as u64;
-            if size > 4 * 1024 * 1024 && done * 4 / size > quarter && done < size {
+            if size > PROGRESS_FROM && done * 4 / size > quarter && done < size {
                 quarter = done * 4 / size;
                 self.info(&format!("downloading {label}: {}% ({} of {})", quarter * 25, mib(done), mib(size)));
             }
