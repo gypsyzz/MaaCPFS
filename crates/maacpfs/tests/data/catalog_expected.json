@@ -7345,14 +7345,15 @@
     "settings.emulator.program_help": "启动模拟器的程序或快捷方式（.exe 或 .lnk）。填写后，可以在运行前启动、运行后关闭模拟器。",
     "settings.emulator.program_placeholder": "例如 MuMu 的 MuMuNxMain.exe，或桌面快捷方式",
     "settings.emulator.args": "附加参数",
-    "settings.emulator.args_placeholder": "例如 MuMu 多开：-v 1",
+    "settings.emulator.args_placeholder": "留空即可；MuMu 会按连接地址打开对应的实例",
     "settings.emulator.wait": "启动后最多等待（秒）",
     "settings.emulator.start": "运行前启动模拟器",
     "settings.emulator.start_help": "一键长草、单项运行和牛杂开始前，如果设备没有响应就启动模拟器，并等待 Android 启动完成。更新不会启动模拟器。",
     "settings.emulator.stop": "运行结束后关闭模拟器",
     "settings.emulator.stop_help": "运行结束后等待设定的分钟数；期间没有新的运行，就用模拟器自己的控制台关闭这个实例（蓝叠等关闭其窗口）。定时任务即将开始时保持运行。",
     "post_action.exit_emulator": "退出模拟器",
-    "settings.local_only": "只能在运行 MaaCPFS 的电脑上修改。"
+    "settings.local_only": "只能在运行 MaaCPFS 的电脑上修改。",
+    "settings.emulator.stop_at": "计划关闭模拟器：{time}"
    },
    "en": {
     "nav.farm": "Farming",
@@ -7924,14 +7925,15 @@
     "settings.emulator.program_help": "The program or shortcut (.exe or .lnk) that starts the emulator; with it set, the emulator can be started before a run and closed after.",
     "settings.emulator.program_placeholder": "Such as MuMu's MuMuNxMain.exe, or a desktop shortcut",
     "settings.emulator.args": "Extra arguments",
-    "settings.emulator.args_placeholder": "For a second MuMu instance: -v 1",
+    "settings.emulator.args_placeholder": "May stay empty: MuMu opens the instance of the address",
     "settings.emulator.wait": "Longest wait after starting (s)",
     "settings.emulator.start": "Start the emulator before a run",
     "settings.emulator.start_help": "Before 一键长草, a single task or 牛杂: when the device does not answer, the emulator is started and the run waits for Android to boot. An update does not start it.",
     "settings.emulator.stop": "Close the emulator after a run",
     "settings.emulator.stop_help": "After a run, wait the minutes set; with no new run meanwhile, the emulator's own console closes this instance (BlueStacks and others: its window). Kept running when a timer is about to start.",
     "post_action.exit_emulator": "Close the emulator",
-    "settings.local_only": "Can only be changed on the computer MaaCPFS runs on."
+    "settings.local_only": "Can only be changed on the computer MaaCPFS runs on.",
+    "settings.emulator.stop_at": "The emulator is closed at {time}"
    }
   },
   "problems": []

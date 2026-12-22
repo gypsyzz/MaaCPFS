@@ -152,8 +152,10 @@
     ];
     // next_timer moves on by itself; the run state itself arrives over the event stream.
     const refresher = setInterval(() => runState.refresh().catch(() => {}), 60000);
+    const watcher = setInterval(() => logStore.check(), 5000);
     const visibility = () => {
       if (document.visibilityState === "hidden") flushAll();
+      else logStore.check();
     };
     const popstate = () => show(viewOfPath(location.pathname, PREFIX));
     document.addEventListener("visibilitychange", visibility);
@@ -163,6 +165,7 @@
       offs.forEach((off) => off());
       logStore.statusListeners.delete(status);
       clearInterval(refresher);
+      clearInterval(watcher);
       document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("pagehide", flushAll);
       window.removeEventListener("popstate", popstate);

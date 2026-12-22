@@ -568,12 +568,13 @@
   "settings.emulator.program_help": "启动模拟器的程序或快捷方式（.exe 或 .lnk）。填写后，可以在运行前启动、运行后关闭模拟器。",
   "settings.emulator.program_placeholder": "例如 MuMu 的 MuMuNxMain.exe，或桌面快捷方式",
   "settings.emulator.args": "附加参数",
-  "settings.emulator.args_placeholder": "例如 MuMu 多开：-v 1",
+  "settings.emulator.args_placeholder": "留空即可；MuMu 会按连接地址打开对应的实例",
   "settings.emulator.wait": "启动后最多等待（秒）",
   "settings.emulator.start": "运行前启动模拟器",
   "settings.emulator.start_help": "一键长草、单项运行和牛杂开始前，如果设备没有响应就启动模拟器，并等待 Android 启动完成。更新不会启动模拟器。",
   "settings.emulator.stop": "运行结束后关闭模拟器",
   "settings.emulator.stop_help": "运行结束后等待设定的分钟数；期间没有新的运行，就用模拟器自己的控制台关闭这个实例（蓝叠等关闭其窗口）。定时任务即将开始时保持运行。",
   "post_action.exit_emulator": "退出模拟器",
-  "settings.local_only": "只能在运行 MaaCPFS 的电脑上修改。"
+  "settings.local_only": "只能在运行 MaaCPFS 的电脑上修改。",
+  "settings.emulator.stop_at": "计划关闭模拟器：{time}"
 }

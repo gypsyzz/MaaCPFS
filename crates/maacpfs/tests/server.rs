@@ -1688,3 +1688,39 @@ fn programs_are_set_on_this_machine_only() {
     let (status, body) = remote(json!({"emulator": {"program": "C:\\MuMu\\MuMuNxMain.exe", "wait_seconds": 90}, "ui": {"theme": "dark"}}));
     assert_eq!((status, body["config"]["emulator"]["wait_seconds"].clone()), (200, json!(90)), "{body}");
 }
+
+/// A Windows emulator with 运行结束后关闭模拟器: its stop is planned after a run, and a new run cancels it (it never was,
+/// seen on a real PC on 2026-12-22). Without its program there is no such device.
+#[cfg(windows)]
+#[test]
+fn the_emulator_is_closed_after_a_run() {
+    let server = start();
+    let slug = server.add("张三");
+    server.install_fake();
+    server.set_list(&slug, json!([{"type": "Custom", "name": "等一下", "params": {"task_names": ["Wait"], "sleep_ms": 100}}]));
+    let configure = |config: Value| {
+        let rev = server.get(&format!("/{slug}/api/config")).body["rev"].clone();
+        assert_eq!(server.send("PUT", &format!("/{slug}/api/config"), json!({"config": config, "rev": rev})).status, 200);
+    };
+    let run = || {
+        assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
+        assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0, "{:?}", server.log_texts(&slug));
+    };
+    let planned = |wanted: bool| {
+        // The plan is made just after the run shows as ended.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while server.get(&format!("/{slug}/api/state")).body["container"]["stop_at"].is_string() != wanted {
+            assert!(Instant::now() < deadline, "planned: {wanted}: {:?}", server.log_texts(&slug));
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    };
+    configure(json!({"container": {"stop": true, "stop_delay_minutes": 30}}));
+    run();
+    planned(false);
+    configure(json!({"emulator": {"program": "C:\\nowhere\\MuMuNxMain.exe"}}));
+    run();
+    planned(true);
+    assert!(server.log_texts(&slug).iter().any(|line| line.starts_with("info emulator: stopping it at ")), "{:?}", server.log_texts(&slug));
+    run();
+    assert!(server.log_texts(&slug).iter().any(|line| line == "info emulator: planned stop cancelled, a run has started"), "{:?}", server.log_texts(&slug));
+}

@@ -6,6 +6,9 @@ import {at} from "./prefix";
 
 export const MAX_LINES = 3000;
 
+// The server sends a `ping` every 15 s: a stream silent for longer than this is dead, though no error came.
+export const SILENT_MS = 40000;
+
 export interface LogLine {
   seq: number;
   ts?: string;
@@ -38,6 +41,7 @@ export class LogStore {
   retryMs = 1000;
   retryTimer: ReturnType<typeof setTimeout> | undefined;
   connected = false;
+  heardAt = 0;
   statusListeners = new Set<(connected: boolean) => void>();
   // The other events of the stream (DESIGN 8), each set by the page.
   onEnabled: Handler = null;
@@ -60,12 +64,19 @@ export class LogStore {
     if (this.boot) params.set("boot", this.boot);
     const source = new EventSource(at(`/api/log/stream?${params}`));
     this.source = source;
-    source.addEventListener("hello", (event) => this.hello(parse((event as MessageEvent).data)));
+    this.heardAt = Date.now();
+    source.addEventListener("ping", () => this.heard());
+    source.addEventListener("hello", (event) => {
+      this.heard();
+      this.hello(parse((event as MessageEvent).data));
+    });
     source.addEventListener("line", (event) => {
+      this.heard();
       this.retryMs = 1000;
       this.add(parse((event as MessageEvent).data));
     });
     source.addEventListener("state", (event) => {
+      this.heard();
       this.setConnected(true);
       this.retryMs = 1000;
       const run = parse((event as MessageEvent).data);
@@ -97,6 +108,18 @@ export class LogStore {
       this.retryTimer = setTimeout(() => this.connect(), this.retryMs);
       this.retryMs = Math.min(this.retryMs * 2, 30000);
     });
+  }
+
+  heard() {
+    this.heardAt = Date.now();
+  }
+
+  // Asked every few seconds and when the page is shown again: a silent stream is taken as lost and opened anew, which
+  // brings the lines and the state missed.
+  check(now = Date.now()) {
+    if (!this.source || now - this.heardAt <= SILENT_MS) return;
+    this.setConnected(false);
+    this.connect();
   }
 
   setConnected(value: boolean) {

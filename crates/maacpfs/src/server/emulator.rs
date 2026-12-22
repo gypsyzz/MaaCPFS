@@ -92,6 +92,14 @@ impl Emulator {
         }
     }
 
+    /// Of the addresses adb lists, the kind this emulator goes by: one instance is often there twice, MuMu's as
+    /// `127.0.0.1:16384` and as `emulator-5554` (seen 2026-12-22). All of them when none is of that kind.
+    pub fn own_kind(self, ready: Vec<String>) -> Vec<String> {
+        let serial = self.addresses()[0].starts_with("emulator-");
+        let (own, other): (Vec<_>, Vec<_>) = ready.into_iter().partition(|address| address.starts_with("emulator-") == serial);
+        if own.is_empty() { other } else { own }
+    }
+
     /// The instance an address stands for, as MAA's GUI works it out; none for BlueStacks, which is stopped by its
     /// window.
     pub fn index(self, address: &str) -> Option<u32> {
@@ -317,6 +325,27 @@ pub fn emulator_of(config: &Value) -> Option<Emulator> {
     })
 }
 
+/// The arguments the program is started with: those of the settings; without any, MuMu's own program gets the instance
+/// the address stands for. MuMu's window stays open when an instance is closed, and starting its program again without
+/// a number opens none (seen 2026-12-22 with MuMuNxMain.exe). A shortcut brings its own arguments.
+fn start_arguments(config: &Value) -> String {
+    let settings = &config["emulator"];
+    let typed = settings["args"].as_str().unwrap_or_default().trim();
+    let file = settings["program"].as_str().unwrap_or_default().trim().rsplit(['/', '\\']).next().unwrap_or_default().to_lowercase();
+    if !typed.is_empty() || !file.starts_with("mumu") || !file.ends_with(".exe") {
+        return typed.to_owned();
+    }
+    instance_of(Emulator::MuMu, config).map(|index| format!("-v {index}")).unwrap_or_default()
+}
+
+/// The instance of the settings: MuMu's number when its bridge mode is on, else what the address stands for.
+fn instance_of(emulator: Emulator, config: &Value) -> Option<u32> {
+    if emulator == Emulator::MuMu && config["emulator"]["mumu_bridge"] == true {
+        return config["emulator"]["mumu_index"].as_u64().map(|index| index as u32);
+    }
+    emulator.index(config["connection"]["address"].as_str().unwrap_or_default().trim())
+}
+
 const BOOT_POLL: std::time::Duration = std::time::Duration::from_secs(3);
 
 /// Before a run (SPEC 5.3, the GUI's 启动设置): when the device does not answer, the emulator's program is started
@@ -335,8 +364,8 @@ pub async fn prepare(profile: &super::profile::Profile, config: &Value) -> Resul
     if program.is_empty() {
         return Err(Failure::Failed("the emulator's program is not set".into()));
     }
-    let extra = config["emulator"]["args"].as_str().unwrap_or_default().trim().to_owned();
-    profile.say(Level::Info, &format!("emulator: not answering; starting {program}"));
+    let extra = start_arguments(config);
+    profile.say(Level::Info, format!("emulator: not answering; starting {program} {extra}").trim_end());
     // Off the async threads: Windows may ask for administrator rights first.
     let starting = program.clone();
     let started = until(profile, tokio::task::spawn_blocking(move || system::start(Path::new(&starting), &extra))).await?;
@@ -366,7 +395,7 @@ pub async fn stop(config: &Value) -> Result<Option<String>, String> {
     }
     let emulator = emulator_of(config);
     if let Some(emulator) = emulator {
-        let index = if emulator == Emulator::MuMu && config["emulator"]["mumu_bridge"] == true { config["emulator"]["mumu_index"].as_u64().map(|index| index as u32) } else { emulator.index(&address) };
+        let index = instance_of(emulator, config);
         let program = running().into_iter().find(|found| found.emulator == emulator).map(|found| found.program);
         if let (Some(index), Some(program)) = (index, program)
             && let Some((places, words)) = emulator.stop_command(&program, index)
@@ -671,6 +700,24 @@ mod tests {
         assert_eq!(emulator_of(&json!({"connection": {"config": "General"}, "emulator": {"program": "D:\\LDPlayer9\\dnplayer.exe"}})), Some(Emulator::LDPlayer));
         assert_eq!(emulator_of(&json!({"connection": {"config": "Nox"}, "emulator": {"program": ""}})), Some(Emulator::Nox));
         assert_eq!(emulator_of(&json!({"connection": {"config": "General"}, "emulator": {"program": "C:\\x\\game.lnk"}})), None);
+    }
+
+    #[test]
+    fn one_instance_is_offered_once_and_started_by_its_number() {
+        let ready = |list: &[&str]| list.iter().map(|address| (*address).to_owned()).collect::<Vec<_>>();
+        assert_eq!(Emulator::MuMu.own_kind(ready(&["127.0.0.1:16384", "emulator-5554"])), ["127.0.0.1:16384"]);
+        assert_eq!(Emulator::MuMu.own_kind(ready(&["emulator-5554"])), ["emulator-5554"]);
+        assert_eq!(Emulator::LDPlayer.own_kind(ready(&["127.0.0.1:5555", "emulator-5554"])), ["emulator-5554"]);
+        let mut config = json!({"connection": {"address": "127.0.0.1:16416"}, "emulator": {"program": "C:\\MuMu\\nx_main\\MuMuNxMain.exe", "args": "", "mumu_bridge": false, "mumu_index": 4}});
+        assert_eq!(start_arguments(&config), "-v 1");
+        config["emulator"]["mumu_bridge"] = json!(true);
+        assert_eq!(start_arguments(&config), "-v 4");
+        config["emulator"]["args"] = json!(" -v 7 ");
+        assert_eq!(start_arguments(&config), "-v 7", "typed ones are kept");
+        config["emulator"] = json!({"program": "C:\\Desktop\\MuMu.lnk", "args": ""});
+        assert_eq!(start_arguments(&config), "", "a shortcut has its own");
+        config["emulator"]["program"] = json!("D:\\LDPlayer9\\dnplayer.exe");
+        assert_eq!(start_arguments(&config), "");
     }
 
     #[test]

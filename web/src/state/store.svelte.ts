@@ -494,6 +494,10 @@ class RunStore extends Emitter {
   devicePower = $state(false); // the device is started and stopped by the server: container, Waydroid, emulator
   boot: string | null = null;
   streamConnected = false;
+  // For a moment after a run has ended: 停止 and Link Start! are one button, and a click meant for 停止 must not start.
+  justEnded = $state(false);
+  endedTimer: ReturnType<typeof setTimeout> | undefined;
+  stopAt = $state<string | null>(null); // the planned stop of the device: container or emulator
 
   get idle() {
     return this.run.state === "idle";
@@ -509,6 +513,11 @@ class RunStore extends Emitter {
     if (!run || typeof run.state !== "string") return;
     const previous = this.run;
     this.run = run;
+    if (previous.state !== "idle" && run.state === "idle") {
+      this.justEnded = true;
+      clearTimeout(this.endedTimer);
+      this.endedTimer = setTimeout(() => (this.justEnded = false), 1500);
+    }
     this.emit("run", run, previous);
   }
 
@@ -530,6 +539,7 @@ class RunStore extends Emitter {
     // Whether this profile has a device container (chosen under 设置 → 容器, else the server's default), and docker to choose one.
     this.container = doc.container && doc.container.configured ? doc.container : null;
     this.containerAvailable = Boolean(doc.container && doc.container.available);
+    this.stopAt = (doc.container && doc.container.stop_at) || null;
     this.touch = doc.touch === true;
     if (doc.capabilities && typeof doc.capabilities.system === "string") this.system = doc.capabilities.system;
     this.devicePower = Boolean(doc.capabilities && doc.capabilities.device_power);

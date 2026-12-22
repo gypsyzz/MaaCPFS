@@ -338,7 +338,7 @@
       <div class="niuza-start">
         <!-- Why Start cannot be pressed: a 抄作业 entry without a 作业 (DESIGN 7.3). -->
         <p class="niuza-start-note muted" hidden={!start.note} aria-live="polite">{start.note}</p>
-        <button type="button" class={["btn", "btn-start", !start.idle && "is-stop"]} disabled={start.disabled || starting} onclick={startOrStop}><span>{t(start.key)}</span></button>
+        <button type="button" class={["btn", "btn-start", !start.idle && "is-stop"]} disabled={start.disabled || starting || runState.justEnded} onclick={startOrStop}><span>{t(start.key)}</span></button>
       </div>
     </div>
   </section>

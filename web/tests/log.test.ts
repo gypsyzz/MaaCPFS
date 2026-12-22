@@ -4,7 +4,7 @@
 import assert from "./assert";
 import {test} from "vitest";
 
-import {LogStore, MAX_LINES, levelOf, timeOf, type LogLine} from "../src/lib/log";
+import {LogStore, MAX_LINES, SILENT_MS, levelOf, timeOf, type LogLine} from "../src/lib/log";
 import {VIEWS, VIEW_PATHS, hasSideColumn, isView, viewHref, viewOfPath} from "../src/lib/router";
 
 function fakeView() {
@@ -118,4 +118,48 @@ test("a line's time and level as the panel shows them", () => {
   for (const odd of ["", "07:03:09", null, undefined, 5]) assert.equal(timeOf(odd), "", String(odd));
   for (const level of ["info", "warn", "error", "debug"]) assert.equal(levelOf({seq: 1, level}), level);
   for (const level of [undefined, "", "WARN", "trace"]) assert.equal(levelOf({seq: 1, level}), "info", String(level));
+});
+
+test("a stream that has gone silent without an error is opened anew after the last line", () => {
+  const opened: any[] = [];
+  class FakeSource {
+    listeners: Record<string, (event: any) => void> = {};
+    closed = false;
+    constructor(public url: string) {
+      opened.push(this);
+    }
+    addEventListener(name: string, listener: (event: any) => void) {
+      this.listeners[name] = listener;
+    }
+    close() {
+      this.closed = true;
+    }
+  }
+  const before = (globalThis as any).EventSource;
+  (globalThis as any).EventSource = FakeSource;
+  try {
+    const store = new LogStore();
+    const seen: boolean[] = [];
+    store.statusListeners.add((connected) => seen.push(connected));
+    store.connect();
+    opened[0].listeners.open({});
+    opened[0].listeners.hello({data: JSON.stringify({boot: "a", last_seq: 7})});
+    opened[0].listeners.line({data: JSON.stringify(line(7))});
+    store.heardAt = 1000;
+    store.check(1000 + SILENT_MS);
+    assert.equal(opened.length, 1, "not silent for long enough");
+    store.check(1001 + SILENT_MS);
+    assert.equal(opened.length, 2);
+    assert.equal(opened[0].closed, true);
+    assert.ok(opened[1].url.includes("after=7") && opened[1].url.includes("boot=a"), opened[1].url);
+    opened[1].listeners.open({});
+    assert.deepEqual(seen, [true, false, true], "the page catches up, as after a lost connection");
+    // A ping counts as a sign of life.
+    store.heardAt = 1000;
+    opened[1].listeners.ping({data: ""});
+    store.check();
+    assert.equal(opened.length, 2);
+  } finally {
+    (globalThis as any).EventSource = before;
+  }
 });

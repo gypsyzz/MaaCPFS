@@ -45,6 +45,8 @@
   let snapshot: Record<string, any> = $state.raw(config.doc);
   let reloadKey = $state(0);
   const value = (path: string) => getPath(snapshot, path);
+  // The setting as it is now, unsaved edits included: for what a control shows or allows by another one.
+  const live = (path: string) => (void config.gen, getPath(config.doc, path));
 
   let content: HTMLDivElement;
   let currentSection = $state("");
@@ -98,16 +100,29 @@
     clearError("connection.address");
     clearError("connection.adb_path");
     config.patch(emulatorPatch(found, address));
-    preset = "ADB";
-    configName = found.config;
+    rebuild();
   }
 
   // Programs and folders are changed on the computer itself only (SPEC 4.3).
   const owner = onThisMachine(location.hostname);
   const LOCAL_ONLY = "settings.local_only";
 
+  // The controls built again from the current config, where the reader was.
+  function rebuild() {
+    const top = content.scrollTop;
+    snapshot = config.doc;
+    preset = String(getPath(config.doc, "connection.preset"));
+    configName = String(getPath(config.doc, "connection.config") ?? "");
+    timers = timerRows(getPath(config.doc, "timers.items"));
+    gpuOn = isSet(getPath(config.doc, "static_options.gpu_ocr"));
+    gpuInvalid = null;
+    clearErrors();
+    reloadKey += 1;
+    tick().then(() => (content.scrollTop = top));
+  }
+
   // 设置 → 模拟器: its switches need its program.
-  const emulatorSet = $derived(String(value("emulator.program") ?? "").trim() !== "");
+  const emulatorSet = $derived(String(live("emulator.program") ?? "").trim() !== "");
 
   // 实例编号 of LDPlayer: empty for the number the address stands for.
   function ldIndexInput(event: Event & {currentTarget: HTMLInputElement}) {
@@ -515,19 +530,7 @@
     observeSections();
 
     const offs = [
-      config.on("reload", () => {
-        // Built again from the server's config, where the reader was.
-        const top = content.scrollTop;
-        snapshot = config.doc;
-        preset = String(getPath(config.doc, "connection.preset"));
-        configName = String(getPath(config.doc, "connection.config") ?? "");
-        timers = timerRows(getPath(config.doc, "timers.items"));
-        gpuOn = isSet(getPath(config.doc, "static_options.gpu_ocr"));
-        gpuInvalid = null;
-        clearErrors();
-        reloadKey += 1;
-        tick().then(() => (content.scrollTop = top));
-      }),
+      config.on("reload", rebuild),
       config.on("saved", (sent) => {
         if (sent.timers || sent.updates || sent.container) runState.refresh().catch(() => {});
         clearErrors();
@@ -654,8 +657,8 @@
             {#snippet children(id)}{@render select("connection.preset", presetChoices(runState.system, preset).map((option: string) => (option === "PC" ? {value: option, key: "settings.connection.preset_pc"} : {value: option, text: option})), id, (next) => (preset = next))}{/snippet}
           </Row>
           {#if preset === "PC"}
-            <Row path="window.screencap" labelKey="settings.window.screencap" helpKey={Number(value("window.mouse")) === 256 ? "settings.window.printwindow_only" : undefined} error={errors["window.screencap"]}>
-              {#snippet children(id)}{@render methodSelect("window.screencap", WINDOW_METHODS.screencap, id, Number(value("window.mouse")) === 256)}{/snippet}
+            <Row path="window.screencap" labelKey="settings.window.screencap" helpKey={Number(live("window.mouse")) === 256 ? "settings.window.printwindow_only" : undefined} error={errors["window.screencap"]}>
+              {#snippet children(id)}{@render methodSelect("window.screencap", WINDOW_METHODS.screencap, id, Number(live("window.mouse")) === 256)}{/snippet}
             </Row>
             <Row path="window.mouse" labelKey="settings.window.mouse" error={errors["window.mouse"]}>
               {#snippet children(id)}{@render methodSelect("window.mouse", WINDOW_METHODS.mouse, id, false)}{/snippet}
@@ -675,12 +678,12 @@
           </Row>
           {#if extrasKind(runState.system, configName) === "mumu"}
             <Check path="emulator.mumu_extras" labelKey="settings.emulator.mumu_extras" helpKey="settings.emulator.mumu_extras_help" checked={value("emulator.mumu_extras") === true} error={errors["emulator.mumu_extras"]} onchange={(checked) => set("emulator.mumu_extras", checked)} />
-            {#if value("emulator.mumu_extras") === true}
+            {#if live("emulator.mumu_extras") === true}
               <Row path="emulator.mumu_path" labelKey="settings.emulator.mumu_path" helpKey={owner ? undefined : LOCAL_ONLY} error={errors["emulator.mumu_path"]}>
                 {#snippet children(id)}{@render text("emulator.mumu_path", id, "settings.emulator.path_placeholder", !owner)}{/snippet}
               </Row>
               <Check path="emulator.mumu_bridge" labelKey="settings.emulator.mumu_bridge" helpKey="settings.emulator.mumu_bridge_help" checked={value("emulator.mumu_bridge") === true} error={errors["emulator.mumu_bridge"]} onchange={(checked) => set("emulator.mumu_bridge", checked)} />
-              {#if value("emulator.mumu_bridge") === true}
+              {#if live("emulator.mumu_bridge") === true}
                 <Row path="emulator.mumu_index" labelKey="settings.emulator.index" error={errors["emulator.mumu_index"]}>
                   {#snippet children(id)}<input type="number" class="input input-number" {id} min="0" max="1023" step="1" value={String(value("emulator.mumu_index") ?? 0)} inputmode="numeric" oninput={wholeInput("emulator.mumu_index", 0, 1023)} />{/snippet}
                 </Row>
@@ -688,7 +691,7 @@
             {/if}
           {:else if extrasKind(runState.system, configName) === "ld"}
             <Check path="emulator.ld_extras" labelKey="settings.emulator.ld_extras" helpKey="settings.emulator.ld_extras_help" checked={value("emulator.ld_extras") === true} error={errors["emulator.ld_extras"]} onchange={(checked) => set("emulator.ld_extras", checked)} />
-            {#if value("emulator.ld_extras") === true}
+            {#if live("emulator.ld_extras") === true}
               <Row path="emulator.ld_path" labelKey="settings.emulator.ld_path" helpKey={owner ? undefined : LOCAL_ONLY} error={errors["emulator.ld_path"]}>
                 {#snippet children(id)}{@render text("emulator.ld_path", id, "settings.emulator.path_placeholder", !owner)}{/snippet}
               </Row>
@@ -761,6 +764,7 @@
             <Row path="container.stop_delay_minutes" labelKey="settings.container.delay" error={errors["container.stop_delay_minutes"]}>
               {#snippet children(id)}<input type="number" class="input input-number" {id} min="1" max="120" step="1" value={String(value("container.stop_delay_minutes") ?? 6)} inputmode="numeric" disabled={!emulatorSet} oninput={wholeInput("container.stop_delay_minutes", 1, 120)} />{/snippet}
             </Row>
+            <p class="next-timer" hidden={!runState.stopAt}>{runState.stopAt ? t("settings.emulator.stop_at", {time: formatTime(runState.stopAt)}) : ""}</p>
           </Section>
         {/if}
 

@@ -217,15 +217,19 @@ pub fn name_of(app: &App, profile: &Profile, config: &Value) -> String {
     effective_name(config, app.settings.containers.get(&profile.slug).map(String::as_str))
 }
 
+/// A Windows emulator whose program is set (SPEC 5.3).
+pub fn has_emulator(config: &Value) -> bool {
+    cfg!(windows) && config["connection"]["preset"] == "ADB" && config["emulator"]["program"].as_str().is_some_and(|program| !program.trim().is_empty())
+}
+
 /// The device the server starts and stops (DESIGN 9.5): Waydroid with the preset Waydroid (a container is then left
-/// alone), else the container when there is one, else none.
+/// alone), else the container when there is one, else a Windows emulator, else none.
 pub fn device_of(app: &App, profile: &Profile, config: &Value) -> Option<&'static str> {
     if config["connection"]["preset"] == "Waydroid" {
         Some("waydroid")
     } else if !name_of(app, profile, config).is_empty() {
         Some("container")
-    } else if cfg!(windows) && config["connection"]["preset"] == "ADB" && config["emulator"]["program"].as_str().is_some_and(|program| !program.trim().is_empty()) {
-        // A Windows emulator whose program is set (SPEC 5.3).
+    } else if has_emulator(config) {
         Some("emulator")
     } else {
         None
@@ -348,29 +352,30 @@ fn set_plan(profile: &Profile, at: Option<&ZonedDateTime>, exit: Option<&str>) {
     state.set("container_stop_exit", exit.map(|exit| json!(exit)).unwrap_or(Value::Null));
 }
 
-/// A run that uses the device has ended: stop the container one delay from now; `exit` (`container` or `waydroid`):
-/// the stop of 任务完成后: 退出容器 instead, due now.
-pub fn plan_stop(profile: &Profile, config: &Value, exit: Option<&str>) {
+/// A run that uses the device (`device_of`) has ended: stop it one delay from now, or with `exit` now, for 任务完成后:
+/// 退出容器.
+pub fn plan_stop(profile: &Profile, config: &Value, device: &str, exit: bool) {
     let now = ZonedDateTime::now();
-    if let Some(device) = exit {
+    if exit {
         set_plan(profile, Some(&now), Some(device));
-        profile.say(Level::Info, &format!("{device}: stopping it now (任务完成后: 退出容器)"));
+        let action = if device == "emulator" { "退出模拟器" } else { "退出容器" };
+        profile.say(Level::Info, &format!("{device}: stopping it now (任务完成后: {action})"));
         return;
     }
     let delay = config["container"]["stop_delay_minutes"].as_i64().unwrap_or(6);
     let at = now.checked_add(delay.minutes()).unwrap_or(now);
     set_plan(profile, Some(&at), None);
-    profile.say(Level::Info, &format!("container: stopping it at {} ({delay} min after this run) unless a run starts before", hhmm(&at)));
+    profile.say(Level::Info, &format!("{device}: stopping it at {} ({delay} min after this run) unless a run starts before", hhmm(&at)));
 }
 
 /// A run that uses the device begins (it plans its own stop), or the container setting changed.
-pub fn cancel_stop(profile: &Profile, reason: &str) {
+pub fn cancel_stop(profile: &Profile, device: &str, reason: &str) {
     if planned_stop(profile).is_none() {
         return;
     }
     let exit = profile.state.lock().expect("state lock").get("container_stop_exit").as_str().map(str::to_owned);
     set_plan(profile, None, None);
-    profile.say(Level::Info, &format!("{}: planned stop cancelled, {reason}", exit.as_deref().unwrap_or("container")));
+    profile.say(Level::Info, &format!("{}: planned stop cancelled, {reason}", exit.as_deref().unwrap_or(device)));
 }
 
 /// The scheduler's look at a planned stop.
@@ -381,10 +386,10 @@ pub async fn tick(app: &Arc<App>, profile: &Arc<Profile>, now: &ZonedDateTime) {
     }
     let config = profile.store.lock().await.config().clone();
     let exit = profile.state.lock().expect("state lock").get("container_stop_exit").as_str().map(str::to_owned);
-    let device = exit.clone().unwrap_or_else(|| "container".into());
+    let device = exit.clone().unwrap_or_else(|| device_of(app, profile, &config).filter(|device| *device != "waydroid").unwrap_or("container").into());
     if exit.is_none() && config["container"]["stop"] != true {
         set_plan(profile, None, None);
-        profile.say(Level::Info, "container: stop skipped, stopping after a run has been switched off");
+        profile.say(Level::Info, &format!("{device}: stop skipped, stopping after a run has been switched off"));
         return;
     }
     let enabled = profile.state.lock().expect("state lock").timers_enabled();
@@ -435,7 +440,7 @@ pub fn after_restart(profile: &Profile, config: &Value) {
     let later = now.checked_add(delay.minutes()).unwrap_or(now);
     let exit = profile.state.lock().expect("state lock").get("container_stop_exit").as_str().map(str::to_owned);
     set_plan(profile, Some(&later), exit.as_deref());
-    profile.say(Level::Info, &format!("{}: the planned stop was due while the server was not running; stopping it at {}", exit.as_deref().unwrap_or("container"), hhmm(&later)));
+    profile.say(Level::Info, &format!("{}: the planned stop was due while the server was not running; stopping it at {}", exit.as_deref().unwrap_or(if has_emulator(config) { "emulator" } else { "container" }), hhmm(&later)));
 }
 
 /// `GET /api/containers`: the containers 设置 → 容器 offers, the one in effect, and why docker could not be asked; one
@@ -489,7 +494,7 @@ pub async fn check_change(app: &App, profile: &Profile, name: &Value) -> ApiResu
 pub fn changed(profile: &Profile, name: &Value) {
     let exit = profile.state.lock().expect("state lock").get("container_stop_exit").as_str().map(str::to_owned);
     if exit.as_deref().is_none_or(|exit| exit == "container") {
-        cancel_stop(profile, "the container setting was changed");
+        cancel_stop(profile, "container", "the container setting was changed");
     }
     let now = match name {
         Value::Null => "the default of server.json",

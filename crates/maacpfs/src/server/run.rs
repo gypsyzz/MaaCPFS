@@ -122,7 +122,7 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, start: Star
     // A run that uses the device cancels a planned stop of it and plans its own when it ends.
     let device = if DEVICE_KINDS.contains(&start.kind) { container::device_of(&app, &profile, &config) } else { None };
     if device.is_some() {
-        container::cancel_stop(&profile, "a run has started");
+        container::cancel_stop(&profile, device.unwrap_or("container"), "a run has started");
     }
     tokio::spawn(async move {
         // The device first (DESIGN 9.2, 9.5): started and waited for while the run shows as starting.
@@ -448,9 +448,9 @@ async fn finish(app: &Arc<App>, profile: &Arc<Profile>, kind: &'static str, code
     let Some(device) = container::device_of(app, profile, &config) else { return };
     if kind == "queue" && config["post_action"] == "exit_container" && code.is_some() && !stopped {
         // 任务完成后: 退出容器: MaaCore ended by itself, whatever its exit code; never after 停止 or a forced timer.
-        container::plan_stop(profile, &config, Some(device));
-    } else if device == "container" && config["container"]["stop"] == true {
-        container::plan_stop(profile, &config, None);
+        container::plan_stop(profile, &config, device, true);
+    } else if matches!(device, "container" | "emulator") && config["container"]["stop"] == true {
+        container::plan_stop(profile, &config, device, false);
     }
 }
 

@@ -273,7 +273,7 @@ impl App {
         let next_timer = scheduler::next_of(profile).await;
         let config = profile.store.lock().await.config().clone();
         let configured = !container::effective_name(&config, self.settings.containers.get(&profile.slug).map(String::as_str)).is_empty();
-        let stop_at = container::planned_stop(profile).filter(|_| configured).map(|at| at.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string());
+        let stop_at = container::planned_stop(profile).filter(|_| configured || container::has_emulator(&config)).map(|at| at.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string());
         let container = json!({"configured": configured, "available": device::resolve(&self.settings.docker).is_some(), "stop_at": stop_at});
         let capabilities = self.capabilities(profile, &config);
         let (next_update, update_failed) = (scheduler::next_update(profile, &config), scheduler::maa_update_failed(profile));
@@ -475,7 +475,8 @@ async fn log_stream(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>,
     let down = tokio_stream::wrappers::WatchStream::new(app.shutdown.subscribe()).filter(|down| *down).map(|_| None);
     let live = live.merge(down).take_while(Option::is_some).filter_map(|event| event).map(Ok::<_, Infallible>);
     let stream: std::pin::Pin<Box<dyn Stream<Item = Result<SseEvent, Infallible>> + Send>> = Box::pin(tokio_stream::iter(first.into_iter().map(Ok)).chain(live));
-    let mut response = Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)).text("keepalive")).into_response();
+    // An event, not a comment: the page notices by it when a stream has gone silent without an error.
+    let mut response = Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)).event(SseEvent::default().event("ping").data(""))).into_response();
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
     response.headers_mut().insert("x-accel-buffering", HeaderValue::from_static("no"));
     Ok(response)
@@ -1039,6 +1040,7 @@ async fn emulators(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) 
             Some(adb) => emulator::adb_devices(&device::run(adb, &["devices"]).await.text()).into_iter().filter(|address| emulator::is_emulator_address(address)).collect(),
             None => Vec::new(),
         };
+        let ready = one.emulator.own_kind(ready);
         let adb_listed = !ready.is_empty();
         let addresses = if adb_listed { ready } else { one.emulator.addresses().iter().map(|address| (*address).to_owned()).collect() };
         listed.push(json!({

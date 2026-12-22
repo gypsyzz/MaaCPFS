@@ -460,7 +460,7 @@ impl Updater<'_> {
             std::fs::rename(&partial, &folder).map_err(|error| failed(format!("cannot put platform-tools in place: {error}")))
         });
         match placed {
-            Ok(()) => self.info(&format!("adb installed: {}", self.data.join("tools/platform-tools").join(device::ADB_FILE).display())),
+            Ok(()) => self.info(&format!("adb installed: {}", self.data.join("tools").join("platform-tools").join(device::ADB_FILE).display())),
             Err(Stop::Stopped) => return Err(Stop::Stopped),
             Err(Stop::Failed(reason)) => {
                 let _ = std::fs::remove_dir_all(&partial);

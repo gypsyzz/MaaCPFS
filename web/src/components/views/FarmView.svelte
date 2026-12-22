@@ -399,7 +399,7 @@
         {#each postValues as value (value)}<option {value}>{t(value === "exit_container" && runState.system === "windows" ? "post_action.exit_emulator" : `post_action.${value}`)}</option>{/each}
       </select>
     </div>
-    <button type="button" class={["btn", "btn-start", !idle && "is-stop"]} disabled={run.state === "stopping" || starting} onclick={startOrStop}><span>{t(idle ? "btn.link_start" : run.state === "stopping" ? "state.stopping" : "btn.stop")}</span></button>
+    <button type="button" class={["btn", "btn-start", !idle && "is-stop"]} disabled={run.state === "stopping" || starting || runState.justEnded} onclick={startOrStop}><span>{t(idle ? "btn.link_start" : run.state === "stopping" ? "state.stopping" : "btn.stop")}</span></button>
   </section>
 
   <section class="col col-settings">
