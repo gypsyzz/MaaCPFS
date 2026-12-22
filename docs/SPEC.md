@@ -389,7 +389,7 @@ Written again: of the backend's 12,100 lines of Python about 9,000, in Rust (the
 |---|---|---|---|
 | M1 | Engine, Linux | worker and protocol, tasks handed to MaaCore, callbacks, log lines, stop and pause, with MAA's own library; comparison runs | done |
 | M2 | Patched MaaCore, Linux | our crafting code as C++, the few changed lines, the patch number, the build job for x86-64, dry runs, then real crafting | done |
-| M3 | Server and page, Linux | every path of the API, store, scheduler, profiles, 牛杂, 自动战斗, updates of both libraries, the page written again in Svelte, the comparison test, `migrate` | |
+| M3 | Server and page, Linux | every path of the API, store, scheduler, profiles, 牛杂, 自动战斗, updates of both libraries, the page written again in Svelte, the comparison test, `migrate`  | done |
 | M4 | App and packages, Linux | Tauri window and tray, first run, remote access and password, own updates, AppImage, `.deb`, headless install | |
 | M5 | Windows | process control and paths, emulator configs, extras, find it for me, start and stop per emulator, the Windows client, the patched library | |
 | M6 | macOS | PlayCover, Mac emulators, the app bundle and its permissions, the patched library | |
@@ -405,6 +405,15 @@ M2 was checked on the same device with the patched MaaCore v6.23.5, built here w
 - the first real try stopped before 开始加工 and crafted nothing: a task with a base task does not inherit the base's template name (9.2), now named.
 
 Not seen yet: 合成数量 or 库存合成 over several operators, a grey 去查看 label, other clients.
+
+M3 was checked against maa-webui, in a browser and partly live:
+- **The comparison test** (`tools/compare.py`, section 11) on copies of all five instances of a real maa-webui checkout: the answers of every path, the documents and revisions after changes, the refusals and the calls that reach MaaCore for each instance's list on the same day are the same, but for the differences its list `INTENDED` names with their reasons (`capabilities`, the program's own version, texts and links, timers off after `migrate`, no maa-cli, the depot scan inside the patched 库存合成, the folder of the plan files, another HTTP library's wording). It found two faults, both fixed: a list of 关闭游戏 alone was refused, and `last_auto_update` had another shape.
+- **The page** in a headless browser against `maacpfs serve`, in both languages, every view and its actions, with stand-ins for MaaCore, adb, docker and every server outside: three faults of the page and two of the server fixed (among them an open event stream that held up the shutdown).
+- **`migrate`** of that checkout into a scratch folder: five profiles, every list and every setting equal to the original, no file set aside.
+- **Live**: on the device, 开始唤醒, 领取奖励 and 关闭游戏 with the patched MaaCore, the connection test and a screenshot. The updater against the real servers into an empty data folder: MAA's v6.23.5 package for Linux (230 MiB) checked against GitHub's digest, unpacked and loaded; the six changed-task files; MaaResource. A second update found everything current (versions and ETags). After `core.yml` had published the release `maacore-v6.23.5`, an update added the patched library (4 MB, SHA-256 checked), which loads with patch 1.
+- CI by hand on Linux, Windows and macOS.
+
+Not seen yet in M3: an automatic update and a timed run started by the scheduler for real, and Waydroid or a docker container started and stopped for real (stand-ins only).
 
 The code is built and tested on all three systems from the start, with a stand-in for MaaCore (`crates/fake-maacore`). GitHub Actions runs this when started by hand, once a milestone is done, not on every push; in between, the tests, `cargo fmt` and clippy run on Linux before each commit. Windows and macOS with the real game need testers: a Windows PC with MuMu, LDPlayer, BlueStacks or the game's Windows client, and an Apple Silicon Mac with PlayCover.
 

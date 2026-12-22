@@ -26,7 +26,7 @@ The design is in [docs/SPEC.md](docs/SPEC.md).
 |---|---|---|
 | M1 | Engine (Linux) | done |
 | M2 | Patched MaaCore (Linux) | done |
-| M3 | Server and page (Linux) | |
+| M3 | Server and page (Linux) | done |
 | M4 | App and packages (Linux) | |
 | M5 | Windows | |
 | M6 | macOS | |
