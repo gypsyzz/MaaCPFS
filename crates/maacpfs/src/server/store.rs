@@ -40,7 +40,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
     ("niuza", &["selected", "selected_battle", "options"]),
     ("updates", &["auto", "interval_hours"]),
     ("container", &["name", "start", "stop", "stop_delay_minutes"]),
-    ("emulator", &["mumu_extras", "mumu_path", "mumu_bridge", "mumu_index", "ld_extras", "ld_path", "ld_index"]),
+    ("emulator", &["mumu_extras", "mumu_path", "mumu_bridge", "mumu_index", "ld_extras", "ld_path", "ld_index", "program", "args", "wait_seconds"]),
     ("window", &["screencap", "mouse", "keyboard"]),
     ("ui", &["lang", "theme", "hide_closed_stages"]),
 ];
@@ -67,8 +67,9 @@ pub fn default_config() -> Value {
         "updates": {"auto": false, "interval_hours": 24},
         // `name`: the device's container (DESIGN 9.2); null: the default of server.json, "": none.
         "container": {"name": null, "start": false, "stop": false, "stop_delay_minutes": 6},
-        // Windows: the screenshot extras of MuMu and LDPlayer (SPEC 5.2); `ld_index` null: from the address.
-        "emulator": {"mumu_extras": false, "mumu_path": "", "mumu_bridge": false, "mumu_index": 0, "ld_extras": false, "ld_path": "", "ld_index": null},
+        // Windows: the screenshot extras of MuMu and LDPlayer (SPEC 5.2), `ld_index` null: from the address; the program
+        // that starts the emulator, its arguments and the longest wait for Android (5.3).
+        "emulator": {"mumu_extras": false, "mumu_path": "", "mumu_bridge": false, "mumu_index": 0, "ld_extras": false, "ld_path": "", "ld_index": null, "program": "", "args": "", "wait_seconds": 120},
         // The game's Windows client (preset PC): MaaCore's methods, the GUI's defaults (PrintWindow, PostMessage with the
         // window's position, SendMessage).
         "window": {"screencap": 16, "mouse": 256, "keyboard": 2},
@@ -152,8 +153,11 @@ pub fn validate_config(config: &Value) -> ApiResult<()> {
     for key in ["mumu_extras", "mumu_bridge", "ld_extras"] {
         doc::boolean(&emulator[key], &format!("emulator.{key}"))?;
     }
-    for key in ["mumu_path", "ld_path"] {
+    for key in ["mumu_path", "ld_path", "program", "args"] {
         doc::string(&emulator[key], &format!("emulator.{key}"))?;
+    }
+    if !doc::whole(&emulator["wait_seconds"]).is_some_and(|seconds| (10..=900).contains(&seconds)) {
+        return Err(ApiError::invalid("emulator.wait_seconds must be a whole number of seconds from 10 to 900", "emulator.wait_seconds"));
     }
     if !doc::whole(&emulator["mumu_index"]).is_some_and(|index| (0..=1023).contains(&index)) {
         return Err(ApiError::invalid("emulator.mumu_index must be an instance number from 0", "emulator.mumu_index"));

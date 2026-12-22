@@ -198,7 +198,7 @@ async fn running(app: &App, name: &str) -> Result<bool, Failure> {
 }
 
 /// `adb connect` (network addresses) and `sys.boot_completed` = 1, as the connection test checks it.
-async fn booted(adb: &std::path::Path, address: &str) -> bool {
+pub(super) async fn booted(adb: &std::path::Path, address: &str) -> bool {
     if device::is_network_address(address) {
         device::run(adb, &["connect", address]).await;
     }
@@ -224,6 +224,9 @@ pub fn device_of(app: &App, profile: &Profile, config: &Value) -> Option<&'stati
         Some("waydroid")
     } else if !name_of(app, profile, config).is_empty() {
         Some("container")
+    } else if cfg!(windows) && config["connection"]["preset"] == "ADB" && config["emulator"]["program"].as_str().is_some_and(|program| !program.trim().is_empty()) {
+        // A Windows emulator whose program is set (SPEC 5.3).
+        Some("emulator")
     } else {
         None
     }
@@ -402,6 +405,9 @@ pub async fn tick(app: &Arc<App>, profile: &Arc<Profile>, now: &ZonedDateTime) {
         let result = if device == "waydroid" {
             let check = profile.clone();
             app.waydroid.stop(device::adb_of(&config), &device::stored_address(&config), move || no_device_run(&check)).await
+        } else if device == "emulator" {
+            let _lock = profile.container_lock.lock().await;
+            if no_device_run(&profile) { super::emulator::stop(&config).await } else { Ok(None) }
         } else {
             stop(&app, &profile, &config, &name).await
         };

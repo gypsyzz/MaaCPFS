@@ -29,7 +29,7 @@
   const CLIENT_TYPES = ["Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR"];
   const THEMES = ["system", "light", "dark"];
   // 软件更新 last, so that scrolling to the end shows it; 关于 right before it.
-  const SECTIONS = ["connection", "container", "game", "schedule", "performance", "ui", "about", "update"];
+  const SECTIONS = ["connection", "container", "emulator", "game", "schedule", "performance", "ui", "about", "update"];
   const STEP_ICONS: Record<string, string> = {done: "check", failed: "x", running: "refresh", pending: "clock", skipped: "check"};
 
   let {logStore, active, onServerVersion}: {logStore: LogStore; active: boolean; onServerVersion: (version: string) => void} = $props();
@@ -101,6 +101,9 @@
     preset = "ADB";
     configName = found.config;
   }
+
+  // 设置 → 模拟器: its switches need its program.
+  const emulatorSet = $derived(String(value("emulator.program") ?? "").trim() !== "");
 
   // 实例编号 of LDPlayer: empty for the number the address stands for.
   function ldIndexInput(event: Event & {currentTarget: HTMLInputElement}) {
@@ -382,7 +385,7 @@
 
   // 容器 is shown with a device container, or with docker to choose one (DESIGN 9.2).
   const hasContainerSection = $derived(Boolean(runState.container || runState.containerAvailable));
-  const navSections = $derived(SECTIONS.filter((section) => section !== "container" || hasContainerSection));
+  const navSections = $derived(SECTIONS.filter((section) => (section !== "container" || hasContainerSection) && (section !== "emulator" || runState.system === "windows")));
 
   // Where the sections are seen: the content's own box, or below the top bar when the window scrolls (narrow screens).
   function viewBox() {
@@ -736,6 +739,25 @@
           <!-- The device's container: chosen among the Android containers docker finds, started before a run, stopped some
                minutes after (DESIGN 9.2). -->
           <ContainerSection {value} {errors} {set} delayInput={wholeInput("container.stop_delay_minutes", 1, 120)} />
+        {/if}
+        {#if runState.system === "windows"}
+          <!-- 设置 → 模拟器 (SPEC 5.3, the GUI's 启动设置): its program, started before a run and closed after, by the same switches as a container. -->
+          <Section key="emulator">
+            <Row path="emulator.program" labelKey="settings.emulator.program" helpKey="settings.emulator.program_help" error={errors["emulator.program"]}>
+              {#snippet children(id)}{@render text("emulator.program", id, "settings.emulator.program_placeholder")}{/snippet}
+            </Row>
+            <Row path="emulator.args" labelKey="settings.emulator.args" error={errors["emulator.args"]}>
+              {#snippet children(id)}{@render text("emulator.args", id, "settings.emulator.args_placeholder")}{/snippet}
+            </Row>
+            <Row path="emulator.wait_seconds" labelKey="settings.emulator.wait" error={errors["emulator.wait_seconds"]}>
+              {#snippet children(id)}<input type="number" class="input input-number" {id} min="10" max="900" step="1" value={String(value("emulator.wait_seconds") ?? 120)} inputmode="numeric" oninput={wholeInput("emulator.wait_seconds", 10, 900)} />{/snippet}
+            </Row>
+            <Check path="container.start" labelKey="settings.emulator.start" helpKey="settings.emulator.start_help" checked={value("container.start") === true} disabled={!emulatorSet} error={errors["container.start"]} onchange={(checked) => set("container.start", checked)} />
+            <Check path="container.stop" labelKey="settings.emulator.stop" helpKey="settings.emulator.stop_help" checked={value("container.stop") === true} disabled={!emulatorSet} error={errors["container.stop"]} onchange={(checked) => set("container.stop", checked)} />
+            <Row path="container.stop_delay_minutes" labelKey="settings.container.delay" error={errors["container.stop_delay_minutes"]}>
+              {#snippet children(id)}<input type="number" class="input input-number" {id} min="1" max="120" step="1" value={String(value("container.stop_delay_minutes") ?? 6)} inputmode="numeric" disabled={!emulatorSet} oninput={wholeInput("container.stop_delay_minutes", 1, 120)} />{/snippet}
+            </Row>
+          </Section>
         {/if}
 
         <Section key="game">

@@ -293,6 +293,117 @@ pub fn window_test(config: &Value) -> Value {
     json!({"ok": elevated && !found.is_empty() && cfg!(windows), "steps": steps})
 }
 
+/// The words of the emulator's extra arguments: split at spaces, a quoted part kept whole.
+pub fn arguments(text: &str) -> Vec<String> {
+    let (mut words, mut word, mut quoted, mut any) = (Vec::new(), String::new(), false, false);
+    for character in text.chars() {
+        match character {
+            '"' => {
+                quoted = !quoted;
+                any = true;
+            }
+            ' ' | '\t' if !quoted => {
+                if any {
+                    words.push(std::mem::take(&mut word));
+                    any = false;
+                }
+            }
+            other => {
+                word.push(other);
+                any = true;
+            }
+        }
+    }
+    if any {
+        words.push(word);
+    }
+    words
+}
+
+/// The emulator a profile's settings name: by its connection config, else by its program's file name.
+pub fn emulator_of(config: &Value) -> Option<Emulator> {
+    Emulator::from_config(config["connection"]["config"].as_str().unwrap_or_default()).or_else(|| {
+        // The file name after either separator: a Windows path, also where it is read elsewhere (the tests).
+        let program = config["emulator"]["program"].as_str().unwrap_or_default().trim();
+        program.rsplit(['/', '\\']).next().and_then(Emulator::from_process)
+    })
+}
+
+const BOOT_POLL: std::time::Duration = std::time::Duration::from_secs(3);
+
+/// Before a run (SPEC 5.3, the GUI's 启动设置): when the device does not answer, the emulator's program is started
+/// with its arguments, and the run waits until Android has booted, at most `wait_seconds`. Stopped runs stop waiting.
+pub async fn prepare(profile: &super::profile::Profile, config: &Value) -> Result<(), super::container::Failure> {
+    use super::{container::Failure, container::until, log::Level};
+    let (adb, address) = (super::device::adb_for(config), super::device::stored_address(config));
+    let Some(adb) = adb else {
+        return Err(Failure::Failed("adb not found; set the connection's adb path".into()));
+    };
+    if until(profile, super::container::booted(&adb, &address)).await? {
+        profile.say(Level::Info, "emulator: running and booted");
+        return Ok(());
+    }
+    let program = config["emulator"]["program"].as_str().unwrap_or_default().trim().to_owned();
+    if program.is_empty() {
+        return Err(Failure::Failed("the emulator's program is not set".into()));
+    }
+    let extra = arguments(config["emulator"]["args"].as_str().unwrap_or_default());
+    profile.say(Level::Info, &format!("emulator: not answering; starting {program}"));
+    system::start(Path::new(&program), &extra).map_err(|error| Failure::Failed(format!("cannot start {program}: {error}")))?;
+    let wait = config["emulator"]["wait_seconds"].as_u64().unwrap_or(120);
+    profile.say(Level::Info, &format!("emulator: waiting for Android to boot (at most {wait} s)"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(wait);
+    while !until(profile, super::container::booted(&adb, &address)).await? {
+        if std::time::Instant::now() >= deadline {
+            return Err(Failure::Failed(format!("Android did not finish booting within {wait} s")));
+        }
+        until(profile, tokio::time::sleep(BOOT_POLL)).await?;
+    }
+    profile.say(Level::Info, "emulator: ready");
+    Ok(())
+}
+
+/// After a run, or for 任务完成后: 退出: `adb disconnect`, then the emulator's own console stops its instance (MuMu,
+/// LDPlayer, Nox, MEmu); BlueStacks and the rest by asking their window to close; else the process that listens on the
+/// address's port is ended, as MAA's GUI does.
+pub async fn stop(config: &Value) -> Result<Option<String>, String> {
+    let address = super::device::stored_address(config);
+    if let Some(adb) = super::device::adb_for(config)
+        && super::device::is_network_address(&address)
+    {
+        super::device::run(&adb, &["disconnect", &address]).await;
+    }
+    let emulator = emulator_of(config);
+    if let Some(emulator) = emulator {
+        let index = if emulator == Emulator::MuMu && config["emulator"]["mumu_bridge"] == true { config["emulator"]["mumu_index"].as_u64().map(|index| index as u32) } else { emulator.index(&address) };
+        let program = running().into_iter().find(|found| found.emulator == emulator).map(|found| found.program);
+        if let (Some(index), Some(program)) = (index, program)
+            && let Some((places, words)) = emulator.stop_command(&program, index)
+            && let Some(console) = places.into_iter().find(|place| place.is_file())
+        {
+            let arguments: Vec<&str> = words.iter().map(String::as_str).collect();
+            let output = super::device::run_for(&console, &arguments, std::time::Duration::from_secs(60)).await;
+            if output.ok {
+                return Ok(Some(format!("stopped ({} {})", console.display(), words.join(" "))));
+            }
+        }
+    }
+    let title = game_window_title(config["client_type"].as_str().unwrap_or("Official"));
+    let mumu_title = format!("{title} - MuMu模拟器");
+    if let Some(pid) = system::close_window_of(&[&mumu_title, "BlueStacks App Player", "BlueStacks"]) {
+        return Ok(Some(format!("its window was asked to close (process {pid})")));
+    }
+    let port = address.rsplit_once(':').and_then(|(_, port)| port.parse::<u16>().ok()).unwrap_or(5555);
+    let netstat = super::device::run(Path::new("netstat"), &["-ano", "-p", "TCP"]).await;
+    match listening_pid(&netstat.text(), port) {
+        Some(pid) if system::kill(pid) => Ok(Some(format!("the process listening on port {port} ({pid}) was ended"))),
+        _ => Err(match emulator {
+            Some(emulator) => format!("{} could not be stopped: no console, window or process on port {port} found", emulator.name()),
+            None => format!("the emulator could not be stopped: no window or process on port {port} found"),
+        }),
+    }
+}
+
 /// A running emulator, as `GET /api/emulators` lists it.
 pub struct Found {
     pub emulator: Emulator,
@@ -444,6 +555,15 @@ mod system {
         }
     }
 
+    /// Starts a program or a shortcut (`.lnk`) apart from this one, as Explorer would, through `cmd /C start`.
+    pub fn start(program: &std::path::Path, arguments: &[String]) -> std::io::Result<()> {
+        use std::os::windows::process::CommandExt;
+        let mut command = std::process::Command::new("cmd");
+        command.args(["/C", "start", "\"\""]).arg(program).args(arguments).creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+        command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        command.spawn().map(drop)
+    }
+
     pub fn kill(pid: u32) -> bool {
         unsafe {
             let process = OpenProcess(PROCESS_TERMINATE, 0, pid);
@@ -475,6 +595,10 @@ mod system {
 
     pub fn windows_titled(_title: &str) -> Vec<u64> {
         Vec::new()
+    }
+
+    pub fn start(_program: &std::path::Path, _arguments: &[String]) -> std::io::Result<()> {
+        Err(std::io::Error::other("emulators are started on Windows only"))
     }
 
     pub fn elevated() -> bool {
@@ -540,6 +664,16 @@ mod tests {
         let conf = "bst.installed_images=\"Rvc64,Pie64\"\nbst.instance.Rvc64.status.adb_port=\"5625\"\nbst.instance.Pie64.status.adb_port=\"5635\"\n";
         assert_eq!(bluestacks_address(conf, None), Some("127.0.0.1:5625".into()));
         assert_eq!(bluestacks_address(conf, Some("bst.instance.Pie64.status.adb_port")), Some("127.0.0.1:5635".into()));
+    }
+
+    #[test]
+    fn the_emulator_program_and_its_arguments() {
+        assert_eq!(arguments(r#"-v 1 --title "My MuMu"  x"#), ["-v", "1", "--title", "My MuMu", "x"]);
+        assert_eq!(arguments("\"\""), [""], "a quoted empty word");
+        assert!(arguments("   ").is_empty());
+        assert_eq!(emulator_of(&json!({"connection": {"config": "General"}, "emulator": {"program": "D:\\LDPlayer9\\dnplayer.exe"}})), Some(Emulator::LDPlayer));
+        assert_eq!(emulator_of(&json!({"connection": {"config": "Nox"}, "emulator": {"program": ""}})), Some(Emulator::Nox));
+        assert_eq!(emulator_of(&json!({"connection": {"config": "General"}, "emulator": {"program": "C:\\x\\game.lnk"}})), None);
     }
 
     #[test]

@@ -491,6 +491,7 @@ class RunStore extends Emitter {
   containerAvailable = $state(false); // docker is there to choose one under 设置 → 容器 (DESIGN 9.2)
   touch = $state(false); // touch input from the screenshot panel is allowed (DESIGN 9.3)
   system = $state(""); // the server's system: windows, macos, linux (SPEC 5.5 capabilities)
+  devicePower = $state(false); // the device is started and stopped by the server: container, Waydroid, emulator
   boot: string | null = null;
   streamConnected = false;
 
@@ -531,6 +532,7 @@ class RunStore extends Emitter {
     this.containerAvailable = Boolean(doc.container && doc.container.available);
     this.touch = doc.touch === true;
     if (doc.capabilities && typeof doc.capabilities.system === "string") this.system = doc.capabilities.system;
+    this.devicePower = Boolean(doc.capabilities && doc.capabilities.device_power);
     this.setupHint = doc.setup_hint === true;
     if (!this.streamConnected) this.setRun(doc.run);
     this.emit("state", doc);

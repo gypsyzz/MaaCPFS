@@ -131,13 +131,19 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, start: Star
                 // Waydroid's own address when the settings have none.
                 config["connection"]["address"] = json!(address);
             }),
+            Some("emulator") if config["container"]["start"] == true => emulator::prepare(&profile, &config).await,
+            Some("emulator") => Ok(()),
             Some(_) if config["container"]["start"] == true => {
                 let name = container::name_of(&app, &profile, &config);
                 container::prepare(&app, &profile, &config, &name).await.map(|_| ())
             }
             _ => Ok(()),
         };
-        let what = if device == Some("waydroid") { ("Waydroid", "waydroid") } else { ("the device's container", "container") };
+        let what = match device {
+            Some("waydroid") => ("Waydroid", "waydroid"),
+            Some("emulator") => ("the emulator", "emulator"),
+            _ => ("the device's container", "container"),
+        };
         match prepared {
             Ok(()) => {}
             Err(container::Failure::Cancelled) => {

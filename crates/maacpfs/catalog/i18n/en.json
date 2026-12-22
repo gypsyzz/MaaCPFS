@@ -562,5 +562,17 @@
   "settings.window.keyboard.1": "Seize",
   "settings.window.printwindow_only": "With the window-position mouse input the screenshot method is PrintWindow.",
   "conn.step.window": "Game window",
-  "conn.step.admin": "Administrator rights"
+  "conn.step.admin": "Administrator rights",
+  "settings.section.emulator": "Emulator",
+  "settings.emulator.program": "Emulator program",
+  "settings.emulator.program_help": "The program or shortcut (.exe or .lnk) that starts the emulator; with it set, the emulator can be started before a run and closed after.",
+  "settings.emulator.program_placeholder": "Such as MuMu's MuMuNxMain.exe, or a desktop shortcut",
+  "settings.emulator.args": "Extra arguments",
+  "settings.emulator.args_placeholder": "For a second MuMu instance: -v 1",
+  "settings.emulator.wait": "Longest wait after starting (s)",
+  "settings.emulator.start": "Start the emulator before a run",
+  "settings.emulator.start_help": "Before 一键长草, a single task or 牛杂: when the device does not answer, the emulator is started and the run waits for Android to boot. An update does not start it.",
+  "settings.emulator.stop": "Close the emulator after a run",
+  "settings.emulator.stop_help": "After a run, wait the minutes set; with no new run meanwhile, the emulator's own console closes this instance (BlueStacks and others: its window). Kept running when a timer is about to start.",
+  "post_action.exit_emulator": "Close the emulator"
 }
