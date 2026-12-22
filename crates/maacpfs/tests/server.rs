@@ -59,6 +59,8 @@ fn start_custom(touch: bool, activity_url: &str, copilot_url: &str, change: impl
     let port = listener.local_addr().unwrap().port();
     listener.set_nonblocking(true).unwrap();
     let mut settings = ServerSettings { host: "127.0.0.1".into(), port, touch, activity_url: activity_url.into(), copilot_url: copilot_url.into(), stage_table_urls: vec![format!("{copilot_url}/stage_table.json")], ..ServerSettings::default() };
+    // Never the real servers: a test that updates gives its stand-in.
+    settings.update_sources = maacpfs::server::update::Sources { maa_api: "http://127.0.0.1:9/maa-api".into(), github_api: "http://127.0.0.1:9/github".into(), resource_zip: "http://127.0.0.1:9/main.zip".into(), resource_version: "http://127.0.0.1:9/version.json".into(), ..Default::default() };
     change(&mut settings);
     // Small shells of the page, so the tests do not depend on a build of web/.
     let web = data.path().join("web");
@@ -989,4 +991,225 @@ fn versions_and_links() {
     assert_eq!(about["changelog"]["webui"], format!("{}/releases", env!("CARGO_PKG_REPOSITORY")));
     let keys: Vec<&str> = about["project"].as_array().unwrap().iter().chain(about["maa"].as_array().unwrap()).map(|link| link["key"].as_str().unwrap()).collect();
     assert_eq!(keys, ["source", "changelog", "issues", "maa_site", "maa_docs", "maa_github"]);
+}
+
+/// What the stand-in of the update servers publishes.
+#[derive(Clone, Copy)]
+struct Published {
+    /// Our patched library of v9.9.9.
+    patched: bool,
+    /// A wrong SHA-256 for MAA's package.
+    bad_digest: bool,
+    /// How long ago MAA published v9.9.9.
+    hours_ago: i64,
+}
+
+/// A stand-in for api.maa.plus, GitHub's API and downloads, and MaaResource, with MAA v9.9.9 (the stand-in MaaCore);
+/// its sources for the settings.
+fn fake_updates(published: Arc<std::sync::Mutex<Published>>) -> maacpfs::server::update::Sources {
+    use axum::{extract::Path as UrlPath, http::HeaderMap, response::IntoResponse, routing::get};
+    use maacpfs::server::update::{Sources, sha256_hex, system};
+    use std::io::Write;
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    listener.set_nonblocking(true).unwrap();
+    let core = std::fs::read(common::fake_core()).unwrap();
+    let (suffix, system) = system().unwrap();
+    let package_name = format!("MAA-v9.9.9-{suffix}");
+    let files: Vec<(String, Vec<u8>)> =
+        vec![(maacpfs_core::LIBRARY_FILE.to_owned(), core.clone()), ("resource/version.json".into(), json!({"last_updated": "2026-12-01 00:00:00.000", "activity": {"name": "包里的活动"}}).to_string().into_bytes()), ("resource/tasks/tasks.json".into(), b"{}".to_vec())];
+    let package: Vec<u8> = if suffix.ends_with(".zip") {
+        let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+        for (name, bytes) in &files {
+            zip.start_file(name.as_str(), zip::write::SimpleFileOptions::default()).unwrap();
+            zip.write_all(bytes).unwrap();
+        }
+        zip.finish().unwrap().into_inner()
+    } else {
+        let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
+        for (name, bytes) in &files {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(bytes.len() as u64);
+            header.set_mode(0o644);
+            header.set_cksum();
+            tar.append_data(&mut header, format!("./{name}"), bytes.as_slice()).unwrap();
+        }
+        tar.into_inner().unwrap().finish().unwrap()
+    };
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    gz.write_all(&core).unwrap();
+    let patched = gz.finish().unwrap();
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    for (name, bytes) in [("MaaResource-main/README.md", "x".to_owned()), ("MaaResource-main/resource/version.json", json!({"last_updated": "2026-12-22 10:00:00.000", "activity": {"name": "某活动"}}).to_string()), ("MaaResource-main/resource/tasks/tasks.json", "{}".into())] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(bytes.as_bytes()).unwrap();
+    }
+    let resource = zip.finish().unwrap().into_inner();
+    let (package_digest, patched_digest) = (sha256_hex(&package), sha256_hex(&patched));
+    let (package_size, patched_size) = (package.len(), patched.len());
+    let patched_name = format!("MaaCore-v9.9.9-maacpfs-{system}.gz");
+    let (release_state, stable_state) = (published.clone(), published.clone());
+    let release_base = base.clone();
+    let router = axum::Router::new()
+        .route(
+            "/maa-api/version/stable.json",
+            get(move || async move {
+                let hours = stable_state.lock().unwrap().hours_ago;
+                let at = jiff::Timestamp::now().checked_sub(jiff::SignedDuration::from_hours(hours)).unwrap();
+                axum::Json(json!({"version": "v9.9.9", "details": {"tag_name": "v9.9.9", "published_at": at.to_string()}}))
+            }),
+        )
+        .route(
+            "/maa-api/resource/{*path}",
+            get(|headers: HeaderMap| async move {
+                if headers.get("if-none-match").is_some_and(|tag| tag == "\"t1\"") {
+                    return axum::http::StatusCode::NOT_MODIFIED.into_response();
+                }
+                ([("etag", "\"t1\"")], axum::Json(json!({"SomeTask": {}}))).into_response()
+            }),
+        )
+        .route(
+            "/github/repos/{owner}/{repo}/releases/tags/{tag}",
+            get(move |UrlPath((owner, repo, tag)): UrlPath<(String, String, String)>| {
+                let (state, base, package_name, patched_name) = (*release_state.lock().unwrap(), release_base.clone(), package_name.clone(), patched_name.clone());
+                let (package_digest, patched_digest) = (package_digest.clone(), patched_digest.clone());
+                async move {
+                    match (owner.as_str(), repo.as_str(), tag.as_str()) {
+                        ("MaaAssistantArknights", "MaaAssistantArknights", "v9.9.9") => {
+                            let digest = if state.bad_digest { "0".repeat(64) } else { package_digest };
+                            axum::Json(json!({"assets": [{"name": package_name, "size": package_size, "digest": format!("sha256:{digest}"), "browser_download_url": format!("{base}/files/package")}]})).into_response()
+                        }
+                        ("own", "repo", "maacore-v9.9.9") if state.patched => axum::Json(json!({"assets": [{"name": patched_name, "size": patched_size, "digest": format!("sha256:{patched_digest}"), "browser_download_url": format!("{base}/files/patched")}]})).into_response(),
+                        _ => axum::http::StatusCode::NOT_FOUND.into_response(),
+                    }
+                }
+            }),
+        )
+        .route(
+            "/files/package",
+            get({
+                let package = package.clone();
+                move || async move { package.clone() }
+            }),
+        )
+        .route(
+            "/files/patched",
+            get({
+                let patched = patched.clone();
+                move || async move { patched.clone() }
+            }),
+        )
+        .route("/resource/main.zip", get(move || async move { resource.clone() }))
+        .route("/resource/version.json", get(|| async { axum::Json(json!({"last_updated": "2026-12-22 10:00:00.000"})) }));
+    std::thread::spawn(move || {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        runtime.block_on(async move {
+            let listener = tokio::net::TcpListener::from_std(listener).unwrap();
+            axum::serve(listener, router).await.unwrap();
+        });
+    });
+    Sources { maa_api: format!("{base}/maa-api"), github_api: format!("{base}/github"), maa_repo: "MaaAssistantArknights/MaaAssistantArknights".into(), own_repo: "own/repo".into(), resource_zip: format!("{base}/resource/main.zip"), resource_version: format!("{base}/resource/version.json") }
+}
+
+impl Server {
+    /// Starts an update and waits for its end.
+    fn update(&self, slug: &str, target: &str) -> Value {
+        let started = self.send("POST", &format!("/{slug}/api/update"), json!({"target": target}));
+        assert_eq!(started.status, 200, "{}", started.body);
+        assert_eq!((started.body["kind"].clone(), started.body["label"].clone()), (json!("update"), json!(target)));
+        self.wait_for(slug, "idle")
+    }
+
+    fn has_line(&self, slug: &str, line: &str) -> bool {
+        self.log_texts(slug).iter().any(|text| text == line)
+    }
+}
+
+#[test]
+fn updates_of_maacore_and_the_resources() {
+    let published = Arc::new(std::sync::Mutex::new(Published { patched: true, bad_digest: true, hours_ago: 48 }));
+    let sources = fake_updates(published.clone());
+    let server = start_custom(false, "http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.update_sources = sources);
+    let slug = server.add("张三");
+    let core = server.data.path().join("core");
+    assert_eq!(server.send("POST", &format!("/{slug}/api/update"), json!({"target": "cli"})).body["field"], "target", "maa-cli is gone");
+
+    // A package whose digest does not match is not installed.
+    let ended = server.update(&slug, "core");
+    assert_eq!(ended["exit_code"], 1, "{:?}", server.log_texts(&slug));
+    assert!(server.log_texts(&slug).iter().any(|line| line.starts_with("error update failed: MAA-v9.9.9-") && line.contains("the SHA-256 does not match")), "{:?}", server.log_texts(&slug));
+    assert!(!core.join("current").exists() && !core.join("v9.9.9").exists());
+    assert_eq!(std::fs::read_dir(server.data.path().join("cache/download")).unwrap().count(), 0, "the download is removed");
+
+    // All: MaaCore with its patched library, the changed tasks and MaaResource.
+    published.lock().unwrap().bad_digest = false;
+    let ended = server.update(&slug, "all");
+    assert_eq!(ended["exit_code"], 0, "{:?}", server.log_texts(&slug));
+    for line in ["info the patched library of v9.9.9 is added (SHA-256 checked)", "info MaaCore v9.9.9 is installed", "info changed tasks: 6 of 6 files updated", "info MaaResource updated (2026-12-22 10:00:00.000)", "info update (all): done"] {
+        assert!(server.has_line(&slug, line), "{line}: {:?}", server.log_texts(&slug));
+    }
+    assert_eq!(std::fs::read_to_string(core.join("current")).unwrap(), "v9.9.9");
+    assert!(core.join("v9.9.9").join(maacpfs::server::install::patched_file()).is_file() && core.join("v9.9.9/resource/version.json").is_file());
+    let changed = server.data.path().join("cache/changed/resource");
+    assert!(changed.join("tasks/tasks.json").is_file() && changed.join("global/YoStarEN/resource/tasks/tasks.json").is_file());
+    let versions = server.get(&format!("/{slug}/api/versions")).body;
+    assert_eq!((versions["maa_core"].clone(), versions["resource"].clone(), versions["notes"].clone()), (json!("v9.9.9"), json!({"last_updated": "2026-12-22 10:00:00.000", "activity": "某活动"}), json!([])));
+
+    // Again: nothing new, the changed tasks by ETag.
+    assert_eq!(server.update(&slug, "all")["exit_code"], 0);
+    for line in ["info MaaCore v9.9.9 is the newest", "info changed tasks: up to date", "info MaaResource is up to date (2026-12-22 10:00:00.000)"] {
+        assert!(server.has_line(&slug, line), "{line}: {:?}", server.log_texts(&slug));
+    }
+    // The installed stand-in runs a list.
+    server.set_list(&slug, json!([{"type": "Custom", "name": "等一下", "params": {"task_names": ["Wait"], "sleep_ms": 100}}]));
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
+    assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0, "{:?}", server.log_texts(&slug));
+}
+
+#[test]
+fn a_young_release_waits_for_its_patched_library() {
+    let published = Arc::new(std::sync::Mutex::new(Published { patched: false, bad_digest: false, hours_ago: 1 }));
+    let sources = fake_updates(published.clone());
+    let server = start_custom(false, "http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.update_sources = sources);
+    let slug = server.add("张三");
+    server.install_fake();
+    let core = server.data.path().join("core");
+    std::fs::copy(common::fake_core(), core.join("v0").join(maacpfs::server::install::patched_file())).unwrap();
+    assert_eq!(server.update(&slug, "core")["exit_code"], 0, "{:?}", server.log_texts(&slug));
+    assert!(server.log_texts(&slug).iter().any(|line| line.starts_with("info MaaCore v9.9.9 waits for its patched library (at most until ") && line.ends_with("; v0 stays in use")), "{:?}", server.log_texts(&slug));
+    assert_eq!(std::fs::read_to_string(core.join("current")).unwrap(), "v0");
+    assert!(core.join("v9.9.9").join(maacpfs_core::LIBRARY_FILE).is_file(), "kept unpacked for the next update");
+
+    published.lock().unwrap().patched = true;
+    assert_eq!(server.update(&slug, "core")["exit_code"], 0);
+    for line in ["info MaaCore v9.9.9 is unpacked already", "info the patched library of v9.9.9 is added (SHA-256 checked)", "info MaaCore v9.9.9 is installed"] {
+        assert!(server.has_line(&slug, line), "{line}: {:?}", server.log_texts(&slug));
+    }
+    assert_eq!(std::fs::read_to_string(core.join("current")).unwrap(), "v9.9.9");
+    assert!(core.join("v0").is_dir(), "the version before stays for going back");
+}
+
+#[test]
+fn the_automatic_update() {
+    let published = Arc::new(std::sync::Mutex::new(Published { patched: true, bad_digest: false, hours_ago: 48 }));
+    let sources = fake_updates(published);
+    let server = start_custom(false, "http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.update_sources = sources);
+    let slug = server.add("张三");
+    let state = server.get(&format!("/{slug}/api/state")).body;
+    assert_eq!((state["next_update"].clone(), state["maa_update_failed"].clone()), (Value::Null, json!(false)));
+    let config = server.get(&format!("/{slug}/api/config")).body;
+    server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"updates": {"auto": true, "interval_hours": 24}}, "rev": config["rev"]}));
+    let next = server.get(&format!("/{slug}/api/state")).body["next_update"].clone();
+    let due: jiff::Timestamp = next.as_str().expect("an anchor").parse().unwrap();
+    assert!((due.duration_since(jiff::Timestamp::now()).as_hours() - 24).abs() <= 1, "{next}");
+
+    // The anchor is kept to the second: one later, the moved anchor shows.
+    std::thread::sleep(Duration::from_millis(1100));
+    server.tick(&jiff::ZonedDateTime::now().checked_add(jiff::SignedDuration::from_hours(25)).unwrap());
+    let ended = server.wait_for(&slug, "idle");
+    assert_eq!((ended["kind"].clone(), ended["label"].clone(), ended["exit_code"].clone()), (json!("update"), json!("auto"), json!(0)), "{:?}", server.log_texts(&slug));
+    assert!(server.has_line(&slug, "info automatic update: every 24 h, MaaCore and the resources"));
+    let state = server.get(&format!("/{slug}/api/state")).body;
+    assert_eq!((state["last_auto_update"]["ok"].clone(), state["maa_update_failed"].clone()), (json!(true), json!(false)));
+    assert_ne!(state["next_update"], next, "the anchor moved");
 }

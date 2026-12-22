@@ -1,8 +1,9 @@
 name: Patched MaaCore
 
 # Builds MaaCore of an MAA release with core-patch/ applied (docs/SPEC.md, 9.4), with MAA's own build presets and
-# ready-made dependencies, and keeps the library without debug data as an artifact. Started by hand; a schedule that
-# looks for new MAA releases comes with the program's own updates of MaaCore.
+# ready-made dependencies, and keeps the library without debug data as an artifact. With `publish`, it also puts the
+# library, gzipped, into this repository's release `maacore-<tag>` as `MaaCore-<tag>-maacpfs-linux-x86_64.gz`, where
+# the server's updater takes it (SPEC 4.4); GitHub reports its SHA-256. Started by hand.
 on:
   workflow_dispatch:
     inputs:
@@ -10,6 +11,10 @@ on:
         description: "MAA release tag; empty: the one in core-patch/base"
         required: false
         default: ""
+      publish:
+        description: "Put the library into the release maacore-<tag>"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -60,3 +65,31 @@ jobs:
         with:
           name: MaaCore-${{ env.TAG }}-maacpfs-linux-x86_64
           path: out/
+
+  publish:
+    needs: linux-x64
+    if: inputs.publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          pattern: MaaCore-*-maacpfs-linux-x86_64
+          path: built
+      - name: The release maacore-<tag>
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          folder="$(ls -d built/MaaCore-*-maacpfs-linux-x86_64)"
+          tag="$(sed -n 's/^MAA //p' "$folder/SOURCE")"
+          case "$tag" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "not a release tag: $tag" >&2; exit 1 ;; esac
+          (cd "$folder" && sha256sum -c libMaaCore.so.sha256)
+          asset="MaaCore-$tag-maacpfs-linux-x86_64.gz"
+          gzip -9 -n -c "$folder/libMaaCore.so" > "$asset"
+          if gh release view "maacore-$tag" -R "$REPO" > /dev/null 2>&1; then
+            gh release upload "maacore-$tag" "$asset" --clobber -R "$REPO"
+          else
+            gh release create "maacore-$tag" "$asset" -R "$REPO" --title "MaaCore $tag with the MaaCPFS patch" --notes-file "$folder/SOURCE" --target "$GITHUB_SHA"
+          fi

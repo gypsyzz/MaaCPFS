@@ -1,0 +1,584 @@
+//! Updates of MaaCore and the resources (SPEC 4.4), in place of `maa install`, `maa update` and `maa hot-update`:
+//!
+//! - `core`: the version of `stable.json` (api.maa.plus); MAA's package for this system from its GitHub release,
+//!   checked against the SHA-256 digest GitHub reports, unpacked into `core/<version>/`; our patched library from
+//!   this project's release `maacore-<version>` beside it; then `core/current` switched. While a patched library is
+//!   in use, a release younger than a day waits for its own (SPEC 9.4). The version before stays for going back.
+//! - `hot-update`: the tasks MAA's server changes between releases (`cache/changed/`, six files by ETag, as maa-cli
+//!   fetches them), and MaaResource (`hot/`, GitHub's archive of its main branch when its `version.json` is newer,
+//!   as MAA's GUI takes it), swapped in whole.
+//!
+//! Everything blocks: an update runs on a thread of its own, saying what it does through `say` and giving up when
+//! `stopped` says so.
+
+use std::{
+    fs::File,
+    io::{Read, Write},
+    path::{Component, Path, PathBuf},
+    time::Duration,
+};
+
+use flate2::read::GzDecoder;
+use jiff::Timestamp;
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use super::{doc, install, log::Level, options::parse_version};
+
+/// The largest download accepted: MAA's packages are 190 to 300 MiB.
+const MAX_DOWNLOAD: u64 = 1024 * 1024 * 1024;
+/// How long a release is waited for its patched library.
+const PATCH_WAIT_HOURS: i64 = 24;
+/// The changed tasks are fetched before a run at most this often (maa-cli's check interval).
+pub const CHANGED_INTERVAL: Duration = Duration::from_secs(600);
+/// The six files of the changed tasks: where they are fetched from below `<maa_api>/resource/` and kept below
+/// `cache/changed/resource/` (maa-cli's RESOURCE_TARGETS).
+const CHANGED_TARGETS: [&str; 6] = ["", "platform_diff/iOS/resource", "global/YoStarEN/resource", "global/YoStarJP/resource", "global/YoStarKR/resource", "global/txwy/resource"];
+pub const TARGETS: [&str; 3] = ["hot-update", "core", "all"];
+
+/// Where updates come from; `update_sources` in server.json may change any of them.
+#[derive(Clone, Debug)]
+pub struct Sources {
+    pub maa_api: String,
+    pub github_api: String,
+    pub maa_repo: String,
+    pub own_repo: String,
+    pub resource_zip: String,
+    pub resource_version: String,
+}
+
+impl Default for Sources {
+    fn default() -> Self {
+        Self {
+            maa_api: "https://api.maa.plus/MaaAssistantArknights/api".into(),
+            github_api: "https://api.github.com".into(),
+            maa_repo: "MaaAssistantArknights/MaaAssistantArknights".into(),
+            own_repo: env!("CARGO_PKG_REPOSITORY").trim_start_matches("https://github.com/").into(),
+            resource_zip: "https://github.com/MaaAssistantArknights/MaaResource/archive/refs/heads/main.zip".into(),
+            resource_version: "https://raw.githubusercontent.com/MaaAssistantArknights/MaaResource/main/resource/version.json".into(),
+        }
+    }
+}
+
+impl Sources {
+    pub fn load(stored: &Value) -> Self {
+        let mut sources = Self::default();
+        for (key, value) in [("maa_api", &mut sources.maa_api), ("github_api", &mut sources.github_api), ("maa_repo", &mut sources.maa_repo), ("own_repo", &mut sources.own_repo), ("resource_zip", &mut sources.resource_zip), ("resource_version", &mut sources.resource_version)] {
+            if let Some(text) = stored[key].as_str().filter(|text| !text.is_empty()) {
+                *value = text.trim_end_matches('/').to_owned();
+            }
+        }
+        sources
+    }
+}
+
+/// MAA's package for this system, and the name of the system in our patched library's file.
+pub fn system() -> Option<(&'static str, &'static str)> {
+    Some(match (std::env::consts::OS, std::env::consts::ARCH) {
+        ("linux", "x86_64") => ("linux-x86_64.tar.gz", "linux-x86_64"),
+        ("linux", "aarch64") => ("linux-aarch64.tar.gz", "linux-aarch64"),
+        ("windows", "x86_64") => ("win-x64.zip", "win-x64"),
+        ("windows", "aarch64") => ("win-arm64.zip", "win-arm64"),
+        ("macos", _) => ("macos-runtime-universal.zip", "macos-universal"),
+        _ => return None,
+    })
+}
+
+/// Why an update ended early.
+#[derive(Debug, PartialEq)]
+pub enum Stop {
+    Stopped,
+    Failed(String),
+}
+
+type Step<T> = Result<T, Stop>;
+
+fn failed(text: impl Into<String>) -> Stop {
+    Stop::Failed(text.into())
+}
+
+/// A version tag as MAA writes it (`v6.23.5`, `v6.24.0-beta.1`), safe as a folder name.
+pub fn is_version(text: &str) -> bool {
+    text.starts_with('v') && text.len() <= 64 && text.bytes().all(|byte| byte.is_ascii_alphanumeric() || b".-".contains(&byte)) && parse_version(text).is_some()
+}
+
+pub struct Updater<'a> {
+    pub data: &'a Path,
+    pub sources: &'a Sources,
+    pub say: &'a (dyn Fn(Level, &str) + Sync),
+    pub stopped: &'a (dyn Fn() -> bool + Sync),
+}
+
+fn agent() -> ureq::Agent {
+    ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(30))).timeout_recv_response(Some(Duration::from_secs(60))).timeout_recv_body(Some(Duration::from_secs(3600))).http_status_as_error(false).user_agent(concat!("MaaCPFS/", env!("CARGO_PKG_VERSION"))).build().into()
+}
+
+fn mib(bytes: u64) -> String {
+    format!("{:.0} MiB", bytes as f64 / 1024.0 / 1024.0)
+}
+
+/// A relative path inside an archive, without `..` or a root; None for anything else.
+fn safe_path(path: &Path) -> Option<PathBuf> {
+    let mut clean = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::Normal(name) => clean.push(name),
+            Component::CurDir => {}
+            _ => return None,
+        }
+    }
+    (!clean.as_os_str().is_empty()).then_some(clean)
+}
+
+impl Updater<'_> {
+    fn check(&self) -> Step<()> {
+        if (self.stopped)() { Err(Stop::Stopped) } else { Ok(()) }
+    }
+
+    fn info(&self, text: &str) {
+        (self.say)(Level::Info, text);
+    }
+
+    fn get_json(&self, url: &str, what: &str) -> Step<Option<Value>> {
+        self.check()?;
+        let mut response = agent().get(url).header("Accept", "application/json").call().map_err(|error| failed(format!("{what}: {error}")))?;
+        match response.status().as_u16() {
+            200 => {}
+            404 => return Ok(None),
+            status => return Err(failed(format!("{what}: HTTP {status}"))),
+        }
+        let text = response.body_mut().with_config().limit(16 * 1024 * 1024).read_to_string().map_err(|error| failed(format!("{what}: {error}")))?;
+        serde_json::from_str(&text).map(Some).map_err(|_| failed(format!("{what}: not JSON")))
+    }
+
+    /// The SHA-256 GitHub reports for an asset of a release, with the asset's address; None when the release or the
+    /// asset is not there.
+    fn github_asset(&self, repo: &str, tag: &str, name: &str) -> Step<Option<(String, Option<String>, u64)>> {
+        let url = format!("{}/repos/{repo}/releases/tags/{tag}", self.sources.github_api);
+        let Some(release) = self.get_json(&url, &format!("the release {tag} of {repo}"))? else { return Ok(None) };
+        let Some(asset) = release["assets"].as_array().into_iter().flatten().find(|asset| asset["name"] == name) else { return Ok(None) };
+        let digest = asset["digest"].as_str().and_then(|digest| digest.strip_prefix("sha256:")).filter(|hex| hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())).map(str::to_lowercase);
+        let address = asset["browser_download_url"].as_str().unwrap_or_default().to_owned();
+        Ok(Some((address, digest, asset["size"].as_u64().unwrap_or(0))))
+    }
+
+    /// Downloads to `to`, checking the SHA-256 on the way; progress lines at each quarter of a large file.
+    fn download(&self, url: &str, to: &Path, sha256: &str, size: u64, label: &str) -> Step<()> {
+        self.check()?;
+        if size > 4 * 1024 * 1024 {
+            self.info(&format!("downloading {label} ({})", mib(size)));
+        }
+        let mut response = agent().get(url).call().map_err(|error| failed(format!("{label}: {error}")))?;
+        if response.status() != 200 {
+            return Err(failed(format!("{label}: HTTP {}", response.status())));
+        }
+        if let Some(folder) = to.parent() {
+            std::fs::create_dir_all(folder).map_err(|error| failed(format!("cannot make {}: {error}", folder.display())))?;
+        }
+        let mut file = File::create(to).map_err(|error| failed(format!("cannot write {}: {error}", to.display())))?;
+        let mut reader = response.body_mut().with_config().limit(MAX_DOWNLOAD).reader();
+        let mut hasher = Sha256::new();
+        let (mut done, mut quarter) = (0u64, 0u64);
+        let mut buffer = vec![0u8; 256 * 1024];
+        loop {
+            self.check()?;
+            let read = reader.read(&mut buffer).map_err(|error| failed(format!("{label}: {error}")))?;
+            if read == 0 {
+                break;
+            }
+            hasher.update(&buffer[..read]);
+            file.write_all(&buffer[..read]).map_err(|error| failed(format!("cannot write {}: {error}", to.display())))?;
+            done += read as u64;
+            if size > 4 * 1024 * 1024 && done * 4 / size > quarter && done < size {
+                quarter = done * 4 / size;
+                self.info(&format!("downloading {label}: {}% ({} of {})", quarter * 25, mib(done), mib(size)));
+            }
+        }
+        file.sync_all().map_err(|error| failed(format!("cannot write {}: {error}", to.display())))?;
+        let found = hex(&hasher.finalize());
+        if found != sha256 {
+            return Err(failed(format!("{label}: the SHA-256 does not match the one GitHub reports ({found} instead of {sha256})")));
+        }
+        Ok(())
+    }
+
+    // MaaCore ---------------------------------------------------------------------------------------------------
+
+    /// The `core` target.
+    pub fn core(&self) -> Step<()> {
+        let (package_suffix, system) = system().ok_or_else(|| failed(format!("MAA publishes no package for {} on {}", std::env::consts::OS, std::env::consts::ARCH)))?;
+        let stable = self.get_json(&format!("{}/version/stable.json", self.sources.maa_api), "MAA's version")?.ok_or_else(|| failed("MAA's version: not found"))?;
+        let version = stable["version"].as_str().filter(|version| is_version(version)).ok_or_else(|| failed("MAA's version: no version in stable.json"))?.to_owned();
+        let published = stable["details"]["published_at"].as_str().and_then(|text| text.parse::<Timestamp>().ok());
+        let installed = install::installed(self.data);
+        let current = installed.as_ref().map(|installed| installed.version.clone());
+        let folder = self.data.join("core").join(&version);
+        if current.as_deref() == Some(version.as_str()) {
+            self.info(&format!("MaaCore {version} is the newest"));
+        } else if folder.join(maacpfs_core::LIBRARY_FILE).is_file() {
+            self.info(&format!("MaaCore {version} is unpacked already"));
+        } else {
+            let name = format!("MAA-{version}-{package_suffix}");
+            let (address, digest, size) = self.github_asset(&self.sources.maa_repo, &version, &name)?.ok_or_else(|| failed(format!("{name} is not in MAA's release {version}")))?;
+            let digest = digest.ok_or_else(|| failed(format!("GitHub reports no SHA-256 for {name}; not installed")))?;
+            let download = self.data.join("cache/download").join(&name);
+            let result = self.download(&address, &download, &digest, size, &name).and_then(|()| {
+                self.info(&format!("{name}: SHA-256 checked; unpacking"));
+                self.unpack_package(&download, &folder)
+            });
+            let _ = std::fs::remove_file(&download);
+            result?;
+        }
+        let patched = self.patched_library(&version, system)?;
+        let in_use_patched = installed.as_ref().is_some_and(|installed| installed.patched);
+        if current.as_deref() != Some(version.as_str()) {
+            let young = published.is_some_and(|at| Timestamp::now().duration_since(at).as_hours() < PATCH_WAIT_HOURS);
+            if !patched && in_use_patched && young {
+                let until = published.and_then(|at| at.checked_add(jiff::SignedDuration::from_hours(PATCH_WAIT_HOURS)).ok()).map(|at| at.to_zoned_datetime(jiff::tz::TimeZone::system()).strftime("%Y-%m-%d %H:%M").to_string()).unwrap_or_default();
+                self.info(&format!("MaaCore {version} waits for its patched library (at most until {until}); {} stays in use", current.clone().unwrap_or_default()));
+                self.prune(current.as_deref(), None, Some(&version));
+                return Ok(());
+            }
+            doc::write_atomic(&self.data.join("core/current"), version.as_bytes()).map_err(|error| failed(format!("cannot switch core/current: {error}")))?;
+            self.info(&format!("MaaCore {version} is installed{}", if patched { "" } else { " with MAA's own library: 库存合成 and the crafting of 牛杂 are not available until the patched one is published" }));
+            self.prune(Some(&version), current.as_deref(), None);
+        } else {
+            self.prune(current.as_deref(), None, None);
+        }
+        Ok(())
+    }
+
+    /// Our patched library beside MAA's: true when it is there (now or already). Not published yet is no failure.
+    fn patched_library(&self, version: &str, system: &str) -> Step<bool> {
+        let folder = self.data.join("core").join(version);
+        let target = folder.join(install::patched_file());
+        if target.is_file() {
+            return Ok(true);
+        }
+        let name = format!("MaaCore-{version}-maacpfs-{system}.gz");
+        let Some((address, digest, size)) = self.github_asset(&self.sources.own_repo, &format!("maacore-{version}"), &name)? else {
+            self.info(&format!("the patched library of {version} is not published yet"));
+            return Ok(false);
+        };
+        let digest = digest.ok_or_else(|| failed(format!("GitHub reports no SHA-256 for {name}; not installed")))?;
+        let download = self.data.join("cache/download").join(&name);
+        let result = self.download(&address, &download, &digest, size, &name).and_then(|()| {
+            let partial = folder.join(format!("{}.partial", install::patched_file()));
+            let mut input = GzDecoder::new(File::open(&download).map_err(|error| failed(format!("{name}: {error}")))?);
+            let mut output = File::create(&partial).map_err(|error| failed(format!("cannot write {}: {error}", partial.display())))?;
+            std::io::copy(&mut (&mut input).take(MAX_DOWNLOAD), &mut output).map_err(|error| failed(format!("{name}: {error}")))?;
+            output.sync_all().map_err(|error| failed(format!("cannot write {}: {error}", partial.display())))?;
+            std::fs::rename(&partial, &target).map_err(|error| failed(format!("cannot write {}: {error}", target.display())))
+        });
+        let _ = std::fs::remove_file(&download);
+        result?;
+        self.info(&format!("the patched library of {version} is added (SHA-256 checked)"));
+        Ok(true)
+    }
+
+    /// MAA's package into `folder`, through `<folder>.partial` so that a folder that exists is complete.
+    fn unpack_package(&self, archive: &Path, folder: &Path) -> Step<()> {
+        let partial = folder.with_extension("partial");
+        let _ = std::fs::remove_dir_all(&partial);
+        std::fs::create_dir_all(&partial).map_err(|error| failed(format!("cannot make {}: {error}", partial.display())))?;
+        let name = archive.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
+        let result = if name.ends_with(".zip") { self.unpack_zip(archive, &partial, None) } else { self.unpack_tar_gz(archive, &partial) };
+        if let Err(error) = result {
+            let _ = std::fs::remove_dir_all(&partial);
+            return Err(error);
+        }
+        if !partial.join(maacpfs_core::LIBRARY_FILE).is_file() {
+            let _ = std::fs::remove_dir_all(&partial);
+            return Err(failed(format!("{name} holds no {}", maacpfs_core::LIBRARY_FILE)));
+        }
+        let _ = std::fs::remove_dir_all(folder);
+        std::fs::rename(&partial, folder).map_err(|error| failed(format!("cannot make {}: {error}", folder.display())))
+    }
+
+    fn unpack_tar_gz(&self, archive: &Path, into: &Path) -> Step<()> {
+        let file = File::open(archive).map_err(|error| failed(format!("{}: {error}", archive.display())))?;
+        let mut tar = tar::Archive::new(GzDecoder::new(file));
+        for entry in tar.entries().map_err(|error| failed(format!("the package cannot be read: {error}")))? {
+            self.check()?;
+            let mut entry = entry.map_err(|error| failed(format!("the package cannot be read: {error}")))?;
+            let path = entry.path().map_err(|error| failed(format!("the package cannot be read: {error}")))?.into_owned();
+            let kind = entry.header().entry_type();
+            if kind.is_dir() && safe_path(&path).is_none() {
+                continue; // `./`
+            }
+            let Some(relative) = safe_path(&path) else {
+                return Err(failed(format!("the package holds a path outside its folder ({}); not installed", path.display())));
+            };
+            let target = into.join(&relative);
+            if kind.is_dir() {
+                std::fs::create_dir_all(&target).map_err(|error| failed(format!("cannot make {}: {error}", target.display())))?;
+            } else if kind.is_file() {
+                if let Some(parent) = target.parent() {
+                    std::fs::create_dir_all(parent).map_err(|error| failed(format!("cannot make {}: {error}", parent.display())))?;
+                }
+                let mut output = File::create(&target).map_err(|error| failed(format!("cannot write {}: {error}", target.display())))?;
+                std::io::copy(&mut entry, &mut output).map_err(|error| failed(format!("the package cannot be read: {error}")))?;
+                #[cfg(unix)]
+                if entry.header().mode().is_ok_and(|mode| mode & 0o111 != 0) {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755));
+                }
+            } else {
+                return Err(failed(format!("the package holds a link or a special file ({}); not installed", path.display())));
+            }
+        }
+        Ok(())
+    }
+
+    /// A zip archive into `into`; with `only`, the entries below that folder of the archive, without it.
+    fn unpack_zip(&self, archive: &Path, into: &Path, only: Option<&Path>) -> Step<()> {
+        let file = File::open(archive).map_err(|error| failed(format!("{}: {error}", archive.display())))?;
+        let mut zip = zip::ZipArchive::new(file).map_err(|error| failed(format!("the archive cannot be read: {error}")))?;
+        for index in 0..zip.len() {
+            self.check()?;
+            let mut entry = zip.by_index(index).map_err(|error| failed(format!("the archive cannot be read: {error}")))?;
+            let Some(path) = entry.enclosed_name() else {
+                return Err(failed(format!("the archive holds a path outside its folder ({}); not used", entry.name_raw().escape_ascii())));
+            };
+            let relative = match only {
+                Some(prefix) => match path.strip_prefix(prefix) {
+                    Ok(rest) if !rest.as_os_str().is_empty() => rest.to_owned(),
+                    _ => continue,
+                },
+                None => path,
+            };
+            if relative.file_name().is_some_and(|name| name == ".gitignore") {
+                continue;
+            }
+            let target = into.join(&relative);
+            if entry.is_dir() {
+                std::fs::create_dir_all(&target).map_err(|error| failed(format!("cannot make {}: {error}", target.display())))?;
+            } else if entry.is_symlink() {
+                return Err(failed(format!("the archive holds a link ({}); not used", relative.display())));
+            } else {
+                if let Some(parent) = target.parent() {
+                    std::fs::create_dir_all(parent).map_err(|error| failed(format!("cannot make {}: {error}", parent.display())))?;
+                }
+                let mut output = File::create(&target).map_err(|error| failed(format!("cannot write {}: {error}", target.display())))?;
+                std::io::copy(&mut entry, &mut output).map_err(|error| failed(format!("the archive cannot be read: {error}")))?;
+                #[cfg(unix)]
+                if entry.unix_mode().is_some_and(|mode| mode & 0o111 != 0) {
+                    use std::os::unix::fs::PermissionsExt;
+                    let _ = std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Keeps the version in use, the one before it and one that waits for its patched library; removes the others
+    /// and what an update cut short left.
+    fn prune(&self, current: Option<&str>, before: Option<&str>, waiting: Option<&str>) {
+        let core = self.data.join("core");
+        let Ok(entries) = std::fs::read_dir(&core) else { return };
+        let mut kept: Vec<String> = Vec::new();
+        // The one before: given, else the newest other complete version.
+        let mut others: Vec<String> = Vec::new();
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if !entry.path().is_dir() {
+                continue;
+            }
+            if name.ends_with(".partial") {
+                let _ = std::fs::remove_dir_all(entry.path());
+            } else if Some(name.as_str()) == current || Some(name.as_str()) == waiting {
+                kept.push(name);
+            } else if is_version(&name) {
+                others.push(name);
+            }
+        }
+        others.sort_by_key(|name| std::cmp::Reverse(parse_version(name)));
+        let before = before.map(str::to_owned).or_else(|| others.first().cloned());
+        for name in others {
+            if Some(&name) != before.as_ref() {
+                let _ = std::fs::remove_dir_all(core.join(&name));
+                self.info(&format!("removed MaaCore {name}"));
+            }
+        }
+    }
+
+    // Resources -------------------------------------------------------------------------------------------------
+
+    /// The `hot-update` target: the changed tasks, then MaaResource.
+    pub fn hot_update(&self) -> Step<()> {
+        let (updated, problems) = self.changed_tasks();
+        for problem in &problems {
+            (self.say)(Level::Warn, &format!("changed tasks: {problem}"));
+        }
+        self.check()?;
+        if problems.len() < CHANGED_TARGETS.len() {
+            self.info(&if updated == 0 { "changed tasks: up to date".to_owned() } else { format!("changed tasks: {updated} of {} files updated", CHANGED_TARGETS.len()) });
+        }
+        self.maa_resource()
+    }
+
+    /// The six files of the changed tasks by ETag; how many changed, and the problems.
+    pub fn changed_tasks(&self) -> (usize, Vec<String>) {
+        let base = self.data.join("cache/changed/resource");
+        let (mut updated, mut problems) = (0, Vec::new());
+        for target in CHANGED_TARGETS {
+            if (self.stopped)() {
+                break;
+            }
+            let url = if target.is_empty() { format!("{}/resource/tasks.json", self.sources.maa_api) } else { format!("{}/resource/{target}/tasks.json", self.sources.maa_api) };
+            let file = base.join(target).join("tasks/tasks.json");
+            let tag_file = file.with_extension("json.etag");
+            let mut request = agent().get(&url);
+            if file.is_file()
+                && let Ok(tag) = std::fs::read_to_string(&tag_file)
+            {
+                request = request.header("If-None-Match", tag.trim());
+            }
+            let mut response = match request.call() {
+                Ok(response) => response,
+                Err(error) => {
+                    problems.push(format!("{}: {error}", if target.is_empty() { "tasks.json" } else { target }));
+                    continue;
+                }
+            };
+            match response.status().as_u16() {
+                304 => continue,
+                200 => {}
+                status => {
+                    problems.push(format!("{}: HTTP {status}", if target.is_empty() { "tasks.json" } else { target }));
+                    continue;
+                }
+            }
+            let tag = response.headers().get("etag").and_then(|value| value.to_str().ok()).map(str::to_owned);
+            let Ok(text) = response.body_mut().with_config().limit(64 * 1024 * 1024).read_to_string() else {
+                problems.push(format!("{}: the answer could not be read", if target.is_empty() { "tasks.json" } else { target }));
+                continue;
+            };
+            if !serde_json::from_str::<Value>(&text).is_ok_and(|parsed| parsed.is_object()) {
+                problems.push(format!("{}: not a task file", if target.is_empty() { "tasks.json" } else { target }));
+                continue;
+            }
+            if doc::write_atomic(&file, text.as_bytes()).is_err() {
+                problems.push(format!("cannot write {}", file.display()));
+                continue;
+            }
+            match tag {
+                Some(tag) => {
+                    let _ = doc::write_atomic(&tag_file, tag.as_bytes());
+                }
+                None => {
+                    let _ = std::fs::remove_file(&tag_file);
+                }
+            }
+            updated += 1;
+        }
+        let _ = doc::write_json(&self.data.join("cache/changed/checked.json"), &json!({"at": Timestamp::now().to_string()}));
+        (updated, problems)
+    }
+
+    fn maa_resource(&self) -> Step<()> {
+        let remote = self.get_json(&self.sources.resource_version, "MaaResource's version")?.ok_or_else(|| failed("MaaResource's version: not found"))?;
+        let remote = remote["last_updated"].as_str().filter(|text| !text.is_empty()).ok_or_else(|| failed("MaaResource's version: no last_updated"))?.to_owned();
+        let hot = self.data.join("hot");
+        let local = doc::read_json(&hot.join("resource/version.json")).ok().and_then(|found| found["last_updated"].as_str().map(str::to_owned)).unwrap_or_default();
+        if !local.is_empty() && remote <= local {
+            self.info(&format!("MaaResource is up to date ({local})"));
+            return Ok(());
+        }
+        let download = self.data.join("cache/download/MaaResource-main.zip");
+        self.check()?;
+        self.info("downloading MaaResource");
+        let fetched = (|| -> Step<()> {
+            let mut response = agent().get(&self.sources.resource_zip).call().map_err(|error| failed(format!("MaaResource: {error}")))?;
+            if response.status() != 200 {
+                return Err(failed(format!("MaaResource: HTTP {}", response.status())));
+            }
+            std::fs::create_dir_all(download.parent().expect("a folder")).map_err(|error| failed(format!("cannot make the download folder: {error}")))?;
+            let mut file = File::create(&download).map_err(|error| failed(format!("cannot write {}: {error}", download.display())))?;
+            let mut reader = response.body_mut().with_config().limit(MAX_DOWNLOAD).reader();
+            let mut buffer = vec![0u8; 256 * 1024];
+            loop {
+                self.check()?;
+                let read = reader.read(&mut buffer).map_err(|error| failed(format!("MaaResource: {error}")))?;
+                if read == 0 {
+                    break;
+                }
+                file.write_all(&buffer[..read]).map_err(|error| failed(format!("cannot write {}: {error}", download.display())))?;
+            }
+            Ok(())
+        })();
+        let partial = self.data.join("hot.partial");
+        let result = fetched.and_then(|()| {
+            let _ = std::fs::remove_dir_all(&partial);
+            self.unpack_zip(&download, &partial.join("resource"), Some(Path::new("MaaResource-main/resource")))
+        });
+        let _ = std::fs::remove_file(&download);
+        if let Err(error) = result {
+            let _ = std::fs::remove_dir_all(&partial);
+            return Err(error);
+        }
+        if !partial.join("resource/version.json").is_file() {
+            let _ = std::fs::remove_dir_all(&partial);
+            return Err(failed("MaaResource: the archive holds no resource/version.json"));
+        }
+        let old = self.data.join("hot.old");
+        let _ = std::fs::remove_dir_all(&old);
+        if hot.exists() {
+            std::fs::rename(&hot, &old).map_err(|error| failed(format!("cannot replace {}: {error}", hot.display())))?;
+        }
+        if let Err(error) = std::fs::rename(&partial, &hot) {
+            let _ = std::fs::rename(&old, &hot);
+            return Err(failed(format!("cannot replace {}: {error}", hot.display())));
+        }
+        let _ = std::fs::remove_dir_all(&old);
+        self.info(&format!("MaaResource updated ({remote})"));
+        Ok(())
+    }
+
+    /// The `all` target: MaaCore, then the resources; the second runs also when the first failed.
+    pub fn all(&self) -> Step<()> {
+        let core = self.core();
+        if core == Err(Stop::Stopped) {
+            return core;
+        }
+        if let Err(Stop::Failed(reason)) = &core {
+            (self.say)(Level::Error, &format!("MaaCore: {reason}"));
+        }
+        let hot = self.hot_update();
+        match (core, hot) {
+            (_, Err(Stop::Stopped)) => Err(Stop::Stopped),
+            (Err(Stop::Failed(_)), Ok(())) => Err(failed("the MaaCore part failed")),
+            (_, hot) => hot,
+        }
+    }
+}
+
+/// Whether the changed tasks were fetched less than `CHANGED_INTERVAL` ago.
+pub fn changed_fresh(data: &Path) -> bool {
+    doc::read_json(&data.join("cache/changed/checked.json")).ok().and_then(|checked| checked["at"].as_str()?.parse::<Timestamp>().ok()).is_some_and(|at| Timestamp::now().duration_since(at).as_secs() < CHANGED_INTERVAL.as_secs() as i64 && at <= Timestamp::now())
+}
+
+fn hex(bytes: &[u8]) -> String {
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+/// The SHA-256 of bytes as lowercase hex (for the tests' releases).
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    hex(&Sha256::digest(bytes))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn versions_and_paths() {
+        assert!(is_version("v6.23.5") && is_version("v6.24.0-beta.1"));
+        assert!(!is_version("6.23.5") && !is_version("v6.23") && !is_version("v6.23.5/..") && !is_version("v1.2.3-a/b"));
+        assert_eq!(safe_path(Path::new("./resource/x.json")), Some(PathBuf::from("resource/x.json")));
+        assert_eq!(safe_path(Path::new("../x")), None);
+        assert_eq!(safe_path(Path::new("/etc/x")), None);
+        assert_eq!(safe_path(Path::new("./")), None);
+        assert!(system().is_some());
+    }
+}

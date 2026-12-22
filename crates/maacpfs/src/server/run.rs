@@ -17,6 +17,7 @@ use super::{
     profile::{Profile, RunInfo},
     render::{self, ProfileFolders},
     resource::{self, ItemTable},
+    scheduler, update,
 };
 use crate::{
     engine::{self, Event, Options, Phase},
@@ -150,6 +151,20 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, start: Star
                 return;
             }
         }
+        // The tasks MAA's server changes between releases, as maa-cli fetches them before a run (at most every 10 min).
+        if !update::changed_fresh(&app.data) {
+            let (data, sources, watched) = (app.data.clone(), app.settings.update_sources.clone(), profile.clone());
+            let fetched = tokio::task::spawn_blocking(move || {
+                let stopped = || stop_requested(&watched);
+                update::Updater { data: &data, sources: &sources, say: &|_, _| {}, stopped: &stopped }.changed_tasks()
+            })
+            .await;
+            if let Ok((_, problems)) = fetched
+                && !problems.is_empty()
+            {
+                profile.say(Level::Warn, &format!("the changed tasks could not be fetched ({}); the ones from before are used", problems.join("; ")));
+            }
+        }
         // Our task files next, from the resource as it is now: the plan loads their folder only when it exists.
         let (installation, client_type, layer) = (context.installation.clone(), context.client_type.clone(), folders.resource.clone());
         let written = tokio::task::spawn_blocking(move || generated::write(&layer, &installation, &client_type, permits)).await;
@@ -163,6 +178,76 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, start: Star
         }
         let plan = render::plan(&config, library, &context.installation, &folders, start.tasks);
         drive(&app, &profile, plan, options, context).await;
+    });
+    Ok(object)
+}
+
+/// Whether 停止 was asked for the profile's run.
+pub fn stop_requested(profile: &Profile) -> bool {
+    profile.active.lock().expect("active lock").as_ref().is_some_and(|active| active.stop_requested)
+}
+
+/// `POST /api/update` and the automatic update: a run of kind `update` that holds the installation alone (SPEC 4.4).
+/// `opening`: a first line (the automatic update says that it is one); `auto`: its result is kept for the settings.
+pub fn start_update(app: &Arc<App>, profile: &Arc<Profile>, target: &str, label: &str, opening: Option<&str>, auto: bool) -> ApiResult<Value> {
+    if !update::TARGETS.contains(&target) {
+        return Err(ApiError::invalid(format!("target must be one of {}", update::TARGETS.join(", ")), "target"));
+    }
+    {
+        let mut active = profile.active.lock().expect("active lock");
+        if active.is_some() {
+            return Err(ApiError::conflict("a run is already active"));
+        }
+        let lock = app.install.exclusive()?;
+        *active = Some(Active { engine: None, stop_requested: false, _lock: lock });
+    }
+    let seq = profile.log.lock().expect("log lock").last_seq();
+    profile.set_state(|run| {
+        *run = RunInfo { state: "running", kind: Some("update"), label: label.to_owned(), started_at: Some(now_iso()), ..RunInfo::default() };
+    });
+    if let Some(line) = opening {
+        profile.say(Level::Info, line);
+    }
+    profile.say(Level::Info, &format!("update ({target})"));
+    let object = profile.run_object();
+    let (app, profile, target) = (app.clone(), profile.clone(), target.to_owned());
+    tokio::spawn(async move {
+        let (data, sources, worker, which) = (app.data.clone(), app.settings.update_sources.clone(), profile.clone(), target.clone());
+        let result = tokio::task::spawn_blocking(move || {
+            let say = |level: Level, text: &str| worker.say(level, text);
+            let stopped = || stop_requested(&worker);
+            let updater = update::Updater { data: &data, sources: &sources, say: &say, stopped: &stopped };
+            match which.as_str() {
+                "core" => updater.core(),
+                "hot-update" => updater.hot_update(),
+                _ => updater.all(),
+            }
+        })
+        .await;
+        let code = match result {
+            Ok(Ok(())) => {
+                profile.say(Level::Info, &format!("update ({target}): done"));
+                Some(0)
+            }
+            Ok(Err(update::Stop::Stopped)) => {
+                profile.say(Level::Warn, "update stopped; what was not finished is left as it was");
+                None
+            }
+            Ok(Err(update::Stop::Failed(reason))) => {
+                profile.say(Level::Error, &format!("update failed: {reason}"));
+                Some(1)
+            }
+            Err(_) => {
+                profile.say(Level::Error, "update failed: the updater ended abnormally");
+                Some(1)
+            }
+        };
+        scheduler::update_ended(&profile, &app.boot, auto, code == Some(0), seq);
+        finish(&app, &profile, "update", code).await;
+        // Every page shows the versions again: the installation is shared.
+        for listed in app.listed() {
+            listed.emit("versions", json!({}));
+        }
     });
     Ok(object)
 }
@@ -350,6 +435,7 @@ pub fn stop(profile: &Profile) -> Value {
     match asked {
         None => return profile.run_object(),
         Some(Some(engine)) => engine.stop(),
+        Some(None) if profile.run_info().kind == Some("update") => profile.say(Level::Warn, "stopping the update"),
         Some(None) => profile.say(Level::Warn, "stopped before the worker started"),
     }
     let object = profile.run_object();

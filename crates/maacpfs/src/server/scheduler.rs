@@ -97,6 +97,7 @@ pub async fn tick(app: &Arc<App>, now: &ZonedDateTime) {
         tick_deferred(app, &profile, now).await;
         tick_timer(app, &profile, now).await;
         super::container::tick(app, &profile, now).await;
+        tick_update(app, &profile, now).await;
     }
 }
 
@@ -216,6 +217,101 @@ pub async fn run(app: Arc<App>) {
     loop {
         tick(&app, &ZonedDateTime::now()).await;
         tokio::time::sleep(INTERVAL).await;
+    }
+}
+
+// Automatic updates (maa-webui DESIGN 10) ---------------------------------------------------------------------------
+
+fn now_second() -> String {
+    iso(&ZonedDateTime::now())
+}
+
+fn parse_time(value: &Value) -> Option<ZonedDateTime> {
+    value.as_str()?.parse::<jiff::Timestamp>().ok().map(|at| at.to_zoned_datetime(jiff::tz::TimeZone::system()))
+}
+
+/// `next_update` in the state: the anchor plus the interval, null while automatic updates are off.
+pub fn next_update(profile: &Profile, config: &Value) -> Option<String> {
+    if config["updates"]["auto"] != true {
+        return None;
+    }
+    let anchor = parse_time(profile.state.lock().expect("state lock").get("update_anchor"))?;
+    let hours = config["updates"]["interval_hours"].as_i64().unwrap_or(24);
+    anchor.checked_add(hours.hours()).ok().map(|due| iso(&due))
+}
+
+/// `maa_update_failed` in the state: the last automatic update failed and no update has succeeded since.
+pub fn maa_update_failed(profile: &Profile) -> bool {
+    let state = profile.state.lock().expect("state lock");
+    let last = state.get("last_auto_update");
+    if last["ok"] != false {
+        return false;
+    }
+    match (parse_time(&last["at"]), parse_time(state.get("last_update_ok_at"))) {
+        (Some(at), Some(ok)) => ok < at,
+        _ => true,
+    }
+}
+
+/// Switching automatic updates on sets a new anchor, switching them off drops it; on without an anchor (an older
+/// state.json, a config edited by hand) starts counting now.
+pub fn updates_switched(profile: &Profile, config: &Value) {
+    let mut state = profile.state.lock().expect("state lock");
+    let auto = config["updates"]["auto"] == true;
+    let anchored = !state.get("update_anchor").is_null();
+    if auto && !anchored {
+        state.set("update_anchor", json!(now_second()));
+    } else if !auto && anchored {
+        state.set("update_anchor", Value::Null);
+    }
+}
+
+/// An update run has ended: after an automatic one the anchor moves to now and its result is kept; after any that
+/// succeeded, when.
+pub fn update_ended(profile: &Profile, boot: &str, auto: bool, ok: bool, seq: u64) {
+    let failed_before = maa_update_failed(profile);
+    {
+        let mut state = profile.state.lock().expect("state lock");
+        if ok {
+            state.set("last_update_ok_at", json!(now_second()));
+        }
+        if auto {
+            let started = profile.run_info().started_at.clone().unwrap_or_else(now_second);
+            state.set("update_anchor", json!(now_second()));
+            state.set("last_auto_update", json!({"at": started, "ok": ok, "boot": boot, "seq": seq}));
+        }
+    }
+    if failed_before != maa_update_failed(profile) {
+        profile.emit("webui", json!({}));
+    }
+}
+
+/// The automatic update when it is due, the profile idle and no timer deferred; while another profile uses the
+/// installation it waits, with one line for the whole wait.
+async fn tick_update(app: &Arc<App>, profile: &Arc<Profile>, now: &ZonedDateTime) {
+    let config = profile.store.lock().await.config().clone();
+    if config["updates"]["auto"] != true {
+        return;
+    }
+    let anchor = parse_time(profile.state.lock().expect("state lock").get("update_anchor"));
+    let Some(anchor) = anchor else {
+        updates_switched(profile, &config);
+        return;
+    };
+    let hours = config["updates"]["interval_hours"].as_i64().unwrap_or(24);
+    if anchor.checked_add(hours.hours()).is_ok_and(|due| *now < due) || !profile.is_idle() || profile.deferred.lock().expect("deferred lock").is_some() {
+        return;
+    }
+    let line = format!("automatic update: every {hours} h, MaaCore and the resources");
+    match super::run::start_update(app, profile, "all", "auto", Some(&line), true) {
+        Ok(_) => profile.update_waiting.store(false, std::sync::atomic::Ordering::SeqCst),
+        Err(error) if error.status == 409 && error.message != "a run is already active" => {
+            if !profile.update_waiting.swap(true, std::sync::atomic::Ordering::SeqCst) {
+                let reason = error.message.split(';').next().unwrap_or_default().to_owned();
+                profile.say(Level::Warn, &format!("automatic update: waiting, {reason}"));
+            }
+        }
+        Err(_) => {}
     }
 }
 

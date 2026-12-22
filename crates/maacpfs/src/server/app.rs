@@ -35,7 +35,7 @@ use super::{
     run::{self, Start},
     scheduler, stagedrops, stock,
     store::{self, TASK_TYPES},
-    versions, waydroid,
+    update, versions, waydroid,
 };
 
 pub const MAX_PROFILES: usize = 32;
@@ -58,6 +58,8 @@ pub struct ServerSettings {
     pub stage_table_urls: Vec<String>,
     /// docker, for the device's container (DESIGN 9.2).
     pub docker: String,
+    /// Where updates of MaaCore and the resources come from (`update_sources`).
+    pub update_sources: update::Sources,
     /// waydroid and systemd-run, for the preset Waydroid (DESIGN 9.5).
     pub waydroid: String,
     pub systemd_run: String,
@@ -77,6 +79,7 @@ impl Default for ServerSettings {
             copilot_url: copilot::DEFAULT_URL.into(),
             stage_table_urls: stagedrops::DEFAULT_URLS.iter().map(|url| (*url).to_owned()).collect(),
             docker: "docker".into(),
+            update_sources: update::Sources::default(),
             waydroid: "waydroid".into(),
             systemd_run: "systemd-run".into(),
             containers: BTreeMap::new(),
@@ -106,6 +109,7 @@ impl ServerSettings {
                 }
             }
             settings.containers = stored["containers"].as_object().into_iter().flatten().filter_map(|(slug, name)| name.as_str().filter(|name| container::is_name(name)).map(|name| (slug.clone(), name.to_owned()))).collect();
+            settings.update_sources = update::Sources::load(&stored["update_sources"]);
             if let Some(urls) = stored["stage_table_urls"].as_array() {
                 settings.stage_table_urls = urls.iter().filter_map(|url| url.as_str().map(str::to_owned)).collect();
             }
@@ -233,15 +237,16 @@ impl App {
         let stop_at = container::planned_stop(profile).filter(|_| configured).map(|at| at.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string());
         let container = json!({"configured": configured, "available": device::resolve(&self.settings.docker).is_some(), "stop_at": stop_at});
         let capabilities = self.capabilities(profile, &config);
+        let (next_update, update_failed) = (scheduler::next_update(profile, &config), scheduler::maa_update_failed(profile));
         let state = profile.state.lock().expect("state lock");
         json!({
             "boot": self.boot,
             "version": env!("CARGO_PKG_VERSION"),
             "run": profile.run_object(),
             "next_timer": next_timer,
-            "next_update": null,
+            "next_update": next_update,
             "last_auto_update": state.get("last_auto_update"),
-            "maa_update_failed": false,
+            "maa_update_failed": update_failed,
             "webui_latest": null,
             "container": container,
             "touch": self.settings.touch,
@@ -472,10 +477,13 @@ async fn put_config(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>,
     let change = store.update_config(&body["config"], rev, true)?;
     let answer = store.config_doc();
     drop(store);
-    if let Some(change) = change
-        && change.old["container"]["name"] != change.new["container"]["name"]
-    {
-        container::changed(&profile, &change.new["container"]["name"]);
+    if let Some(change) = change {
+        if change.old["container"]["name"] != change.new["container"]["name"] {
+            container::changed(&profile, &change.new["container"]["name"]);
+        }
+        if change.old["updates"]["auto"] != change.new["updates"]["auto"] {
+            scheduler::updates_switched(&profile, &change.new);
+        }
     }
     Ok(axum::Json(answer).into_response())
 }
@@ -786,6 +794,15 @@ async fn about(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> A
     Ok(axum::Json(versions::about()).into_response())
 }
 
+/// `POST /api/update`: `{"target": "hot-update|core|all"}` starts a run of kind `update`.
+async fn update_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    let body = body(&bytes)?;
+    doc::object(&body, "", Some(&["target"]), &["target"])?;
+    let target = body["target"].as_str().unwrap_or_default();
+    Ok(axum::Json(run::start_update(&app, &profile, target, target, None, false)?).into_response())
+}
+
 async fn stop_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     Ok(axum::Json(run::stop(&profile)).into_response())
@@ -997,6 +1014,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/{slug}/api/copilot/summary", get(copilot_summary))
         .route("/{slug}/api/containers", get(containers))
         .route("/{slug}/api/versions", get(versions))
+        .route("/{slug}/api/update", post(update_request))
         .route("/{slug}/api/about", get(about))
         .route("/{slug}/api/connection/test", post(connection_test))
         .route("/{slug}/api/screenshot.png", get(screenshot))
