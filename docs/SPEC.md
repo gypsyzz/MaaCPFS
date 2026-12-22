@@ -394,7 +394,7 @@ Written again: of the backend's 12,100 lines of Python about 9,000, in Rust (the
 | M1 | Engine, Linux | worker and protocol, tasks handed to MaaCore, callbacks, log lines, stop and pause, with MAA's own library; comparison runs | done |
 | M2 | Patched MaaCore, Linux | our crafting code as C++, the few changed lines, the patch number, the build job for x86-64, dry runs, then real crafting | done |
 | M3 | Server and page, Linux | every path of the API, store, scheduler, profiles, 牛杂, 自动战斗, updates of both libraries, the page written again in Svelte, the comparison test, `migrate`  | done |
-| M4 | App and packages, Linux | Tauri window and tray, first run, remote access and password, own updates, AppImage, `.deb`, headless install | |
+| M4 | App and packages, Linux | Tauri window and tray, first run, remote access and password, own updates, AppImage, `.deb`, headless install  done |
 | M5 | Windows | process control and paths, emulator configs, extras, find it for me, start and stop per emulator, the Windows client, the patched library | |
 | M6 | macOS | PlayCover, Mac emulators, the app bundle and its permissions, the patched library | |
 
@@ -418,6 +418,15 @@ M3 was checked against maa-webui, in a browser and partly live:
 - CI by hand on Linux, Windows and macOS.
 
 Not seen yet in M3: an automatic update and a timed run started by the scheduler for real, and Waydroid or a docker container started and stopped for real (stand-ins only).
+
+M4 was checked on this machine, on its GNOME desktop and in GitHub Actions:
+- **Password and remote access**: HTTP tests as another device (another Host): the redirect to the login, a wrong password, the hold after five, the session cookie, log out, the local settings refused; listening on every address with this machine's LAN addresses accepted. The login page, the local settings (every section, the restart) and the first run in a headless browser, both languages.
+- **Own update**: a copy of the program marked as a `tar.gz` install and a stand-in release with its digest: downloaded, checked, the old program kept, the new one started in its place with the same arguments.
+- **The app** on a private X display (Xvnc): the window on its own server, the server's restart, the page that says why the server did not start, a second start handing over to the first, the local settings in their own window. On the GNOME desktop (Ubuntu's AppIndicator extension), the tray's menu driven over D-Bus: a profile's line, switching off all timers, the start with the system on and off, the settings window, Quit ending the app, its server and its icon.
+- **Packages**: the release workflow, started by hand, built the `tar.gz`, the AppImage and the `.deb` for x86-64 and aarch64 on Ubuntu 22.04. The x86-64 `tar.gz` installed into a scratch home (its program needs glibc 2.34); the first AppImage ended at its start because the tray's library did not load against its own GLib, which Tauri's bundler now bundles (the tray is declared in `tauri.conf.json`, section 6); the AppImage built since runs on this newer desktop, with its tray, and quits from it.
+- CI by hand on Linux, Windows and macOS.
+
+Not seen yet in M4: the AppImage's own update from a real release (no `vX.Y.Z` release exists yet), the aarch64 packages running, the tray on desktops other than GNOME, a phone scanning the QR codes. Not built: the first run does not show MaaCore's size before its download, and does not find or download adb (with M5, where MAA's own package brings adb).
 
 The code is built and tested on all three systems from the start, with a stand-in for MaaCore (`crates/fake-maacore`). GitHub Actions runs this when started by hand, once a milestone is done, not on every push; in between, the tests, `cargo fmt` and clippy run on Linux before each commit. Windows and macOS with the real game need testers: a Windows PC with MuMu, LDPlayer, BlueStacks or the game's Windows client, and an Apple Silicon Mac with PlayCover.
 
