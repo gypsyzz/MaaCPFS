@@ -204,7 +204,7 @@ async fn tick_deferred(app: &Arc<App>, profile: &Arc<Profile>, now: &ZonedDateTi
         // Another run started before this tick: the timer's ordinary busy rules apply.
         profile.deferred.lock().expect("deferred lock").take();
         fire(app, profile, &hhmm, now, None).await;
-    } else if now >= &deadline {
+    } else if *now >= deadline {
         profile.deferred.lock().expect("deferred lock").take();
         profile.say(Level::Warn, &format!("timer {hhmm}: dropped, the update is still running after {DEFER_LIMIT_MINUTES} min"));
     }
