@@ -28,7 +28,7 @@ MaaCPFS（MAA Cross-Platform Full Stack）是围绕 [MaaCore](https://github.com
 | M2 | MaaCore 补丁（Linux） | 完成 |
 | M3 | 服务和网页（Linux） | 完成 |
 | M4 | 应用和安装包（Linux） | 完成：0.1.1 起 Linux 部分完成 |
-| M5 | Windows | 0.1.2 起提供测试版，尚未在真实电脑上试用 |
+| M5 | Windows | 0.1.2 起提供测试版，正在真实电脑上试用 |
 | M6 | macOS | |
 
 Linux 和 Windows 的编译和测试在 GitHub Actions 上进行，测试使用一个假的 MaaCore（有 Mac 可供试用后再加回 macOS）；每个里程碑完成时手动运行一次，而不是每次推送都运行。

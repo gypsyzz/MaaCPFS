@@ -28,7 +28,7 @@ The design is in [docs/SPEC.md](docs/SPEC.md).
 | M2 | Patched MaaCore (Linux) | done |
 | M3 | Server and page (Linux) | done |
 | M4 | App and packages (Linux) | done: the Linux side is complete with 0.1.1 |
-| M5 | Windows | test builds since 0.1.2, not yet tried on a real PC |
+| M5 | Windows | test builds since 0.1.2, being tried on a real PC |
 | M6 | macOS | |
 
 Linux and Windows are built and tested on GitHub Actions, with a stand-in for MaaCore (macOS again once there is a Mac to test on); it is started by hand when a milestone is done, not on every push.
