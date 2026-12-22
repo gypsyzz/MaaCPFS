@@ -1,0 +1,22 @@
+{
+  "name": "maacpfs-web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "The page of MaaCPFS: Svelte 5 and TypeScript, built by Vite into static files the server carries.",
+  "license": "AGPL-3.0-only",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "test": "vitest run",
+    "check": "svelte-check --tsconfig ./tsconfig.json --fail-on-warnings"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
+    "svelte": "5.63.0",
+    "svelte-check": "4.8.2",
+    "typescript": "5.9.3",
+    "vite": "8.4.5",
+    "vitest": "5.1.2"
+  }
+}

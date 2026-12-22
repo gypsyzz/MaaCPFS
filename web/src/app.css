@@ -1,0 +1,3156 @@
+/* The page of MaaCPFS, carried over from maa-webui's app.css: laid out like the MAA desktop GUI. Light and dark follow the system or 界面设置. System fonts only. */
+
+:root {
+  color-scheme: light dark;
+  --topbar-h: 46px;
+  --gap: 14px;
+  --radius: 4px;
+  --font: system-ui, -apple-system, "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC", "Source Han Sans SC", "WenQuanYi Micro Hei", "Droid Sans Fallback", sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, "SF Mono", Menlo, "Noto Sans Mono CJK SC", "DejaVu Sans Mono", monospace;
+
+  --bg: #ffffff;
+  --bg-sunken: #f5f6f8;
+  --region: #fafafa;
+  --band: #f0f1f3;
+  --input-bg: #ffffff;
+  --border: #e0e0e0;
+  --border-strong: #c9ccd1;
+  --text: #212121;
+  --text-2: #5f6368;
+  --text-3: #9aa0a6;
+  --primary: #326cf3;
+  --primary-hover: #2558d6;
+  --primary-soft: #eaf0fe;
+  --primary-line: #b8cdfb;
+  --success: #1e9e52;
+  --success-soft: #e8f5ec;
+  --warn: #b86e00;
+  --warn-soft: #fff6e5;
+  --warn-line: #f0d29a;
+  --danger: #d93847;
+  --danger-soft: #fdecee;
+  --log-time: #9aa0a6;
+  --log-debug: #8a9099;
+  --log-warn: #c46c00;
+  --log-error: #d93847;
+  --shadow: 0 6px 24px rgba(0, 0, 0, 0.14);
+  --backdrop: rgba(0, 0, 0, 0.32);
+}
+
+/* 界面设置 → 主题: <html data-theme> is system, light or dark (the gateway's pages have none: they follow the system).
+   The dark colours stand here twice, for the system's choice and for the user's; a test keeps the two the same. */
+:root[data-theme="light"] {
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #1e1e1e;
+  --bg-sunken: #171717;
+  --region: #232323;
+  --band: #2b2b2b;
+  --input-bg: #262626;
+  --border: #3a3a3a;
+  --border-strong: #4a4a4a;
+  --text: #e4e4e4;
+  --text-2: #b3b3b3;
+  --text-3: #7d7d7d;
+  --primary: #4a82f6;
+  --primary-hover: #6797f8;
+  --primary-soft: #1f2b44;
+  --primary-line: #34508a;
+  --success: #4cc27b;
+  --success-soft: #1c3326;
+  --warn: #f0a443;
+  --warn-soft: #3a2c14;
+  --warn-line: #6b5124;
+  --danger: #ff6b76;
+  --danger-soft: #3d1f23;
+  --log-time: #7d7d7d;
+  --log-debug: #8a8a8a;
+  --log-warn: #f0a443;
+  --log-error: #ff6b76;
+  --shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+  --backdrop: rgba(0, 0, 0, 0.55);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1e1e1e;
+    --bg-sunken: #171717;
+    --region: #232323;
+    --band: #2b2b2b;
+    --input-bg: #262626;
+    --border: #3a3a3a;
+    --border-strong: #4a4a4a;
+    --text: #e4e4e4;
+    --text-2: #b3b3b3;
+    --text-3: #7d7d7d;
+    --primary: #4a82f6;
+    --primary-hover: #6797f8;
+    --primary-soft: #1f2b44;
+    --primary-line: #34508a;
+    --success: #4cc27b;
+    --success-soft: #1c3326;
+    --warn: #f0a443;
+    --warn-soft: #3a2c14;
+    --warn-line: #6b5124;
+    --danger: #ff6b76;
+    --danger-soft: #3d1f23;
+    --log-time: #7d7d7d;
+    --log-debug: #8a8a8a;
+    --log-warn: #f0a443;
+    --log-error: #ff6b76;
+    --shadow: 0 8px 28px rgba(0, 0, 0, 0.5);
+    --backdrop: rgba(0, 0, 0, 0.55);
+  }
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  font-size: 14px;
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.5 var(--font);
+}
+
+[hidden] {
+  display: none !important;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+a {
+  color: var(--primary);
+}
+
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+input[type="checkbox"],
+input[type="radio"] {
+  accent-color: var(--primary);
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  flex: none;
+}
+
+.icon {
+  display: block;
+  flex: none;
+}
+
+.spacer {
+  flex: 1 1 auto;
+}
+
+.muted {
+  color: var(--text-2);
+}
+
+.error-text {
+  color: var(--danger);
+}
+
+/* Top bar ------------------------------------------------------------------------------------------------------- */
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  display: flex;
+  align-items: stretch;
+  height: var(--topbar-h);
+  padding: 0 16px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+}
+
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 170px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* MAA_WEBUI_NAME: which instance this page belongs to. With an instance selector it links there. */
+.instance-name {
+  max-width: 12em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 1px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+a.instance-name {
+  text-decoration: none;
+}
+
+a.instance-name:hover {
+  color: var(--primary);
+  border-color: var(--primary-line);
+  background: var(--primary-soft);
+}
+
+.tabs {
+  display: flex;
+  flex: 1 1 auto;
+  justify-content: center;
+}
+
+.tab {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 1 220px;
+  padding: 0 16px;
+  color: var(--text);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.tab:hover {
+  color: var(--primary);
+}
+
+.tab[aria-current="page"] {
+  color: var(--primary);
+}
+
+.tab[aria-current="page"]::after {
+  content: "";
+  position: absolute;
+  left: 8%;
+  right: 8%;
+  bottom: -1px;
+  height: 2px;
+  background: var(--primary);
+}
+
+.topbar-status {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  min-width: 170px;
+}
+
+/* The timer switch (DESIGN 12.4): words and a knob, not colour alone. ------------------------------------------- */
+.timer-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 30px;
+  padding: 2px 10px 2px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 15px;
+  background: var(--bg);
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.timer-switch:hover:not(:disabled) {
+  border-color: var(--primary);
+}
+
+.timer-switch:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.timer-switch:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.timer-switch[data-busy="true"] {
+  cursor: progress;
+}
+
+.timer-switch-track {
+  position: relative;
+  flex: none;
+  width: 30px;
+  height: 18px;
+  border-radius: 9px;
+  background: var(--primary);
+  transition: background 0.15s ease;
+}
+
+.timer-switch-knob {
+  position: absolute;
+  top: 2px;
+  left: 14px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  transition: left 0.15s ease;
+}
+
+.timer-switch[data-on="false"] {
+  color: var(--warn);
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+}
+
+.timer-switch[data-on="false"] .timer-switch-track {
+  background: var(--text-3);
+}
+
+.timer-switch[data-on="false"] .timer-switch-knob {
+  left: 2px;
+}
+
+.next-timer.timers-off {
+  color: var(--warn);
+}
+
+/* The quiet label of the top row (DESIGN 11, 13): a new web UI version, or a failed automatic MAA update. Grey, a thin
+   border and a small arrow; never the warning or danger colours. */
+.update-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px 0 7px;
+  border: 1px solid var(--border-strong);
+  border-radius: 13px;
+  color: var(--text-2);
+  font-size: 12px;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.update-label[hidden] {
+  display: none;
+}
+
+.update-label:hover {
+  color: var(--text);
+  border-color: var(--text-3);
+}
+
+.update-label:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.save-state {
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: nowrap;
+}
+
+.save-state[data-state="failed"] {
+  color: var(--danger);
+}
+
+.run-badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 360px;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: 13px;
+  background: var(--region);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.run-badge .dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-3);
+  flex: none;
+}
+
+.run-badge[data-state="running"] .dot,
+.run-badge[data-state="starting"] .dot {
+  background: var(--success);
+  box-shadow: 0 0 0 3px var(--success-soft);
+}
+
+.run-badge[data-state="stopping"] .dot,
+.run-badge[data-state="paused"] .dot {
+  background: var(--warn);
+}
+
+.badge-time {
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+
+/* Page layout --------------------------------------------------------------------------------------------------- */
+
+.app {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(300px, 31%);
+  gap: var(--gap);
+  height: calc(100vh - var(--topbar-h));
+  height: calc(100dvh - var(--topbar-h));
+  padding: var(--gap) 20px 18px;
+}
+
+.app[data-view="settings"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.app[data-view="settings"] .side {
+  display: none;
+}
+
+.boot-message {
+  margin: 40px auto;
+  text-align: center;
+  color: var(--text-2);
+}
+
+.view {
+  display: none;
+  min-height: 0;
+  min-width: 0;
+}
+
+.view.active {
+  display: grid;
+  gap: var(--gap);
+}
+
+.view-farm {
+  grid-template-columns: 250px minmax(0, 1fr);
+}
+
+.view-farm.with-hint {
+  grid-template-rows: auto minmax(0, 1fr);
+}
+
+/* The first-visit hint (DESIGN 11): over both columns of 一键长草 until a device has answered. */
+.setup-hint {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--primary-line);
+  border-radius: var(--radius);
+  background: var(--primary-soft);
+  color: var(--text);
+}
+
+.setup-hint[hidden] {
+  display: none;
+}
+
+.setup-hint > .icon {
+  flex: none;
+  color: var(--primary);
+}
+
+.setup-hint-text {
+  flex: 1 1 14em;
+  margin: 0;
+  min-width: 0;
+}
+
+.setup-hint-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: none;
+  margin-left: auto;
+}
+
+.view-niuza {
+  grid-template-columns: 240px minmax(0, 1fr);
+}
+
+.view-settings {
+  grid-template-columns: 180px minmax(0, 1fr);
+}
+
+.col,
+.side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  min-width: 0;
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+.panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.panel-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.type-tag {
+  font-size: 12px;
+  font-family: var(--mono);
+  white-space: nowrap;
+}
+
+.sub-title {
+  margin: 18px 0 10px;
+  padding-bottom: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-2);
+  border-bottom: 1px solid var(--border);
+}
+
+.empty {
+  margin: 16px;
+  color: var(--text-3);
+  text-align: center;
+}
+
+/* Buttons and inputs ---------------------------------------------------------------------------------------------- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 30px;
+  padding: 4px 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn:hover:not(:disabled) {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.btn-primary {
+  background: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--primary-hover);
+  border-color: var(--primary-hover);
+  color: #fff;
+}
+
+.btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+.btn-danger:hover:not(:disabled) {
+  filter: brightness(1.08);
+  border-color: var(--danger);
+  color: #fff;
+}
+
+.btn-quiet {
+  border-color: transparent;
+  color: var(--text-2);
+}
+
+.btn-small {
+  min-height: 26px;
+  padding: 2px 10px;
+  font-size: 13px;
+}
+
+.btn-start {
+  align-self: center;
+  min-width: 150px;
+  min-height: 52px;
+  padding: 8px 28px;
+  font-size: 16px;
+  font-weight: 600;
+  border-radius: 6px;
+}
+
+.btn-start.is-stop {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.btn-start.is-stop:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+  flex: none;
+}
+
+.icon-btn:hover:not(:disabled) {
+  color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.icon-btn:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.input {
+  width: 100%;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--input-bg);
+  color: var(--text);
+}
+
+.input:hover {
+  border-color: var(--primary-line);
+}
+
+.input:focus {
+  border-color: var(--primary);
+  outline: none;
+  box-shadow: 0 0 0 2px var(--primary-soft);
+}
+
+.input:disabled {
+  opacity: 0.55;
+}
+
+.input[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+
+select.input {
+  padding-right: 4px;
+}
+
+textarea.input {
+  min-height: 60px;
+  resize: vertical;
+  line-height: 1.45;
+}
+
+.input-number {
+  max-width: 160px;
+}
+
+/* A duration (DESIGN 6.1): an hour box and a minute box, each with its two arrows. */
+.duration {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+}
+
+.duration-part {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.input-spin {
+  width: 52px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.timer-time {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.timer-time.off {
+  opacity: 0.6;
+}
+
+.input-hm {
+  width: auto;
+  min-width: 60px;
+  font-variant-numeric: tabular-nums;
+}
+
+.mono {
+  font-family: var(--mono);
+  font-size: 12.5px;
+}
+
+.check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 26px;
+  cursor: pointer;
+}
+
+.check-small {
+  font-size: 12px;
+  gap: 6px;
+  color: var(--text-2);
+}
+
+/* Segmented control (常规设置 / 高级设置 like the GUI) ---------------------------------------------------------------- */
+
+.segmented {
+  display: flex;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.seg {
+  flex: 1 1 0;
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 0;
+  border-left: 1px solid var(--border-strong);
+  background: var(--bg);
+  color: var(--text);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.seg:first-child {
+  border-left: 0;
+}
+
+.seg:hover {
+  color: var(--primary);
+}
+
+.seg.active {
+  color: var(--primary);
+  background: var(--primary-soft);
+  box-shadow: inset 0 0 0 1px var(--primary);
+}
+
+.seg:focus-visible {
+  outline-offset: -3px;
+}
+
+.segmented-buttons .seg:active {
+  background: var(--primary-soft);
+}
+
+/* 一键长草: task list ------------------------------------------------------------------------------------------------ */
+
+.task-panel {
+  flex: 1 1 auto;
+  background: var(--region);
+}
+
+.task-scroll {
+  flex: 1 1 auto;
+  min-height: 80px;
+  overflow: auto;
+  padding: 8px;
+}
+
+.task-list,
+.entry-group-list,
+.ordered,
+.steps,
+.notes {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.task-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 32px;
+  margin-bottom: 2px;
+  padding: 0 2px 0 0;
+  border-radius: var(--radius);
+  background: var(--region);
+  user-select: none;
+}
+
+.task-row:hover {
+  background: var(--band);
+}
+
+.task-row.selected {
+  background: var(--primary-soft);
+}
+
+.task-row input[type="checkbox"] {
+  margin: 0 4px 0 0;
+}
+
+.task-row.off .task-name {
+  color: var(--text-2);
+}
+
+.task-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 2px;
+  border: 0;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.task-row .gear {
+  width: 28px;
+  height: 28px;
+  color: var(--text-3);
+}
+
+.task-row .gear.active {
+  color: var(--primary);
+}
+
+.grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius);
+  background: none;
+  color: var(--text-3);
+  cursor: grab;
+  touch-action: none;
+  flex: none;
+}
+
+.grip:hover {
+  color: var(--text);
+}
+
+.sorting,
+.sorting * {
+  cursor: grabbing !important;
+}
+
+.task-row.dragging,
+.ordered-row.dragging {
+  position: relative;
+  z-index: 2;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+
+.warn-mark {
+  color: var(--warn);
+  display: inline-flex;
+}
+
+.task-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 4px 6px;
+  border-top: 1px solid var(--border);
+}
+
+.task-tools .tool-add {
+  color: var(--primary);
+}
+
+.task-panel .segmented-buttons {
+  margin: 0 8px 8px;
+}
+
+.post-action {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+
+.post-action label {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.post-action select {
+  max-width: 220px;
+  text-align: center;
+}
+
+/* 一键长草: settings of the selected task ------------------------------------------------------------------------------ */
+
+.settings-panel {
+  flex: 1 1 auto;
+}
+
+.settings-panel > .segmented {
+  margin: 10px 12px 0;
+}
+
+.settings-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 14px 16px;
+}
+
+.run-once {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--region);
+}
+
+/* Generic form ---------------------------------------------------------------------------------------------------- */
+
+.form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-width: 720px;
+  container-type: inline-size;
+}
+
+.field {
+  display: grid;
+  grid-template-columns: minmax(7em, 36%) minmax(0, 1fr);
+  column-gap: 14px;
+  row-gap: 3px;
+  align-items: center;
+}
+
+.field > .field-label {
+  grid-column: 1;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.field > .field-control {
+  grid-column: 2;
+  min-width: 0;
+}
+
+.field > .help,
+.field > .field-error,
+.field > .field-drops,
+.field > .field-note,
+.field > .field-extra {
+  grid-column: 2;
+}
+
+.field-bool > .check {
+  grid-column: 1 / -1;
+  align-items: flex-start;
+}
+
+.field-bool > .check input {
+  margin-top: 3px;
+}
+
+.field-bool > .help,
+.field-bool > .field-error {
+  grid-column: 1 / -1;
+  padding-left: 24px;
+}
+
+/* A number in the row of its tick box (`beside`): one grid for both, so help and errors go under the whole row. The row is
+   as high without the number, so ticking the box only adds the help. */
+.field.has-beside {
+  grid-template-columns: minmax(7em, 36%) auto minmax(0, 1fr);
+}
+
+.field.has-beside > .check {
+  grid-area: 1 / 1;
+  align-items: center;
+  min-height: 32px;
+}
+
+.field.has-beside > .check input {
+  margin-top: 0;
+}
+
+.field.field-beside {
+  display: contents;
+}
+
+.field.field-beside > .field-label {
+  grid-area: 1 / 2;
+  padding-top: 0;
+}
+
+.field.field-beside > .field-control {
+  grid-area: 1 / 3;
+}
+
+.field.has-beside > .help,
+.field.field-beside > .help,
+.field.field-beside > .field-error {
+  grid-column: 1 / -1;
+  padding-left: 24px;
+}
+
+.field-text,
+.field-list,
+.field-int_list,
+.field.field-drops,
+.field-readonly,
+.field-multi,
+.field-ordered_multi {
+  align-items: start;
+}
+
+.field-text > .field-label,
+.field-list > .field-label,
+.field-int_list > .field-label,
+.field.field-drops > .field-label,
+.field-multi > .field-label,
+.field-ordered_multi > .field-label {
+  padding-top: 5px;
+}
+
+@container (max-width: 440px) {
+  .field {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .field > .field-label,
+  .field > .field-control,
+  .field > .help,
+  .field > .field-error,
+  .field > .field-drops,
+  .field > .field-note,
+  .field > .field-extra {
+    grid-column: 1;
+  }
+
+  .field > .field-label {
+    padding-top: 0;
+  }
+
+  .field.has-beside {
+    grid-template-columns: minmax(0, 1fr) auto auto;
+  }
+}
+
+.help {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-2);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+details.help summary {
+  cursor: pointer;
+  list-style-position: inside;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+details.help[open] .help-preview {
+  display: none;
+}
+
+.help-more {
+  display: inline;
+  white-space: pre-line;
+}
+
+.field-error {
+  margin: 0;
+  font-size: 12px;
+  color: var(--danger);
+}
+
+/* A warning under a field that never blocks (the stage that will not work today). */
+.field-note {
+  margin: 0;
+  font-size: 12px;
+  color: var(--warn);
+  overflow-wrap: anywhere;
+}
+
+/* What the stage drops and how many of it are in the depot, as the GUI's stage tip (a line; a 指定材料 row is .field). */
+p.field-drops {
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+/* A part of that line (one item of the stage table, the event's text): it wraps inside only when it is wider than the field. */
+p.field-drops .drop-part {
+  display: inline-block;
+}
+
+.field-extra {
+  justify-self: start;
+}
+
+/* The stage field's own suggestion list: a datalist cannot end a row with a muted number. */
+.suggest-wrap {
+  position: relative;
+}
+
+.suggest-wrap > .input {
+  display: block;
+  padding-right: 30px;
+}
+
+.suggest-button {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-2);
+  cursor: pointer;
+}
+
+.suggest-button:hover {
+  color: var(--primary);
+}
+
+.suggest {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 2px);
+  right: 0;
+  left: 0;
+  max-height: min(320px, 55vh);
+  margin: 0;
+  padding: 4px 0;
+  overflow-y: auto;
+  list-style: none;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+
+.suggest.suggest-up {
+  top: auto;
+  bottom: calc(100% + 2px);
+}
+
+.suggest > li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-height: 32px;
+  padding: 6px 10px;
+  cursor: pointer;
+}
+
+.suggest > li:hover,
+.suggest > li.active {
+  background: var(--primary-soft);
+}
+
+.suggest-value {
+  flex: none;
+}
+
+.suggest-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.suggest-end {
+  flex: none;
+  margin-left: auto;
+  color: var(--text-3);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+}
+
+.ordered {
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--region);
+  padding: 3px;
+}
+
+.ordered-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+  padding-right: 2px;
+  border-radius: var(--radius);
+}
+
+.ordered-row:hover {
+  background: var(--band);
+}
+
+.ordered-row.off .check span {
+  color: var(--text-2);
+}
+
+.ordered-row .icon-btn {
+  width: 26px;
+  height: 26px;
+}
+
+.list-adder {
+  display: flex;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+/* The 干员培养 plan list (DESIGN 6.5) and the other operator lists (6.6): label, help and control in one column, one
+   compact entry per operator. */
+.field-oper_plans,
+.field-oper_skills,
+.field-oper_support {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+}
+
+.field-oper_plans > .field-label,
+.field-oper_plans > .field-control,
+.field-oper_plans > .help,
+.field-oper_skills > .field-label,
+.field-oper_skills > .field-control,
+.field-oper_skills > .help,
+.field-oper_support > .field-label,
+.field-oper_support > .field-control,
+.field-oper_support > .help {
+  grid-column: 1;
+}
+
+.oper-plans {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.plan-add {
+  display: flex;
+  gap: 6px;
+}
+
+.plan-add > .suggest-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.plan-add > .btn {
+  flex: none;
+}
+
+.plan-empty {
+  padding: 2px 0;
+}
+
+.plan-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.plan-row {
+  padding: 2px 6px 6px 2px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--region);
+}
+
+.plan-row.plan-kept {
+  border-color: var(--warn-line);
+  background: var(--warn-soft);
+}
+
+.plan-row.dragging {
+  position: relative;
+  z-index: 2;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+
+.plan-head {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+}
+
+.plan-num {
+  flex: none;
+  min-width: 1.6em;
+  color: var(--text-2);
+  font-variant-numeric: tabular-nums;
+}
+
+.plan-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-head > .icon-btn {
+  width: 26px;
+  height: 26px;
+}
+
+.plan-goals {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px 6px;
+  padding-left: 22px;
+}
+
+.plan-goal {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.plan-goal-label {
+  font-size: 12px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.plan-goal > .input {
+  min-height: 28px;
+  padding: 2px 2px 2px 4px;
+}
+
+.plan-row > .field-note,
+.plan-raw {
+  margin-left: 22px;
+}
+
+.plan-raw {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text-2);
+}
+
+.plan-tools {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* Narrow column or phone: 精英化 and 技能基础等级 on one line, the three skills on the next. */
+@container (max-width: 440px) {
+  .plan-goals {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    padding-left: 0;
+  }
+
+  .plan-goal-elite,
+  .plan-goal-skill_level {
+    grid-column: span 3;
+  }
+
+  .plan-goal-m1,
+  .plan-goal-m2,
+  .plan-goal-m3 {
+    grid-column: span 2;
+  }
+
+  .plan-row > .field-note,
+  .plan-raw {
+    margin-left: 0;
+  }
+}
+
+/* Operators with a skill or 助战 each (DESIGN 6.6): the plan list's rows, the setting at the end of the row. */
+.oper-row .oper-extra {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.oper-row .oper-extra > .input {
+  min-height: 26px;
+  width: auto;
+  padding: 1px 2px 1px 4px;
+}
+
+.oper-row > .field-note {
+  margin-left: 22px;
+}
+
+/* 指定材料 (DESIGN 6.7): the material, then its quantity under it. */
+.drops-control {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.drops-count {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.drops-count > .input-number {
+  width: 9em;
+}
+
+/* A field shown, never edited, and the read-only summary of a task type that cannot be added any more (DESIGN 6.1). */
+.readonly-value,
+.readonly-list dd {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.readonly-list {
+  display: grid;
+  grid-template-columns: minmax(7em, 36%) minmax(0, 1fr);
+  gap: 8px 14px;
+  margin: 0;
+}
+
+.readonly-list dt {
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.readonly-list dd {
+  margin: 0;
+}
+
+@container (max-width: 440px) {
+  .readonly-list {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 2px;
+  }
+
+  .readonly-list dd {
+    margin-bottom: 8px;
+  }
+}
+
+/* 抄作业 Copilot (DESIGN 7.3): the code box, the list of 作业 and what each says of itself. */
+.copilot {
+  margin-top: 14px;
+  max-width: 720px;
+  container-type: inline-size;
+}
+
+.copilot > .sub-title {
+  margin-top: 0;
+}
+
+.copilot-load > .input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.copilot > .help {
+  margin: 4px 0 0;
+}
+
+.copilot-status {
+  margin: 6px 0 0;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.copilot-list {
+  margin-top: 8px;
+}
+
+.copilot-stage {
+  flex: none;
+  max-width: 45%;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.copilot-raid {
+  flex: none;
+  font-size: 13px;
+}
+
+.copilot-summary {
+  margin: 2px 0 0 22px;
+  font-size: 13px;
+}
+
+.copilot-summary > p {
+  margin: 3px 0 0;
+}
+
+.copilot-line {
+  display: flex;
+  gap: 8px;
+  overflow-wrap: anywhere;
+}
+
+.copilot-key {
+  flex: none;
+  color: var(--text-2);
+}
+
+.copilot-details {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--text-2);
+}
+
+.copilot-id {
+  font-size: 12px;
+}
+
+.copilot-mode {
+  margin: 6px 0 0;
+}
+
+/* Which task of the list an entry of 自动战斗 shares its settings with, and on that task in the list (DESIGN 7.4). */
+.niuza-shared {
+  margin: 8px 0 0;
+}
+
+.farm-shared {
+  margin: 0 0 8px;
+}
+
+.niuza-start-note {
+  flex: 1 1 auto;
+  margin: 0;
+  font-size: 13px;
+  text-align: right;
+}
+
+@container (max-width: 440px) {
+  .copilot-summary,
+  .oper-row > .field-note {
+    margin-left: 0;
+  }
+}
+
+/* Log and screenshot ------------------------------------------------------------------------------------------------ */
+
+.log-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+}
+
+/* The head row stays one line: the status gives way (ellipsis, its full text as tooltip), never the title or 清空. */
+.log-panel .panel-title {
+  flex: none;
+}
+
+.log-status {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--warn);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.log-clear {
+  flex: none;
+}
+
+.log-body {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+}
+
+.log-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding: 6px 10px 10px;
+  overscroll-behavior: contain;
+}
+
+.log-empty {
+  margin: 10px 0;
+  color: var(--text-3);
+  font-size: 13px;
+}
+
+.log-lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.log-line {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: 10px;
+  padding: 2px 0;
+}
+
+.log-time {
+  color: var(--log-time);
+  font-variant-numeric: tabular-nums;
+}
+
+.log-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.log-debug .log-text {
+  color: var(--log-debug);
+}
+
+.log-warn .log-text {
+  color: var(--log-warn);
+}
+
+.log-error .log-text {
+  color: var(--log-error);
+  font-weight: 600;
+}
+
+.log-jump {
+  position: absolute;
+  right: 14px;
+  bottom: 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border: 1px solid var(--primary-line);
+  border-radius: 13px;
+  background: var(--bg);
+  color: var(--primary);
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: var(--shadow);
+}
+
+.log-compact {
+  height: 260px;
+  flex: none;
+  margin-top: 12px;
+}
+
+.shot-panel {
+  flex: none;
+  container-type: inline-size;
+}
+
+.shot-panel:not(.open) .panel-head {
+  border-bottom: 0;
+}
+
+.shot-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 4px;
+  border: 0;
+  background: none;
+  cursor: pointer;
+}
+
+.shot-toggle .icon {
+  transition: transform 0.15s ease;
+}
+
+.shot-toggle[aria-expanded="true"] .icon {
+  transform: rotate(90deg);
+}
+
+.shot-body {
+  padding: 8px;
+}
+
+.shot-image {
+  display: block;
+  width: 100%;
+  max-height: 38vh;
+  object-fit: contain;
+  background: var(--bg-sunken);
+  border-radius: var(--radius);
+}
+
+/* The size of a 16:9 picture (.shot-image). */
+.shot-off {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 38vh;
+  padding: 12px;
+  background: #000;
+  color: #c8c8c8;
+  font-size: 14px;
+  text-align: center;
+  border-radius: var(--radius);
+}
+
+.shot-off[hidden] {
+  display: none;
+}
+
+.shot-message {
+  margin: 6px 4px;
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+/* Touch input (MAA_WEBUI_TOUCH, 仅查看 unticked): the picture takes the gestures, the page does not scroll. */
+.shot-frame {
+  position: relative;
+}
+
+.shot-frame.interactive .shot-image {
+  cursor: crosshair;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.shot-mark {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  margin: -11px 0 0 -11px;
+  border: 2px solid var(--primary);
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.shot-mark.show {
+  animation: shot-mark 0.8s ease-out;
+}
+
+@keyframes shot-mark {
+  from {
+    opacity: 1;
+    transform: scale(0.6);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.4);
+  }
+}
+
+/* The head row: toggle, 暂停 / 继续, the hint in the free width, 返回键, 仅查看, refresh. Its height never changes and it
+   never wraps, so neither does the picture's place: the hint has at most two lines, within the height of the refresh
+   button. */
+.shot-head {
+  gap: 6px;
+}
+
+.shot-toggle {
+  flex: none;
+}
+
+.shot-head > .check {
+  flex: none;
+  white-space: nowrap;
+}
+
+.shot-note {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.shot-hint {
+  display: -webkit-box;
+  margin: 0;
+  font-size: 12px;
+  line-height: 14px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+}
+
+.shot-hint[hidden],
+.shot-panel:not(.open) .shot-hint:not(.error-text) {
+  display: none;
+}
+
+.shot-pause,
+.shot-back {
+  flex: none;
+}
+
+.shot-pause-left {
+  font-variant-numeric: tabular-nums;
+}
+
+.shot-pause[hidden],
+.shot-pause-left[hidden],
+.shot-back[hidden] {
+  display: none;
+}
+
+/* A panel of the three columns or of a phone: the pause button shows only its text. */
+@container (max-width: 440px) {
+  .shot-pause > .icon {
+    display: none;
+  }
+}
+
+/* Short of room, when the row would overflow or a hint would be cut (shot.js, fit), in this order: less space around
+   and inside the controls, less still, then the title's text is hidden whole, never cut (it stays the toggle's name).
+   Only then is a hint cut to two lines. 返回键 keeps its ◁ and its text. */
+.shot-head.tight {
+  gap: 4px;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+.shot-head.tight .shot-toggle {
+  gap: 4px;
+  padding: 2px;
+}
+
+.shot-head.tight > .check,
+.shot-head.tight .shot-pause,
+.shot-head.tight .shot-back {
+  gap: 4px;
+}
+
+.shot-head.tight .shot-pause,
+.shot-head.tight .shot-back {
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.shot-head.tighter {
+  gap: 3px;
+  padding-left: 6px;
+  padding-right: 6px;
+}
+
+.shot-head.no-title .shot-toggle .panel-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* 牛杂 ------------------------------------------------------------------------------------------------------------- */
+
+.entry-panel {
+  flex: 1 1 auto;
+  background: var(--region);
+  overflow: hidden;
+}
+
+.entry-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.entry-group-title {
+  margin: 0;
+  padding: 5px 12px;
+  font-size: 13px;
+  font-weight: 700;
+  background: var(--band);
+  border-bottom: 1px solid var(--border);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.entry-group-list {
+  padding: 4px 0;
+}
+
+.entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 6px;
+  width: 100%;
+  padding: 6px 12px 6px 10px;
+  border: 0;
+  border-left: 2px solid transparent;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+
+.entry:hover {
+  background: var(--band);
+}
+
+.entry.selected {
+  background: var(--primary-soft);
+  border-left-color: var(--primary);
+}
+
+.entry-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.entry-reason {
+  flex: 1 0 100%;
+  font-size: 11.5px;
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.entry.unusable .entry-label {
+  color: var(--text-3);
+}
+
+.entry-foot {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px 4px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.niuza-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  font-size: 12px;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.niuza-panel {
+  flex: 1 1 auto;
+}
+
+.niuza-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+.niuza-detail > .panel-head {
+  margin-bottom: 4px;
+}
+
+.niuza-detail > :not(.panel-head) {
+  margin-left: 16px;
+  margin-right: 16px;
+}
+
+.niuza-meta {
+  margin-top: 8px;
+  margin-bottom: 0;
+  font-size: 12px;
+}
+
+.tip {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  background: var(--region);
+  border: 1px solid var(--border);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+
+.niuza-options {
+  padding-bottom: 16px;
+}
+
+.niuza-start {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 10px 16px;
+  border-top: 1px solid var(--border);
+  background: var(--region);
+}
+
+.niuza-start .btn-start {
+  align-self: auto;
+}
+
+.notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 8px 10px;
+  border-radius: var(--radius);
+  font-size: 13px;
+}
+
+.notice .icon {
+  margin-top: 2px;
+}
+
+.notice-warn {
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-line);
+  color: var(--warn);
+}
+
+.notice ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
+/* 设置 --------------------------------------------------------------------------------------------------------------- */
+
+.settings-nav ul {
+  list-style: none;
+  margin: 0;
+  padding: 4px 0;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--region);
+}
+
+.nav-link {
+  display: block;
+  padding: 8px 14px;
+  color: var(--text);
+  text-decoration: none;
+  border-left: 2px solid transparent;
+}
+
+.nav-link:hover {
+  color: var(--primary);
+  background: var(--band);
+}
+
+/* The section being read. */
+.nav-link[aria-current="location"] {
+  color: var(--primary);
+  border-left-color: var(--primary);
+}
+
+.settings-content {
+  min-height: 0;
+  overflow: auto;
+  padding-right: 4px;
+  scroll-behavior: smooth;
+}
+
+.settings-section {
+  max-width: 860px;
+  margin-bottom: 14px;
+  scroll-margin-top: 8px;
+}
+
+.section-title {
+  margin: 0;
+  padding: 9px 14px;
+  font-size: 14px;
+  font-weight: 600;
+  background: var(--band);
+  border-bottom: 1px solid var(--border);
+  border-radius: var(--radius) var(--radius) 0 0;
+}
+
+.section-title:focus {
+  outline: none;
+}
+
+.section-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px 18px;
+  container-type: inline-size;
+}
+
+.section-body > .field {
+  max-width: 680px;
+}
+
+.section-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.inline-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  grid-column: 1 / -1;
+  padding-left: 24px;
+}
+
+.inline-field .input {
+  width: 100px;
+}
+
+.test-result:empty {
+  display: none;
+}
+
+.test-summary {
+  margin: 0 0 6px;
+  font-weight: 600;
+}
+
+.test-summary.ok,
+.step.ok .icon {
+  color: var(--success);
+}
+
+.test-summary.bad,
+.step.bad .icon {
+  color: var(--danger);
+}
+
+.step {
+  display: grid;
+  grid-template-columns: 16px minmax(8em, auto) minmax(0, 1fr);
+  align-items: baseline;
+  gap: 8px;
+  padding: 2px 0;
+}
+
+.step .icon {
+  align-self: center;
+}
+
+.step-name {
+  font-weight: 600;
+}
+
+.step-detail {
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.timer-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 260px));
+  gap: 8px 32px;
+}
+
+.timer-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.timer-row .field-error {
+  flex: 1 0 100%;
+}
+
+.next-timer {
+  margin: 0;
+  font-weight: 600;
+}
+
+.version-list {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 24px;
+  margin: 0;
+}
+
+.version-list dt {
+  color: var(--text-2);
+}
+
+.version-list dd {
+  margin: 0;
+  font-family: var(--mono);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.update-log:empty {
+  display: none;
+}
+
+/* 软件更新: what both share, MAA, WebUI, one after the other. */
+.update-part {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.update-part + .update-part {
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.part-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+/* Focused only by showUpdate (settings.js), never by the Tab key: no frame. */
+.part-title:focus {
+  outline: none;
+}
+
+.webui-update,
+.webui-result,
+.webui-blocked {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.webui-result:empty {
+  display: none;
+}
+
+.webui-blocked .help,
+.webui-result .test-summary {
+  margin: 0;
+}
+
+.quiet-error {
+  margin: 0;
+  font-size: 13px;
+}
+
+.release-notes {
+  max-height: 18em;
+  overflow: auto;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--region);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.release-notes p,
+.release-notes ul {
+  margin: 0 0 6px;
+}
+
+.release-notes ul {
+  padding-left: 1.4em;
+}
+
+.notes-title {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+
+.notes-heading {
+  font-weight: 600;
+}
+
+.notes-link {
+  color: var(--primary);
+}
+
+pre.commands,
+pre.webui-log {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg-sunken);
+  font-family: var(--mono);
+  font-size: 12px;
+  overflow: auto;
+}
+
+pre.webui-log {
+  max-height: 22em;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.update-steps .step-pending .icon,
+.update-steps .step-skipped .icon {
+  color: var(--text-3);
+}
+
+.update-steps .step-running .icon {
+  color: var(--primary);
+}
+
+.last-auto {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+}
+
+.last-auto[hidden] {
+  display: none;
+}
+
+/* 关于 and the 更新日志 links: plain links that wrap between items, never inside one. */
+.about-name {
+  margin: 0;
+  font-weight: 600;
+}
+
+.link-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.link-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.external-link {
+  white-space: nowrap;
+}
+
+/* Dialogs and toasts -------------------------------------------------------------------------------------------------- */
+
+.dialog {
+  width: min(460px, calc(100vw - 24px));
+  max-height: calc(100vh - 48px);
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--text);
+  box-shadow: var(--shadow);
+}
+
+.dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.dialog-wide {
+  width: min(720px, calc(100vw - 24px));
+}
+
+.dialog::backdrop {
+  background: var(--backdrop);
+}
+
+.dialog-title {
+  margin: 0;
+  padding: 14px 18px 4px;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.dialog-body {
+  padding: 8px 18px 12px;
+  overflow: auto;
+}
+
+.dialog-message {
+  margin: 4px 0;
+  white-space: pre-wrap;
+}
+
+.dialog-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.dialog-buttons {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 10px 18px 16px;
+}
+
+.picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
+  gap: 6px;
+}
+
+.picker-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--bg);
+  text-align: left;
+  cursor: pointer;
+}
+
+.picker-item:hover:not(:disabled) {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.picker-item:disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.picker-item .muted {
+  font-size: 11.5px;
+  font-family: var(--mono);
+}
+
+.picker-note {
+  font-size: 11.5px;
+  color: var(--warn);
+}
+
+.import-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.radio-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+}
+
+.toasts {
+  position: fixed;
+  top: calc(var(--topbar-h) + 10px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 50;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  max-width: min(420px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 8px 9px 12px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--primary);
+  border-radius: var(--radius);
+  background: var(--bg);
+  box-shadow: var(--shadow);
+  pointer-events: auto;
+}
+
+.toast > .icon {
+  margin-top: 2px;
+  color: var(--primary);
+}
+
+.toast-warn {
+  border-left-color: var(--warn);
+}
+
+.toast-warn > .icon {
+  color: var(--warn);
+}
+
+.toast-error {
+  border-left-color: var(--danger);
+}
+
+.toast-error > .icon {
+  color: var(--danger);
+}
+
+.toast-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.toast-text ul {
+  margin: 4px 0 0;
+  padding-left: 18px;
+  font-size: 12.5px;
+}
+
+.toast-close {
+  width: 24px;
+  height: 24px;
+}
+
+/* Narrow screens: columns stack ------------------------------------------------------------------------------------- */
+
+@media (max-width: 1100px) {
+  .view-farm {
+    grid-template-columns: 220px minmax(0, 1fr);
+  }
+
+  .view-niuza {
+    grid-template-columns: 210px minmax(0, 1fr);
+  }
+
+  .brand,
+  .topbar-status {
+    min-width: 0;
+  }
+
+  /* Only the arrow: its name stays the whole text. */
+  .update-label {
+    padding: 0 6px;
+  }
+
+  .update-label-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 900px) {
+  :root {
+    --gap: 12px;
+  }
+
+  .topbar {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 0 12px;
+  }
+
+  .brand {
+    order: 1;
+    min-height: 40px;
+  }
+
+  .topbar-status {
+    order: 2;
+    flex: 1 1 auto;
+    min-height: 40px;
+    min-width: 0;
+  }
+
+  .run-badge {
+    max-width: calc(100vw - 170px);
+  }
+
+  .tabs {
+    order: 3;
+    flex: 1 0 100%;
+    border-top: 1px solid var(--border);
+  }
+
+  .toasts {
+    top: 96px;
+    width: calc(100vw - 24px);
+    max-width: none;
+    align-items: stretch;
+  }
+
+  /* Four tabs share a phone's width: little padding, and a long word wraps instead of being cut. */
+  .tab {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 42px;
+    padding: 0 4px;
+    white-space: normal;
+    text-align: center;
+    line-height: 1.2;
+  }
+
+  .app,
+  .app[data-view="settings"] {
+    display: block;
+    height: auto;
+    padding: 12px;
+  }
+
+  .view.active {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .side {
+    margin-top: var(--gap);
+  }
+
+  .log-panel {
+    height: 60vh;
+    flex: none;
+  }
+
+  .log-compact {
+    height: 240px;
+  }
+
+  .task-scroll,
+  .entry-scroll {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .entry-group-title {
+    position: static;
+  }
+
+  .settings-body,
+  .niuza-scroll,
+  .settings-content {
+    overflow: visible;
+  }
+
+  .settings-nav ul {
+    display: flex;
+    overflow-x: auto;
+    padding: 0;
+  }
+
+  .nav-link {
+    padding: 8px 12px;
+    white-space: nowrap;
+    border-left: 0;
+  }
+
+  .nav-link[aria-current="location"] {
+    box-shadow: inset 0 -2px 0 var(--primary);
+  }
+
+  /* The window scrolls here, under the sticky top bar. */
+  .settings-section {
+    scroll-margin-top: 100px;
+  }
+
+  .timer-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .picker {
+    grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  }
+}
+
+@media (pointer: coarse) {
+  .grip {
+    width: 30px;
+    height: 34px;
+  }
+
+  .task-row {
+    min-height: 40px;
+  }
+
+  .icon-btn {
+    width: 36px;
+    height: 36px;
+  }
+
+  .entry {
+    padding-top: 9px;
+    padding-bottom: 9px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Instance selector (DESIGN 12.3): two equal columns at every width, one large box per instance -------------------- */
+
+.selector-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+
+.selector-title {
+  flex: 1 1 auto;
+  align-self: center;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.selector {
+  --box-gap: 16px;
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 20px;
+}
+
+.selector-grid {
+  --rows: 1;
+  display: grid;
+  flex: 1 1 auto;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-auto-rows: minmax(104px, 1fr);
+  gap: var(--box-gap);
+  max-height: calc(var(--rows) * 230px + (var(--rows) - 1) * var(--box-gap));
+}
+
+/* A box and, at its foot, the timer switch: the foot strip lies over the box but is not part of the link. */
+.instance-cell {
+  position: relative;
+  display: flex;
+  min-width: 0;
+}
+
+.instance-cell > .instance-box {
+  flex: 1 1 auto;
+  padding-bottom: 60px;
+}
+
+.instance-box-foot {
+  position: absolute;
+  right: 1px;
+  bottom: 1px;
+  left: 1px;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-height: 52px;
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 9px 9px;
+}
+
+.instance-box-error {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  font-size: 12px;
+  color: var(--danger);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.box-switch {
+  min-height: 40px;
+  padding: 4px 14px 4px 8px;
+  border-radius: 20px;
+}
+
+/* Timers off: the same box, a little quieter, with 定时已停用 where the next timer would be. */
+.instance-cell[data-timers="off"] .instance-box {
+  background: var(--bg-sunken);
+}
+
+.instance-cell[data-timers="off"] .instance-box-timer {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.instance-box {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 16px 22px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--region);
+  color: var(--text);
+  text-decoration: none;
+}
+
+.instance-box:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+}
+
+.instance-box:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.instance-box-name {
+  overflow: hidden;
+  font-size: clamp(22px, 4vw, 40px);
+  font-weight: 600;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.instance-box-status,
+.instance-box-timer {
+  min-width: 0;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-2);
+}
+
+.instance-box-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.instance-box-text,
+.instance-box-timer {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.instance-box-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: 14px;
+  height: 14px;
+}
+
+.instance-box[data-state="unknown"] .instance-box-mark {
+  display: none;
+}
+
+/* Idle: a hollow ring; running: a play mark; stopping: a stop mark; offline: a cross and a dashed box. */
+.instance-box[data-state="idle"] .instance-box-mark::before {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border: 2px solid currentColor;
+  border-radius: 50%;
+}
+
+.instance-box[data-state="starting"] .instance-box-status,
+.instance-box[data-state="running"] .instance-box-status {
+  color: var(--success);
+  font-weight: 600;
+}
+
+.instance-box[data-state="stopping"] .instance-box-status {
+  color: var(--warn);
+  font-weight: 600;
+}
+
+.instance-box[data-state="offline"] {
+  border-style: dashed;
+  background: var(--bg-sunken);
+}
+
+.instance-box[data-state="offline"] .instance-box-name {
+  color: var(--text-2);
+}
+
+.instance-box[data-state="offline"] .instance-box-status {
+  color: var(--danger);
+}
+
+/* 添加用户 (DESIGN 12.3): a slim strip under the grid and as wide as it, not one of its boxes. At rest a dashed button;
+   clicked, a form of the same height in its place, and one line under it for an error. */
+.selector-add {
+  flex: none;
+  margin-top: var(--box-gap);
+}
+
+.selector-add-open {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 52px;
+  padding: 6px 16px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 10px;
+  background: none;
+  color: var(--text-2);
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.selector-add-open:hover {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.selector-add-open:focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.selector-add-form {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 52px;
+  padding: 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--region);
+}
+
+.selector-add-form .input {
+  flex: 1 1 0;
+  width: auto;
+  min-width: 0;
+  min-height: 38px;
+  font-size: 16px; /* no zoom on focus in a phone's browser */
+}
+
+.selector-add-form .btn {
+  flex: none;
+  min-height: 38px;
+}
+
+.selector-add-error {
+  margin: 6px 4px 0;
+  font-size: 13px;
+  color: var(--danger);
+  overflow-wrap: anywhere;
+}
+
+/* The gateway's own pages (DESIGN 12.5): no such instance, or one that does not answer. */
+.gateway-message {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  padding: 48px 20px;
+  overflow-wrap: anywhere;
+}
+
+.gateway-message h1 {
+  margin: 0 0 12px;
+  font-size: 20px;
+}
+
+.gateway-message .btn {
+  text-decoration: none;
+}
+
+@media (max-width: 900px) {
+  .selector-title {
+    order: 2;
+    min-height: 40px;
+    line-height: 40px;
+    text-align: right;
+  }
+}
+
+@media (max-width: 600px) {
+  .selector {
+    --box-gap: 10px;
+    padding: 12px;
+  }
+
+  .instance-box {
+    padding: 12px 14px;
+    border-radius: 8px;
+  }
+
+  .instance-cell > .instance-box {
+    padding-bottom: 58px;
+  }
+
+  .instance-box-foot {
+    justify-content: center;
+    padding: 5px 6px;
+    border-radius: 0 0 7px 7px;
+  }
+
+  .box-switch {
+    flex: 1 1 auto;
+    justify-content: center;
+    max-width: 100%;
+  }
+
+  .instance-box-error {
+    position: absolute;
+    right: 8px;
+    bottom: 100%;
+    left: 8px;
+  }
+
+  .instance-box-status,
+  .instance-box-timer {
+    font-size: 12px;
+  }
+
+  .selector-add-open,
+  .selector-add-form {
+    min-height: 48px;
+    border-radius: 8px;
+  }
+
+  .selector-add-form {
+    gap: 6px;
+    padding: 5px;
+  }
+
+  .selector-add-form .input,
+  .selector-add-form .btn {
+    min-height: 36px;
+  }
+
+  .selector-add-form .btn {
+    padding: 4px 12px;
+  }
+}
+
+/* The shells' own lines (the loading line and the one without JavaScript), in both languages: only the page's shows. */
+html[lang="zh-CN"] .shell-message [lang="en"],
+html[lang="en"] .shell-message [lang="zh-CN"] {
+  display: none;
+}
