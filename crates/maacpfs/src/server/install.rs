@@ -49,7 +49,7 @@ pub fn installed(data: &Path) -> Option<Installed> {
 }
 
 pub fn not_installed() -> ApiError {
-    ApiError::new(409, "MaaCore is not installed yet; install it under 设置 → 软件更新").code("core_missing")
+    ApiError::new(409, "MaaCore is not installed yet; install it under 设置 → 更新设置").code("core_missing")
 }
 
 /// Runs share the installation; an update takes it alone (maa-webui's installation lock, now inside one process).

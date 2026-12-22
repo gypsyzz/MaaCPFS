@@ -2361,7 +2361,7 @@ p.field-drops .drop-part {
   display: none;
 }
 
-/* 软件更新: what both share, MAA, WebUI, one after the other. */
+/* 更新设置: what both share, MAA, WebUI, one after the other. */
 .update-part {
   display: flex;
   flex-direction: column;

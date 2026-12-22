@@ -113,7 +113,7 @@
       if (doc && typeof doc === "object") setInfo("permits", doc);
     };
     logStore.onSetupHint = () => runState.refresh().catch(() => {});
-    // The label of the top row, the versions of 软件更新 and its own part follow the server (DESIGN 10, 13).
+    // The label of the top row, the versions of 更新设置 and its own part follow the server (DESIGN 10, 13).
     logStore.onWebui = () => {
       runState.refresh().catch(() => {});
       settings?.onWebuiChanged();
@@ -192,7 +192,7 @@
     const unwire = wire();
     history.replaceState({view}, "", location.href);
     await show(view);
-    // /settings#update (the label's link, or this page loading again after an update): 软件更新, then the plain address.
+    // /settings#update (the label's link, or this page loading again after an update): 更新设置, then the plain address.
     if (location.hash === UPDATE_HASH) {
       history.replaceState(history.state, "", location.pathname + location.search);
       if (shown === "settings") settings?.showUpdate();

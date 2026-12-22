@@ -28,7 +28,7 @@ MaaCPFS（MAA Cross-Platform Full Stack）是围绕 [MaaCore](https://github.com
 | M2 | MaaCore 补丁（Linux） | 完成 |
 | M3 | 服务和网页（Linux） | 完成 |
 | M4 | 应用和安装包（Linux） | 完成：0.1.1 起 Linux 部分完成 |
-| M5 | Windows | 0.1.2 起提供测试版，正在真实电脑上试用 |
+| M5 | Windows | 测试版；MuMu 和网络 ADB 已在真实电脑上可用，PC 端部分可用 |
 | M6 | macOS | |
 
 Linux 和 Windows 的编译和测试在 GitHub Actions 上进行，测试使用一个假的 MaaCore（有 Mac 可供试用后再加回 macOS）；每个里程碑完成时手动运行一次，而不是每次推送都运行。
@@ -38,11 +38,11 @@ Linux 和 Windows 的编译和测试在 GitHub Actions 上进行，测试使用�
 每个版本为 x86-64 和 aarch64 各提供：
 
 - `MaaCPFS-<版本>-windows-<架构>.zip`（测试版）：解压到任意位置，启动 `MaaCPFS.exe`；所有数据都在旁边的 `data` 文件夹中。也可用 `MaaCPFS-<版本>-windows-<架构>-setup.exe` 为当前用户安装。程序没有签名，Windows 会显示 SmartScreen 警告。
-- `MaaCPFS-<版本>-linux-<架构>.AppImage`：应用，服务包含在内。无需安装：设为可执行后直接启动。可在 设置 → 软件更新 中自行更新。
+- `MaaCPFS-<版本>-linux-<架构>.AppImage`：应用，服务包含在内。无需安装：设为可执行后直接启动。可在 设置 → 更新设置 中自行更新。
 - 同一应用的 `.deb`，用于 Debian 和 Ubuntu；由包管理器更新。
 - `maacpfs-<版本>-linux-<架构>.tar.gz`：不含应用的服务，用于没有屏幕的机器。`./install.sh` 把它装进 `~/.local/bin` 并启动 systemd 用户单元 `maacpfs.service`（`--uninstall` 移除两者，数据保留）。同样可在网页中自行更新。
 
-首次启动时其他东西都还没有安装：在 设置 → 软件更新 中更新，即可安装 MaaCore（本系统的 MAA 安装包和我们的补丁库）及资源。应用的托盘菜单可打开设置：语言和主题、允许其他设备打开网页、为它们设置的密码、端口、多用户模式和用户。没有应用时，同样的设置可用 `maacpfs config show`、`maacpfs config set <键> <值>` 和 `maacpfs config password` 修改。
+首次启动时其他东西都还没有安装：在 设置 → 更新设置 中更新，即可安装 MaaCore（本系统的 MAA 安装包和我们的补丁库）及资源。应用的托盘菜单可打开设置：语言和主题、允许其他设备打开网页、为它们设置的密码、端口、多用户模式和用户。没有应用时，同样的设置可用 `maacpfs config show`、`maacpfs config set <键> <值>` 和 `maacpfs config password` 修改。
 
 ## 编译和测试
 

@@ -452,6 +452,8 @@ First test on a real PC (2026-12-22, Windows 10 x64, MuMuPlayer 6.8.24 with Andr
 
 The same day on the same PC: adb over the network works from the connection test to a run that starts and closes the game (0.1.2). The CN Windows client was attached and played only with `MaaWin32ControlUnit.dll` copied beside the program and with ScreenDC (5.2); both are corrected after it and to be tried again. With 0.1.3 the program's own update on Windows works (from 0.1.2, 6 s, back with the administrator rights it had), and so do the patched MaaCore, the start of MuMu's instance and 退出 模拟器. 领取奖励 did not recognise the client's task page (`Award` failed after 20 looks): not looked into, perhaps MAA's resources for that layout.
 
+With 0.1.3 the PC client attached without the copied library and 开始唤醒 ran through; 理智作战 did not find its way to 1-7 there (MaaCore's recognition of the PC layout; the same task worked in MuMu). 0.1.4: WGC by default for that client, 以管理员身份重启 (its question from Windows still to be answered on a real PC), the log in Chinese.
+
 Not seen yet in M4: the AppImage's own update from a real release (it needs a release newer than 0.1.0), the aarch64 packages running, the tray on desktops other than GNOME, a phone scanning the QR codes. Not built: the first run does not show MaaCore's size before its download, and does not find or download adb (with M5, where MAA's own package brings adb).
 
 M5's plan (2026-12-22), in this order, each step checked on GitHub's Windows runners and, from step 2 on, on a Windows PC:

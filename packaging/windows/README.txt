@@ -7,10 +7,10 @@ notification area, and it runs the server that other devices may open.
 Everything it keeps (settings, users, MaaCore, logs) is in the data folder
 beside it. Move the whole folder to move MaaCPFS; delete it to remove MaaCPFS.
 
-On a first start, open 设置 (Settings) → 软件更新 and click 更新 MaaCore: it
+On a first start, open 设置 (Settings) → 更新设置 and click 更新 MaaCore: it
 installs MAA's package, the patched library and the resources.
 
-MaaCPFS updates itself from its own page (设置 → 软件更新 → MaaCPFS); the
+MaaCPFS updates itself from its own page (设置 → 更新设置 → MaaCPFS); the
 program it replaces is kept as MaaCPFS.old.exe.
 
 From a terminal the same program takes the commands of the Linux package, for

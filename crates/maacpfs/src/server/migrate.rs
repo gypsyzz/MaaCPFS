@@ -234,7 +234,7 @@ pub fn migrate(checkout: &Path, data: &Path, adopt_core: Option<&Path>) -> anyho
     if let Some(maa_data) = adopt_core {
         adopt(maa_data, data, &mut report)?;
     } else {
-        report.push("MaaCore is not installed yet: the first update installs it (设置 → 软件更新), or migrate again with --adopt-core".into());
+        report.push("MaaCore is not installed yet: the first update installs it (设置 → 更新设置), or migrate again with --adopt-core".into());
     }
     let mut units = vec!["maa-webui.service".to_owned(), "maa-webui-gateway.service".to_owned()];
     units.extend(std::fs::read_dir(checkout.join("instances")).into_iter().flatten().flatten().filter(|entry| entry.path().join("local.env").is_file()).map(|entry| format!("maa-webui@{}.service", entry.file_name().to_string_lossy())));

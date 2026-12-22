@@ -1,8 +1,8 @@
 <script lang="ts">
-  // 设置: 连接设置, 容器 (with a device container, or docker to choose one), 游戏设置, 定时执行, 性能设置, 界面设置 (with
-  // 退出登录 for a browser that had to log in, SPEC 7), 关于, 软件更新.
+  // 设置: 连接设置, 容器 (with a device container, or docker to choose one), 运行设置, 定时执行, 性能设置, 界面设置 (with
+  // 退出登录 for a browser that had to log in, SPEC 7), 关于, 更新设置.
   // Every control saves its config path at once (debounced, see the store); the server's validation errors show next to
-  // the control that owns the path. 软件更新 has three parts: what both share, MAA (versions and the update buttons) and
+  // the control that owns the path. 更新设置 has three parts: what both share, MAA (versions and the update buttons) and
   // WebUI (its own releases, DESIGN 13). The controls are built from the config once, and again when the server's
   // config is taken (a `reload`), never while the reader types.
   import {onMount, tick, untrack} from "svelte";
@@ -29,7 +29,7 @@
   const TOUCH_MODES = ["ADB", "MiniTouch", "MaaTouch", "MaaFwAdb"];
   const CLIENT_TYPES = ["Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR"];
   const THEMES = ["system", "light", "dark"];
-  // 软件更新 last, so that scrolling to the end shows it; 关于 right before it.
+  // 更新设置 last, so that scrolling to the end shows it; 关于 right before it.
   const SECTIONS = ["connection", "container", "emulator", "game", "schedule", "performance", "ui", "about", "update"];
   const STEP_ICONS: Record<string, string> = {done: "check", failed: "x", running: "refresh", pending: "clock", skipped: "check"};
 
@@ -231,7 +231,7 @@
     setLang(next);
   }
 
-  // 软件更新: the shared part ---------------------------------------------------------------------------------------------
+  // 更新设置: the shared part ---------------------------------------------------------------------------------------------
 
   // 上次自动更新：今天 20:07，成功 (DESIGN 10), with its lines when they are still in this server's log.
   const lastAuto = $derived.by(() => {
@@ -243,7 +243,7 @@
     return {text: t("settings.update.last_auto", {when: t(`when.${when.day}`, {time: when.time, date: when.date}), result}), seq: Number.isInteger(last.log_seq) ? (last.log_seq as number) : null};
   });
 
-  // 软件更新: MAA -------------------------------------------------------------------------------------------------------
+  // 更新设置: MAA -------------------------------------------------------------------------------------------------------
 
   let versions: any = $state.raw(null);
   let versionsLoading = $state(false);
@@ -299,7 +299,7 @@
     updateLogElement?.scrollIntoView({block: "nearest", behavior: "smooth"});
   }
 
-  // 软件更新: WebUI (DESIGN 13) -----------------------------------------------------------------------------------------
+  // 更新设置: WebUI (DESIGN 13) -----------------------------------------------------------------------------------------
 
   // GET /api/webui, loaded when 设置 is first shown and when the server says something changed; polled only while an
   // update runs, through the restart of the services.
@@ -396,7 +396,7 @@
   // The side list and where the reader is -------------------------------------------------------------------------------
 
   // The side list marks the section being read; while the end of the page is in view, what grows there (an update's
-  // output, steps and log at the end of 软件更新) stays in view. The content scrolls itself, or on narrow screens the window.
+  // output, steps and log at the end of 更新设置) stays in view. The content scrolls itself, or on narrow screens the window.
   let jumped: string | null = null;
   let atEnd = false;
   let pinned = false; // brought to the end by showUpdate: stays there while the page loads, until the reader does something
@@ -470,7 +470,7 @@
   }
 
   // What the label in the top row is about: the web UI's part with its update button, the last of the page, which then
-  // stays in view while it loads or grows; a failed automatic MAA update: 软件更新 from its top, with that result and MAA.
+  // stays in view while it loads or grows; a failed automatic MAA update: 更新设置 from its top, with that result and MAA.
   export function showUpdate() {
     const notice = topNotice({webui_latest: runState.webuiLatest, maa_update_failed: runState.maaUpdateFailed});
     if (notice && notice.kind !== "webui") return showSection("update");

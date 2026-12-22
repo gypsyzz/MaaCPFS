@@ -86,7 +86,7 @@ Each placeholder stands in an attribute value or in the text of `<title>`, never
 | `__MAACPFS_STRINGS__` | `<body data-strings>` | JSON object: the catalog's UI strings (`i18n/<lang>.json`) of that language whose keys start with `selector.` or `timers.`, plus `msg.network_error` |
 | `__MAACPFS_CAN_ADD__` | `<body data-can-add>` | `true` when users can be added from the page (the 添加用户 button shows at the right end of the top bar), else `false` |
 
-Without any profile the selector shows a short welcome in the boxes' place: the language (`?lang=`), the form of 添加用户 and a line on installing MaaCore from the new profile's 设置 → 软件更新.
+Without any profile the selector shows a short welcome in the boxes' place: the language (`?lang=`), the form of 添加用户 and a line on installing MaaCore from the new profile's 设置 → 更新设置.
 
 `login.html`, the login:
 
@@ -126,7 +126,7 @@ A refused `PUT /api/config` with status 409 is a stale `rev` only when its `fiel
 
 Fields the page reads that DESIGN 8 does not list:
 
-- `GET /api/catalog`: `problems`, a list of texts, shown under MAA's versions in 软件更新 as `catalog: …`.
+- `GET /api/catalog`: `problems`, a list of texts, shown under MAA's versions in 更新设置 as `catalog: …`.
 - `GET /api/versions`: `notes`, a list of texts, shown there as a warning list.
 - `POST /api/queue/import`: `warnings`, a list of texts, shown after the import.
 - `GET /api/niuza` and `POST /api/niuza/refresh`: `error`, why the event list could not be fetched, shown in 牛杂's line under its list (and after 刷新).
@@ -162,6 +162,6 @@ The documents (the task list, the config) are plain objects that the forms chang
 - The top bar is drawn by the script: before it runs, the shell shows only its loading line.
 - After a goal of a 干员培养 entry changes, or a row of an ordered list moves with its ↑ / ↓ buttons, the focus stays on that control; maa-webui rebuilt the row and lost it in the second case.
 - Alt+↑ / Alt+↓ on a task's name also shows that task's settings; maa-webui left the previously shown task's settings in the middle column.
-- When the settings are taken from the server again, the output panel of an MAA update in 软件更新 starts again from the same line, so a 清空 there is forgotten.
+- When the settings are taken from the server again, the output panel of an MAA update in 更新设置 starts again from the same line, so a 清空 there is forgotten.
 - After a failed request for 作业 summaries the list is not drawn again; maa-webui kept asking while the request failed.
-- 软件更新 shows the maa-cli version and 更新 maa-cli only when `GET /api/versions` names an installed maa-cli (`maa_cli` not empty): MaaCPFS has none and refuses the target `cli` (SPEC 4.4).
+- 更新设置 shows the maa-cli version and 更新 maa-cli only when `GET /api/versions` names an installed maa-cli (`maa_cli` not empty): MaaCPFS has none and refuses the target `cli` (SPEC 4.4).

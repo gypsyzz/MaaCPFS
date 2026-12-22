@@ -1,7 +1,7 @@
 <script lang="ts">
   // A view of the log (lib/log.ts): the lines after `sinceSeq`, batched once a frame (a timer in hidden tabs). It sticks
   // to the end while the end is in view; scrolled up, a button leads back. 清空 empties this view only, never the
-  // server's log. One panel is shared by 一键长草, 自动战斗 and 牛杂; 软件更新 shows an update's output in its own.
+  // server's log. One panel is shared by 一键长草, 自动战斗 and 牛杂; 更新设置 shows an update's output in its own.
   import {onDestroy, onMount, tick} from "svelte";
   import {L, lang, t} from "../lib/i18n.svelte";
   import {levelOf, MAX_LINES, timeOf, type LogLine, type LogStore} from "../lib/log";

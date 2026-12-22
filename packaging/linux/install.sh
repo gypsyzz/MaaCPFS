@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Installs MaaCPFS for this user without the app (SPEC 12): the program into ~/.local/bin and a systemd user unit
-# that keeps the server running. MaaCore is not in the package: the first update under 设置 → 软件更新 installs it.
+# that keeps the server running. MaaCore is not in the package: the first update under 设置 → 更新设置 installs it.
 #
 #   ./install.sh               install or replace, enable and start the service
 #   ./install.sh --no-service  install the program only

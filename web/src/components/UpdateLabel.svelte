@@ -1,7 +1,7 @@
 <script lang="ts">
   // The quiet label in the top row (DESIGN 11, 13): a new version (`有新版本 0.3.0`), else a failed automatic MAA update.
   // Grey text, a thin border and a small up arrow; on narrow screens only the arrow, with the text as its name. A click
-  // opens 设置 at 软件更新; it is a real link, so it also opens in a new tab.
+  // opens 设置 at 更新设置; it is a real link, so it also opens in a new tab.
   import {t} from "../lib/i18n.svelte";
   import {at} from "../lib/prefix";
   import {UPDATE_HASH, topNotice} from "../lib/webui";

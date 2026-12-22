@@ -1,5 +1,5 @@
 //! `GET /api/versions` and `GET /api/about` (maa-webui DESIGN 11, its `links.py`): what is installed, and the links of
-//! 设置 → 关于 and of 软件更新's 更新日志. The page only shows the links; nothing here contacts them.
+//! 设置 → 关于 and of 更新设置's 更新日志. The page only shows the links; nothing here contacts them.
 
 use std::path::Path;
 
@@ -42,7 +42,7 @@ pub fn versions(data: &Path) -> Value {
     json!({"webui": env!("CARGO_PKG_VERSION"), "maa_cli": "", "maa_core": core, "resource": resource, "notes": notes})
 }
 
-/// The links of 关于 and the 更新日志 of each part of 软件更新. MAA's own support channels are left out, so that problems
+/// The links of 关于 and the 更新日志 of each part of 更新设置. MAA's own support channels are left out, so that problems
 /// of this program do not land there.
 pub fn about() -> Value {
     let base = env!("CARGO_PKG_REPOSITORY");

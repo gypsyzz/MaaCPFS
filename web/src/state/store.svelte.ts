@@ -208,7 +208,7 @@ export function refreshInfo(name: string) {
   });
 }
 
-// The links of 设置 → 关于 and of 软件更新 (GET /api/about, DESIGN 11), loaded once with the page; none when that fails.
+// The links of 设置 → 关于 and of 更新设置 (GET /api/about, DESIGN 11), loaded once with the page; none when that fails.
 export const about: {version: string; project: any[]; maa: any[]; changelog: Record<string, string>} = {version: "", project: [], maa: [], changelog: {}};
 
 export async function loadAbout() {

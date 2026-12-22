@@ -1,5 +1,5 @@
 <script lang="ts">
-  // One part of 软件更新, with a heading of its own.
+  // One part of 更新设置, with a heading of its own.
   import type {Snippet} from "svelte";
   import {t} from "../../../lib/i18n.svelte";
 

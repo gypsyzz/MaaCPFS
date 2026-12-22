@@ -85,7 +85,7 @@ export function blockedText(eligible) {
   return {key: `webui.blocked.${reason}`, vars: {tag: eligible.tag || "", count: eligible.count ?? "", found: eligible.found || "", repo: eligible.repo || "", reason: (reason === "other" && detail) || eligible.reason || ""}};
 }
 
-// The buttons of MAA's part of 软件更新, by `target` of POST /api/update. 更新 maa-cli only where the server names an
+// The buttons of MAA's part of 更新设置, by `target` of POST /api/update. 更新 maa-cli only where the server names an
 // installed maa-cli in GET /api/versions (maa-webui); MaaCPFS has none and refuses that target (SPEC 4.4).
 export function maaUpdateTargets(versions) {
   return ["hot-update", "core", ...(hasMaaCli(versions) ? ["cli"] : [])];
@@ -120,6 +120,6 @@ export function stepList(update) {
   return (update && Array.isArray(update.steps) ? update.steps : []).filter((step) => step && typeof step.name === "string").map((step) => ({name: step.name, state: states.includes(step.state) ? step.state : "pending"}));
 }
 
-// The address of 软件更新 on the settings page: the top row's label links there, and the page loads itself there again
+// The address of 更新设置 on the settings page: the top row's label links there, and the page loads itself there again
 // after an update (DESIGN 11).
 export const UPDATE_HASH = "#update";

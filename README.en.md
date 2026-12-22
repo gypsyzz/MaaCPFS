@@ -28,7 +28,7 @@ The design is in [docs/SPEC.md](docs/SPEC.md).
 | M2 | Patched MaaCore (Linux) | done |
 | M3 | Server and page (Linux) | done |
 | M4 | App and packages (Linux) | done: the Linux side is complete with 0.1.1 |
-| M5 | Windows | test builds since 0.1.2, being tried on a real PC |
+| M5 | Windows | test builds; MuMu and adb over the network work on a real PC, the game's PC client in part |
 | M6 | macOS | |
 
 Linux and Windows are built and tested on GitHub Actions, with a stand-in for MaaCore (macOS again once there is a Mac to test on); it is started by hand when a milestone is done, not on every push.
@@ -38,11 +38,11 @@ Linux and Windows are built and tested on GitHub Actions, with a stand-in for Ma
 Each release has, for x86-64 and for aarch64:
 
 - `MaaCPFS-<version>-windows-<arch>.zip` (a test build): unpack it anywhere and start `MaaCPFS.exe`; everything it keeps is in the `data` folder beside it. `MaaCPFS-<version>-windows-<arch>-setup.exe` installs it for the current user instead. The programs are not signed, so Windows shows a SmartScreen warning.
-- `MaaCPFS-<version>-linux-<arch>.AppImage`: the app with its server inside. Nothing to install: make it executable and start it. It updates itself from 设置 → 软件更新.
+- `MaaCPFS-<version>-linux-<arch>.AppImage`: the app with its server inside. Nothing to install: make it executable and start it. It updates itself from 设置 → 更新设置.
 - a `.deb` of the same app, for Debian and Ubuntu; the package manager updates it.
 - `maacpfs-<version>-linux-<arch>.tar.gz`: the server without the app, for a machine without a screen. `./install.sh` puts it into `~/.local/bin` and starts the systemd user unit `maacpfs.service` (`--uninstall` takes both away; the data stays). It updates itself from the page too.
 
-On a first start nothing else is installed yet: an update under 设置 → 软件更新 installs MaaCore (MAA's package for this system and our patched library) and the resources. The app's tray opens Settings (设置): the language and theme, letting other devices open the page, a password for them, the port, 多用户模式 and the users. Without the app the same settings are `maacpfs config show`, `maacpfs config set <key> <value>` and `maacpfs config password`.
+On a first start nothing else is installed yet: an update under 设置 → 更新设置 installs MaaCore (MAA's package for this system and our patched library) and the resources. The app's tray opens Settings (设置): the language and theme, letting other devices open the page, a password for them, the port, 多用户模式 and the users. Without the app the same settings are `maacpfs config show`, `maacpfs config set <key> <value>` and `maacpfs config password`.
 
 ## Build and test
 

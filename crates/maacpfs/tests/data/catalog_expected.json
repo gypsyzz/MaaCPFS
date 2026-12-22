@@ -123,7 +123,7 @@
        "en": "Client Type"
       },
       "help": {
-       "zh": "要关闭的客户端；为空时不执行。\n留空时由 maa-cli 按 ｢设置 - 游戏设置｣ 中的客户端类型自动填入；maa-cli 运行时总会用该设置覆盖此项。",
+       "zh": "要关闭的客户端；为空时不执行。\n留空时由 maa-cli 按 ｢设置 - 运行设置｣ 中的客户端类型自动填入；maa-cli 运行时总会用该设置覆盖此项。",
        "en": "The client to close; nothing is done when it is empty.\nLeave empty: maa-cli fills it in from the client type under ｢Settings - Game Settings｣, and overrides this value with that setting when it runs."
       },
       "tab": "general",
@@ -829,7 +829,7 @@
        "en": "Client Type"
       },
       "help": {
-       "zh": "用于游戏崩溃时重启并连回去继续刷。\n留空时由 maa-cli 按 ｢设置 - 游戏设置｣ 中的客户端类型自动填入；maa-cli 运行时总会用该设置覆盖此项。",
+       "zh": "用于游戏崩溃时重启并连回去继续刷。\n留空时由 maa-cli 按 ｢设置 - 运行设置｣ 中的客户端类型自动填入；maa-cli 运行时总会用该设置覆盖此项。",
        "en": "Used to restart the game and continue after a crash.\nLeave empty: maa-cli fills it in from the client type under ｢Settings - Game Settings｣, and overrides this value with that setting when it runs."
       },
       "tab": "advanced",
@@ -5528,7 +5528,7 @@
        "en": "Client Type"
       },
       "help": {
-       "zh": "留空时由 maa-cli 按 ｢设置 - 游戏设置｣ 中的客户端类型自动填入；maa-cli 运行时总会用该设置覆盖此项。",
+       "zh": "留空时由 maa-cli 按 ｢设置 - 运行设置｣ 中的客户端类型自动填入；maa-cli 运行时总会用该设置覆盖此项。",
        "en": "Leave empty: maa-cli fills it in from the client type under ｢Settings - Game Settings｣, and overrides this value with that setting when it runs."
       },
       "tab": "advanced",
@@ -6806,11 +6806,11 @@
     "tab.weekdays": "周计划",
     "settings.section.connection": "连接设置",
     "settings.section.container": "容器",
-    "settings.section.game": "游戏设置",
+    "settings.section.game": "运行设置",
     "settings.section.schedule": "定时执行",
     "settings.section.performance": "性能设置",
-    "settings.section.update": "软件更新",
-    "settings.section.about": "关于",
+    "settings.section.update": "更新设置",
+    "settings.section.about": "关于我们",
     "settings.section.ui": "界面设置",
     "settings.connection.preset": "连接配置",
     "settings.connection.address": "连接地址",
@@ -7159,7 +7159,7 @@
     "copilot.show_summary": "显示作业说明",
     "copilot.no_file": "作业 {id} 的文件已不在；开始时会从 prts.plus 重新下载。",
     "copilot.no_file_short": "（文件已不在，开始时重新下载）",
-    "copilot.unknown_stage": "已安装的资源中找不到关卡 {stage}；请先更新资源（设置 → 软件更新）。",
+    "copilot.unknown_stage": "已安装的资源中找不到关卡 {stage}；请先更新资源（设置 → 更新设置）。",
     "copilot.stage": "关卡",
     "copilot.operator": "模拟干员",
     "copilot.difficulty": "难度",
@@ -7207,7 +7207,7 @@
     "selector.welcome.title": "欢迎使用 MaaCPFS",
     "selector.welcome.lang": "语言",
     "selector.welcome.text": "先添加一个用户：每个用户有自己的设备、任务列表和定时。",
-    "selector.welcome.core": "添加之后，在该用户的 设置 → 软件更新 中安装 MaaCore。",
+    "selector.welcome.core": "添加之后，在该用户的 设置 → 更新设置 中安装 MaaCore。",
     "local.title": "设置",
     "local.loading": "正在加载……",
     "local.retry": "重试",
@@ -7403,8 +7403,8 @@
     "settings.section.game": "Game Settings",
     "settings.section.schedule": "Schedule",
     "settings.section.performance": "Performance",
-    "settings.section.update": "Software update",
-    "settings.section.about": "About",
+    "settings.section.update": "Update",
+    "settings.section.about": "About us",
     "settings.section.ui": "GUI",
     "settings.connection.preset": "Connection Preset",
     "settings.connection.address": "Connection address",
@@ -7753,7 +7753,7 @@
     "copilot.show_summary": "Show the job's details",
     "copilot.no_file": "The file of job {id} is gone; it is downloaded again from prts.plus at the start.",
     "copilot.no_file_short": "(file gone, downloaded again at the start)",
-    "copilot.unknown_stage": "The installed resource does not know the stage {stage}; update the resource first (Settings → Software update).",
+    "copilot.unknown_stage": "The installed resource does not know the stage {stage}; update the resource first (Settings → Update).",
     "copilot.stage": "Stage",
     "copilot.operator": "Simulated operator",
     "copilot.difficulty": "Difficulty",
@@ -7801,7 +7801,7 @@
     "selector.welcome.title": "Welcome to MaaCPFS",
     "selector.welcome.lang": "Language",
     "selector.welcome.text": "Start by adding a user: each one has its own device, task list and timers.",
-    "selector.welcome.core": "Then install MaaCore from that user's Settings → Software update.",
+    "selector.welcome.core": "Then install MaaCore from that user's Settings → Update.",
     "local.title": "Settings",
     "local.loading": "Loading…",
     "local.retry": "Try again",
