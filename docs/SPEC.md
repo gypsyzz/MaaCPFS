@@ -395,9 +395,10 @@ M2 was checked on the same device with the patched MaaCore v6.23.5, built here w
 - **库存合成** of one 技巧概要·卷3: crafted, the stock followed, the operator taken out of the workshop afterwards;
 - **合成数量 2** on the opened recipe: both units in one batch, the number raised, read back and checked against the morale cost;
 - **ingredients on the way**: one 提纯源岩 with its ingredient at 0, so four 固源岩组 crafted one level down first, each time back to the parent recipe;
+- **双芯片**: 2 医疗双芯片 and 2 辅助双芯片 made in a factory (two classes in a row, the number 2 raised and read back), the line set back to 赤金 and checked; the two classes the plan wanted but whose 芯片组 were short were skipped with the reason;
 - the first real try stopped before 开始加工 and crafted nothing: a task with a base task does not inherit the base's template name (9.2), now named.
 
-Not seen yet: real dual chips (the account had no 芯片助剂), 合成数量 or 库存合成 over several operators, a grey 去查看 label, other clients.
+Not seen yet: 合成数量 or 库存合成 over several operators, a grey 去查看 label, other clients.
 
 The code is built and tested on all three systems from the start, with a stand-in for MaaCore (`crates/fake-maacore`). GitHub Actions runs this when started by hand, once a milestone is done, not on every push; in between, the tests, `cargo fmt` and clippy run on Linux before each commit. Windows and macOS with the real game need testers: a Windows PC with MuMu, LDPlayer, BlueStacks or the game's Windows client, and an Apple Silicon Mac with PlayCover.
 
