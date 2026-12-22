@@ -297,7 +297,8 @@ fn default_connection_config() -> &'static str {
 
 /// The plan for the engine: the connection and options of the settings, the resource layers, the tasks completed with
 /// what the client type needs.
-pub fn plan(config: &Value, library: PathBuf, installation: &Installation, folders: &ProfileFolders, tasks: Vec<Task>) -> Plan {
+/// `adb`: the one `device::adb_of` found, which MaaCore then uses too; else the setting as it is.
+pub fn plan(config: &Value, library: PathBuf, installation: &Installation, folders: &ProfileFolders, tasks: Vec<Task>, adb: Option<PathBuf>) -> Plan {
     let client_type = config["client_type"].as_str().unwrap_or("Official").to_owned();
     let connection = &config["connection"];
     let text = |value: &Value| value.as_str().unwrap_or_default().trim().to_owned();
@@ -305,9 +306,10 @@ pub fn plan(config: &Value, library: PathBuf, installation: &Installation, folde
     if config_name.is_empty() {
         config_name = if connection["preset"] == "Waydroid" { "Waydroid".into() } else { default_connection_config().into() };
     }
-    let adb_path = match text(&connection["adb_path"]) {
-        path if path.is_empty() => "adb".to_owned(),
-        path => path,
+    let adb_path = match (adb, text(&connection["adb_path"])) {
+        (Some(found), _) => found.to_string_lossy().into_owned(),
+        (None, path) if path.is_empty() => "adb".to_owned(),
+        (None, path) => path,
     };
     let instance = &config["instance_options"];
     let flag = |key: &str| instance[key].as_bool();
@@ -417,7 +419,7 @@ mod tests {
         let mut config = default_config();
         config["static_options"]["gpu_ocr"] = json!(0);
         let task = Task { id: "a".into(), kind: "Fight".into(), name: String::new(), params: Map::new() };
-        let plan = plan(&config, "lib".into(), &installation, &folders, vec![task]);
+        let plan = plan(&config, "lib".into(), &installation, &folders, vec![task], None);
         assert_eq!(plan.gpu_ocr.as_deref(), Some("0"));
         assert_eq!(plan.options.touch_mode.as_deref(), Some("maatouch"));
         assert_eq!(plan.resources, [folder.path().join("core")]);

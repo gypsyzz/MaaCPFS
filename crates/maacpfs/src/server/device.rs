@@ -5,6 +5,7 @@
 use std::{
     path::PathBuf,
     process::Stdio,
+    sync::OnceLock,
     time::{Duration, Instant},
 };
 
@@ -45,6 +46,22 @@ impl Output {
     }
 }
 
+/// adb's file name on this system.
+pub const ADB_FILE: &str = if cfg!(windows) { "adb.exe" } else { "adb" };
+
+static TOOLS: OnceLock<PathBuf> = OnceLock::new();
+
+/// Where the server keeps the programs it downloaded (Google's adb): `<data>/tools`. Set once, at its start.
+pub fn set_tools(folder: PathBuf) {
+    let _ = TOOLS.set(folder);
+}
+
+/// Google's adb as the server downloaded it (Windows and macOS), when it is there.
+pub fn downloaded_adb() -> Option<PathBuf> {
+    let file = TOOLS.get()?.join("platform-tools").join(ADB_FILE);
+    file.is_file().then_some(file)
+}
+
 /// A program on the PATH, or a path to one.
 pub fn resolve(name: &str) -> Option<PathBuf> {
     if name.is_empty() {
@@ -67,6 +84,9 @@ pub async fn run(program: &std::path::Path, args: &[&str]) -> Output {
 pub async fn run_for(program: &std::path::Path, args: &[&str], timeout: Duration) -> Output {
     let mut command = Command::new(program);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    // A console program started by the app: no console window on Windows.
+    #[cfg(windows)]
+    command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
     match tokio::time::timeout(timeout, command.output()).await {
         Ok(Ok(output)) => Output { ok: output.status.success(), stdout: output.stdout, stderr: String::from_utf8_lossy(&output.stderr).into_owned(), error: None, timed_out: false },
         Ok(Err(error)) => Output { ok: false, stdout: Vec::new(), stderr: String::new(), error: Some(error.to_string()), timed_out: false },
@@ -91,9 +111,18 @@ fn adb_name(config: &Value) -> String {
     config["connection"]["adb_path"].as_str().map(str::trim).filter(|path| !path.is_empty()).unwrap_or("adb").to_owned()
 }
 
-/// The connection's adb, else `adb` from the PATH.
+/// The connection's adb, else `adb` from the PATH, else the one the server downloaded (for the containers' checks).
 pub fn adb_of(config: &Value) -> Option<std::path::PathBuf> {
-    resolve(&adb_name(config)).or_else(|| resolve("adb"))
+    resolve(&adb_name(config)).or_else(|| resolve("adb")).or_else(downloaded_adb)
+}
+
+/// The adb of MaaCore's run, the connection test and the screenshot panel: a path that was set, and only that; for
+/// the plain `adb`, the PATH's, else the one the server downloaded.
+pub fn adb_for(config: &Value) -> Option<std::path::PathBuf> {
+    match adb_name(config).as_str() {
+        "adb" => resolve("adb").or_else(downloaded_adb),
+        name => resolve(name),
+    }
 }
 
 /// The address in the settings, as it is.
@@ -110,7 +139,7 @@ pub async fn test(config: &Value, address: &str) -> Value {
         steps.push(json!({"name": name, "ok": ok, "detail": detail}));
         ok
     };
-    let Some(adb) = resolve(&adb_name) else {
+    let Some(adb) = adb_for(config) else {
         step("adb", false, format!("{adb_name} not found"));
         return json!({"ok": false, "steps": steps});
     };
@@ -166,7 +195,7 @@ pub struct Shots {
 impl Shots {
     pub async fn capture(&mut self, config: &Value, address: &str) -> ApiResult<Vec<u8>> {
         let (adb_name, address) = (adb_name(config), address.to_owned());
-        let adb = resolve(&adb_name).ok_or_else(|| ApiError::new(503, format!("{adb_name} not found")))?;
+        let adb = adb_for(config).ok_or_else(|| ApiError::new(503, format!("{adb_name} not found")))?;
         if let Some((at, shot_address, png)) = &self.last
             && *shot_address == address
             && at.elapsed() < Duration::from_secs(1)
@@ -196,7 +225,7 @@ impl Shots {
     /// `adb shell <words>`; the words come from `input_words` only.
     pub async fn input(&mut self, config: &Value, address: &str, words: &[String]) -> ApiResult<()> {
         let (adb_name, address) = (adb_name(config), address.to_owned());
-        let adb = resolve(&adb_name).ok_or_else(|| ApiError::new(503, format!("{adb_name} not found")))?;
+        let adb = adb_for(config).ok_or_else(|| ApiError::new(503, format!("{adb_name} not found")))?;
         let mut args = serial(&address);
         args.push("shell");
         args.extend(words.iter().map(String::as_str));

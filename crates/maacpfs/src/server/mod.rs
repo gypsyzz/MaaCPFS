@@ -71,6 +71,7 @@ pub async fn serve(data: &Path, host: Option<String>, port: Option<u16>, web: Op
     }
     let address = format!("{}:{}", settings.host, settings.port);
     let app = app::App::open(data, settings, web);
+    device::set_tools(data.join("tools"));
     selfupdate::after_start(data);
     if !page::multi_user(data) {
         app.single_profile().await;

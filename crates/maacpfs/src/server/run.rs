@@ -176,7 +176,7 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, start: Star
         if let Some(warning) = warning {
             profile.say(Level::Warn, &warning);
         }
-        let plan = render::plan(&config, library, &context.installation, &folders, start.tasks);
+        let plan = render::plan(&config, library, &context.installation, &folders, start.tasks, device::adb_for(&config));
         drive(&app, &profile, plan, options, context).await;
     });
     Ok(object)
@@ -332,6 +332,15 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
         profile.say(Level::Error, &format!("cannot make MaaCore's folder {}: {error}", plan.user_dir.display()));
         finish(app, profile, kind, None).await;
         return;
+    }
+    // Windows: the adb server started here, not by MaaCore, so that it is not in the worker's job object, frozen by
+    // 暂停 and ended with the run (SPEC 15).
+    #[cfg(windows)]
+    if let crate::protocol::Connection::Adb { adb_path, .. } = &plan.connection {
+        let started = device::run(std::path::Path::new(adb_path), &["start-server"]).await;
+        if !started.ok {
+            profile.say(Level::Warn, &format!("adb start-server: {}", started.detail()));
+        }
     }
     let (run, mut events) = match engine::start(plan, options).await {
         Ok(started) => started,

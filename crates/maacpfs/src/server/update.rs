@@ -23,7 +23,7 @@ use jiff::Timestamp;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
-use super::{doc, install, log::Level, options::parse_version};
+use super::{device, doc, install, log::Level, options::parse_version};
 
 /// The largest download accepted: MAA's packages are 190 to 300 MiB.
 const MAX_DOWNLOAD: u64 = 1024 * 1024 * 1024;
@@ -47,6 +47,8 @@ pub struct Sources {
     pub own_repo: String,
     pub resource_zip: String,
     pub resource_version: String,
+    /// Google's platform-tools (adb), for Windows and macOS: `<this>/platform-tools-latest-<system>.zip`.
+    pub platform_tools: String,
 }
 
 impl Default for Sources {
@@ -58,6 +60,7 @@ impl Default for Sources {
             own_repo: env!("CARGO_PKG_REPOSITORY").trim_start_matches("https://github.com/").into(),
             resource_zip: "https://github.com/MaaAssistantArknights/MaaResource/archive/refs/heads/main.zip".into(),
             resource_version: "https://raw.githubusercontent.com/MaaAssistantArknights/MaaResource/main/resource/version.json".into(),
+            platform_tools: "https://dl.google.com/android/repository".into(),
         }
     }
 }
@@ -65,7 +68,15 @@ impl Default for Sources {
 impl Sources {
     pub fn load(stored: &Value) -> Self {
         let mut sources = Self::default();
-        for (key, value) in [("maa_api", &mut sources.maa_api), ("github_api", &mut sources.github_api), ("maa_repo", &mut sources.maa_repo), ("own_repo", &mut sources.own_repo), ("resource_zip", &mut sources.resource_zip), ("resource_version", &mut sources.resource_version)] {
+        for (key, value) in [
+            ("maa_api", &mut sources.maa_api),
+            ("github_api", &mut sources.github_api),
+            ("maa_repo", &mut sources.maa_repo),
+            ("own_repo", &mut sources.own_repo),
+            ("resource_zip", &mut sources.resource_zip),
+            ("resource_version", &mut sources.resource_version),
+            ("platform_tools", &mut sources.platform_tools),
+        ] {
             if let Some(text) = stored[key].as_str().filter(|text| !text.is_empty()) {
                 *value = text.trim_end_matches('/').to_owned();
             }
@@ -412,11 +423,72 @@ impl Updater<'_> {
     /// mini-game for one (seen 2026-12-22: BlackFlowTemporary@Begin refused by 牛杂).
     pub fn core_target(&self) -> Step<()> {
         self.core()?;
+        self.adb_tools()?;
         if !self.data.join("hot/resource/version.json").is_file() {
             self.info("the resources are not installed yet: installing them as well");
             return self.hot_update();
         }
         Ok(())
+    }
+
+    /// Google's adb (platform-tools) into `tools/platform-tools/` on Windows and macOS, once, when there is no adb
+    /// on the PATH: MAA's GUI fetches the same. A connection's own adb (an emulator's) is still used first
+    /// (`device::adb_of`). Linux has adb from its packages. A failure is a warning: a device may need no adb of ours.
+    fn adb_tools(&self) -> Step<()> {
+        let system = match std::env::consts::OS {
+            "windows" => "windows",
+            "macos" => "darwin",
+            _ => return Ok(()),
+        };
+        if device::resolve("adb").is_some() || self.data.join("tools/platform-tools").join(device::ADB_FILE).is_file() {
+            return Ok(());
+        }
+        let download = self.data.join("cache/download/platform-tools.zip");
+        let partial = self.data.join("tools/platform-tools.partial");
+        self.info("no adb found: downloading Google's platform-tools");
+        let result = self.fetch(&format!("{}/platform-tools-latest-{system}.zip", self.sources.platform_tools), &download, "platform-tools").and_then(|()| {
+            let _ = std::fs::remove_dir_all(&partial);
+            self.unpack_zip(&download, &partial, Some(Path::new("platform-tools")))
+        });
+        let _ = std::fs::remove_file(&download);
+        let placed = result.and_then(|()| {
+            if !partial.join(device::ADB_FILE).is_file() {
+                return Err(failed(format!("platform-tools: the archive holds no {}", device::ADB_FILE)));
+            }
+            let folder = self.data.join("tools/platform-tools");
+            let _ = std::fs::remove_dir_all(&folder);
+            std::fs::rename(&partial, &folder).map_err(|error| failed(format!("cannot put platform-tools in place: {error}")))
+        });
+        match placed {
+            Ok(()) => self.info(&format!("adb installed: {}", self.data.join("tools/platform-tools").join(device::ADB_FILE).display())),
+            Err(Stop::Stopped) => return Err(Stop::Stopped),
+            Err(Stop::Failed(reason)) => {
+                let _ = std::fs::remove_dir_all(&partial);
+                (self.say)(Level::Warn, &format!("adb: {reason}"));
+            }
+        }
+        Ok(())
+    }
+
+    /// A file of no known digest from an HTTPS address, stopping when asked.
+    fn fetch(&self, url: &str, to: &Path, what: &str) -> Step<()> {
+        self.check()?;
+        let mut response = agent().get(url).call().map_err(|error| failed(format!("{what}: {error}")))?;
+        if response.status() != 200 {
+            return Err(failed(format!("{what}: HTTP {}", response.status())));
+        }
+        std::fs::create_dir_all(to.parent().expect("a folder")).map_err(|error| failed(format!("cannot make the download folder: {error}")))?;
+        let mut file = File::create(to).map_err(|error| failed(format!("cannot write {}: {error}", to.display())))?;
+        let mut reader = response.body_mut().with_config().limit(MAX_DOWNLOAD).reader();
+        let mut buffer = vec![0u8; 256 * 1024];
+        loop {
+            self.check()?;
+            let read = reader.read(&mut buffer).map_err(|error| failed(format!("{what}: {error}")))?;
+            if read == 0 {
+                return Ok(());
+            }
+            file.write_all(&buffer[..read]).map_err(|error| failed(format!("cannot write {}: {error}", to.display())))?;
+        }
     }
 
     pub fn hot_update(&self) -> Step<()> {
@@ -502,25 +574,7 @@ impl Updater<'_> {
         let download = self.data.join("cache/download/MaaResource-main.zip");
         self.check()?;
         self.info("downloading MaaResource");
-        let fetched = (|| -> Step<()> {
-            let mut response = agent().get(&self.sources.resource_zip).call().map_err(|error| failed(format!("MaaResource: {error}")))?;
-            if response.status() != 200 {
-                return Err(failed(format!("MaaResource: HTTP {}", response.status())));
-            }
-            std::fs::create_dir_all(download.parent().expect("a folder")).map_err(|error| failed(format!("cannot make the download folder: {error}")))?;
-            let mut file = File::create(&download).map_err(|error| failed(format!("cannot write {}: {error}", download.display())))?;
-            let mut reader = response.body_mut().with_config().limit(MAX_DOWNLOAD).reader();
-            let mut buffer = vec![0u8; 256 * 1024];
-            loop {
-                self.check()?;
-                let read = reader.read(&mut buffer).map_err(|error| failed(format!("MaaResource: {error}")))?;
-                if read == 0 {
-                    break;
-                }
-                file.write_all(&buffer[..read]).map_err(|error| failed(format!("cannot write {}: {error}", download.display())))?;
-            }
-            Ok(())
-        })();
+        let fetched = self.fetch(&self.sources.resource_zip, &download, "MaaResource");
         let partial = self.data.join("hot.partial");
         let result = fetched.and_then(|()| {
             let _ = std::fs::remove_dir_all(&partial);
@@ -557,6 +611,9 @@ impl Updater<'_> {
         }
         if let Err(Stop::Failed(reason)) = &core {
             (self.say)(Level::Error, &format!("MaaCore: {reason}"));
+        }
+        if self.adb_tools() == Err(Stop::Stopped) {
+            return Err(Stop::Stopped);
         }
         let hot = self.hot_update();
         match (core, hot) {

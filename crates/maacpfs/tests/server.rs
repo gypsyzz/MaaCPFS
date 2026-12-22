@@ -1124,7 +1124,15 @@ fn fake_updates(published: Arc<std::sync::Mutex<Published>>) -> maacpfs::server:
             axum::serve(listener, router).await.unwrap();
         });
     });
-    Sources { maa_api: format!("{base}/maa-api"), github_api: format!("{base}/github"), maa_repo: "MaaAssistantArknights/MaaAssistantArknights".into(), own_repo: "own/repo".into(), resource_zip: format!("{base}/resource/main.zip"), resource_version: format!("{base}/resource/version.json") }
+    Sources {
+        maa_api: format!("{base}/maa-api"),
+        github_api: format!("{base}/github"),
+        maa_repo: "MaaAssistantArknights/MaaAssistantArknights".into(),
+        own_repo: "own/repo".into(),
+        resource_zip: format!("{base}/resource/main.zip"),
+        resource_version: format!("{base}/resource/version.json"),
+        platform_tools: format!("{base}/platform-tools"),
+    }
 }
 
 impl Server {
