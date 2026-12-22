@@ -379,7 +379,8 @@ Written again: of the backend's 12,100 lines of Python about 9,000, in Rust (the
 - The page is written again from maa-webui's page at a named commit. Later fixes to the page there are carried over by hand until the move.
 - The two never run on the same device at the same time.
 - `maacpfs migrate <checkout>` turns `data/` and `instances/<name>/` into profiles with the same slugs, names, lists, timers and switches; reads ports and options from `local.env` and `gateway.env` into `server.json`; and names the systemd units to remove. All timers arrive switched off. It copies: the old checkout stays usable, nothing is deleted.
-- MaaCore as maa-cli installed it can be adopted in place.
+  It copies per instance `config.json`, `queue.json`, `state.json` (timers off, no planned container stop), `depot.json`, `permits.json`, the plan files of 自定义基建配置 (`maa/infrast/`), the 作业 and the run log of the last three days; MaaCore's own folder (caches, debug log) stays behind. Slugs and names as the gateway shows them, the main instance first, then by port. Into `server.json`: the gateway's address and allowed hosts, the main slug, touch input as the main instance has it, each instance's container, and the activity, 作业, stage table and docker settings. A data folder already in use is refused.
+- MaaCore as maa-cli installed it can be adopted in place: `--adopt-core` (Linux and macOS) makes `core/<version>/` of links to maa-cli's `lib/` and `resource/`, and `hot/` a link to its MaaResource; the next update adds the patched library beside them.
 - Committed files carry no personal names, addresses, host paths or container names; machine settings stay out of git; README in Chinese with an English version.
 
 ## 14. Milestones

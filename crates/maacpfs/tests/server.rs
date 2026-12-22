@@ -1240,3 +1240,61 @@ fn the_programs_own_releases() {
     assert_eq!((refused.status, refused.body["code"].clone()), (409, json!("other")));
     assert_eq!(server.get(&format!("/{slug}/api/webui/log")).body, json!({"text": ""}));
 }
+
+#[test]
+fn a_maa_webui_checkout_becomes_profiles() {
+    let checkout = tempfile::tempdir().unwrap();
+    let root = checkout.path();
+    let write = |path: &str, text: &str| {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, text).unwrap();
+    };
+    std::fs::create_dir_all(root.join("maa_webui")).unwrap();
+    write("local.env", "# settings\nMAA_WEBUI_HOST=127.0.0.1\nMAA_WEBUI_PORT=6002\nMAA_WEBUI_NAME=张三\nMAA_WEBUI_CONTAINER=android-1\nMAA_WEBUI_TOUCH=1\nMAA_WEBUI_ACTIVITY_URL=http://127.0.0.1:9/a.json\n");
+    write("gateway.env", "MAA_WEBUI_GATEWAY_HOST=0.0.0.0\nMAA_WEBUI_GATEWAY_PORT=6001\nMAA_WEBUI_GATEWAY_ALLOWED_HOSTS=example.lan:6001, 192.0.2.4:6001\n");
+    let timers = json!({"timers": {"force": false, "items": [{"enabled": true, "time": "04:02"}]}});
+    write("data/config.json", &timers.to_string());
+    write("data/queue.json", &json!({"tasks": [{"id": "t1", "type": "Award", "name": "", "enabled": true, "params": {}}]}).to_string());
+    write("data/state.json", &json!({"fired": ["2026-12-22T04:02"], "timers_enabled": true, "container_stop_at": "2026-12-22T05:00:00+08:00", "setup_hint": false}).to_string());
+    write("data/depot.json", &json!({"items": {"30012": 7}}).to_string());
+    write("data/maa/infrast/243.json", "{}");
+    write("data/copilot/123.json", "{}");
+    for day in ["2026-12-19", "2026-12-20", "2026-12-21", "2026-12-22"] {
+        write(&format!("data/logs/{day}.log"), "a line\n");
+    }
+    write("instances/Lisi/local.env", "MAA_WEBUI_PORT=6003\nMAA_WEBUI_NAME=李四\n");
+    write("instances/Lisi/data/config.json", "{}");
+    write("instances/Broken/local.env", "MAA_WEBUI_PORT=6004\n");
+
+    let data = tempfile::tempdir().unwrap();
+    let report = maacpfs::server::migrate::migrate(root, data.path(), None).unwrap();
+    assert!(report.iter().any(|line| *line == format!("left out: /broken has no config.json in {}", root.join("instances/Broken/data").display())), "{report:?}");
+    assert!(report.iter().any(|line| line.starts_with("/main (张三): config.json, queue.json, depot.json, state.json (timers off), 1 plan files, 1 作业, 3 days of log")), "{report:?}");
+    let profile = data.path().join("profiles/main");
+    assert_eq!(std::fs::read_dir(profile.join("logs")).unwrap().count(), 3, "the last three days");
+    assert!(profile.join("files/infrast/243.json").is_file() && profile.join("copilot/123.json").is_file());
+    let server = doc_json(&data.path().join("server.json"));
+    assert_eq!(server, json!({"host": "0.0.0.0", "port": 6001, "allowed_hosts": ["example.lan:6001", "192.0.2.4:6001"], "main": "main", "touch": true, "activity_url": "http://127.0.0.1:9/a.json", "containers": {"main": "android-1"}}));
+    assert!(maacpfs::server::migrate::migrate(root, data.path(), None).is_err(), "a data folder in use is refused");
+    assert!(root.join("data/state.json").is_file() && doc_json(&root.join("data/state.json"))["timers_enabled"] == true, "the checkout is not changed");
+
+    // The server opens them: names, order, list, depot, timers off.
+    let settings = ServerSettings::load(&data.path().join("server.json"));
+    let app = App::open_with(data.path(), settings, None, env!("CARGO_BIN_EXE_maacpfs").into());
+    let listed: Vec<(String, String)> = app.listed().iter().map(|profile| (profile.slug.clone(), profile.name.lock().unwrap().clone())).collect();
+    assert_eq!(listed, [("main".to_owned(), "张三".to_owned()), ("lisi".to_owned(), "李四".to_owned())]);
+    let main = &app.listed()[0];
+    assert!(!main.state.lock().unwrap().timers_enabled());
+    assert_eq!(main.state.lock().unwrap().get("fired"), &json!(["2026-12-22T04:02"]));
+    assert_eq!(main.state.lock().unwrap().get("container_stop_at"), &Value::Null);
+    let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+    runtime.block_on(async {
+        assert_eq!(main.store.lock().await.queue_doc()["tasks"][0]["type"], "Award");
+        assert_eq!(main.store.lock().await.config()["timers"]["items"][0]["time"], "04:02");
+    });
+}
+
+fn doc_json(path: &std::path::Path) -> Value {
+    serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+}

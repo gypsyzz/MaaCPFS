@@ -50,6 +50,21 @@ enum Command {
     },
     /// The version of a MaaCore library and the number of our patch in it.
     Core { library: PathBuf },
+    /// Take over a maa-webui checkout: its instances become profiles, its gateway's address and options go into
+    /// server.json, all timers arrive switched off. Nothing in the checkout is changed.
+    Migrate {
+        /// The maa-webui checkout (the folder with local.env).
+        checkout: PathBuf,
+        /// The data folder to fill; it must not be in use. Default: the system's place for it.
+        #[arg(long)]
+        data: Option<PathBuf>,
+        /// Use MaaCore as maa-cli installed it, in place, through links (Linux and macOS).
+        #[arg(long)]
+        adopt_core: bool,
+        /// maa-cli's data folder, for --adopt-core; default: ~/.local/share/maa.
+        #[arg(long)]
+        maa_data: Option<PathBuf>,
+    },
     /// The server: every profile's page and API, the user selector at `/`.
     Serve {
         /// The data folder (profiles, settings, logs); default: the system's place for it.
@@ -74,6 +89,18 @@ fn main() -> Result<ExitCode> {
         Command::Core { library } => {
             let library = unsafe { maacpfs_core::Library::load(&library) }?;
             println!("MaaCore {}, patch {}", library.version(), library.patch());
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Migrate { checkout, data, adopt_core, maa_data } => {
+            let data = data.unwrap_or_else(maacpfs::server::default_data);
+            let maa_data = maa_data.unwrap_or_else(|| {
+                let base = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|folder| folder.is_absolute()).unwrap_or_else(|| PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/share"));
+                base.join("maa")
+            });
+            let checkout = std::path::absolute(checkout)?;
+            for line in maacpfs::server::migrate::migrate(&checkout, &std::path::absolute(&data)?, adopt_core.then_some(maa_data.as_path()))? {
+                println!("{line}");
+            }
             Ok(ExitCode::SUCCESS)
         }
         Command::Serve { data, host, port, web } => {
