@@ -1,9 +1,10 @@
 name: Patched MaaCore
 
 # Builds MaaCore of an MAA release with core-patch/ applied (docs/SPEC.md, 9.4), with MAA's own build presets and
-# ready-made dependencies, and keeps the library without debug data as an artifact. With `publish`, it also puts the
-# library, gzipped, into this repository's release `maacore-<tag>` as `MaaCore-<tag>-maacpfs-linux-x86_64.gz`, where
-# the server's updater takes it (SPEC 4.4); GitHub reports its SHA-256. Started by hand.
+# ready-made dependencies, for Linux x86-64 and Windows x64 and arm64, and keeps each library without debug data as an
+# artifact. With `publish`, it also puts every library that was built, gzipped, into this repository's release
+# `maacore-<tag>` as `MaaCore-<tag>-maacpfs-<system>.gz` (linux-x86_64, win-x64, win-arm64), where the server's updater
+# takes it (SPEC 4.4); GitHub reports its SHA-256. Started by hand.
 on:
   workflow_dispatch:
     inputs:
@@ -66,32 +67,91 @@ jobs:
           name: MaaCore-${{ env.TAG }}-maacpfs-linux-x86_64
           path: out/
 
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    # MAA's own runner for its Windows packages (its .github/workflows/ci.yml).
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: maacpfs
+      - name: MAA's source of the release
+        env:
+          RELEASE: ${{ inputs.release }}
+        run: |
+          tag="${RELEASE:-$(cat maacpfs/core-patch/base)}"
+          case "$tag" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "not a release tag: $tag" >&2; exit 1 ;; esac
+          echo "TAG=$tag" >> "$GITHUB_ENV"
+          git clone --depth 1 --branch "$tag" https://github.com/MaaAssistantArknights/MaaAssistantArknights maa
+          git -C maa submodule update --init --depth 1 src/MaaUtils 3rdparty/EmulatorExtras
+      - name: The patch
+        run: sh maacpfs/core-patch/apply.sh maa
+      - name: MAA's dependencies
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: cd maa && python3 tools/maadeps-download.py ${{ matrix.arch }}-windows
+      - name: Build
+        shell: pwsh
+        run: |
+          cd maa
+          cmake -B build --preset windows-publish-${{ matrix.arch }} -DMAA_HASH_VERSION="$env:TAG" -DINSTALL_RESOURCE=OFF -DINSTALL_PYTHON=OFF
+          cmake --build --preset windows-publish-${{ matrix.arch }} --target MaaCore --parallel $env:NUMBER_OF_PROCESSORS
+          cmake --install build --config RelWithDebInfo --prefix install
+      - name: Check
+        run: |
+          mkdir out
+          cp "$(find maa/install -name MaaCore.dll | head -n 1)" out/MaaCore.dll
+          # The export of our patch number, by its name in the export table.
+          grep -q -a 'AsstMaaCPFSPatch' out/MaaCore.dll
+          cd out
+          sha256sum MaaCore.dll > MaaCore.dll.sha256
+          printf 'MAA %s\nMaaCPFS %s\n' "$TAG" "$GITHUB_SHA" > SOURCE
+          ls -la
+      - uses: actions/upload-artifact@v7
+        with:
+          name: MaaCore-${{ env.TAG }}-maacpfs-win-${{ matrix.arch }}
+          path: out/
+
   publish:
-    needs: linux-x64
-    if: inputs.publish
+    needs: [linux-x64, windows]
+    # Every library that was built, also when one system failed.
+    if: ${{ !cancelled() && inputs.publish }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v7
         with:
-          pattern: MaaCore-*-maacpfs-linux-x86_64
+          pattern: MaaCore-*-maacpfs-*
           path: built
-          merge-multiple: true
       - name: The release maacore-<tag>
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          folder="$(dirname "$(find built -name SOURCE | head -n 1)")"
-          test -f "$folder/libMaaCore.so"
-          tag="$(sed -n 's/^MAA //p' "$folder/SOURCE")"
-          case "$tag" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "not a release tag: $tag" >&2; exit 1 ;; esac
-          (cd "$folder" && sha256sum -c libMaaCore.so.sha256)
-          asset="MaaCore-$tag-maacpfs-linux-x86_64.gz"
-          gzip -9 -n -c "$folder/libMaaCore.so" > "$asset"
+          # One folder per artifact, named MaaCore-<tag>-maacpfs-<system>.
+          assets=()
+          for folder in built/MaaCore-*-maacpfs-*; do
+            system="${folder##*-maacpfs-}"
+            library="$(ls "$folder" | grep -E '^(libMaaCore\.so|MaaCore\.dll)$')"
+            tag="$(sed -n 's/^MAA //p' "$folder/SOURCE")"
+            case "$tag" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "not a release tag: $tag" >&2; exit 1 ;; esac
+            (cd "$folder" && sha256sum -c "$library.sha256")
+            asset="MaaCore-$tag-maacpfs-$system.gz"
+            gzip -9 -n -c "$folder/$library" > "$asset"
+            assets+=("$asset")
+          done
+          test "${#assets[@]}" -gt 0
+          ls -la "${assets[@]}"
           if gh release view "maacore-$tag" -R "$REPO" > /dev/null 2>&1; then
-            gh release upload "maacore-$tag" "$asset" --clobber -R "$REPO"
+            gh release upload "maacore-$tag" "${assets[@]}" --clobber -R "$REPO"
           else
-            gh release create "maacore-$tag" "$asset" -R "$REPO" --title "MaaCore $tag with the MaaCPFS patch" --notes-file "$folder/SOURCE" --target "$GITHUB_SHA"
+            gh release create "maacore-$tag" "${assets[@]}" -R "$REPO" --title "MaaCore $tag with the MaaCPFS patch" --notes-file "$(ls built/*/SOURCE | head -n 1)" --target "$GITHUB_SHA"
           fi
