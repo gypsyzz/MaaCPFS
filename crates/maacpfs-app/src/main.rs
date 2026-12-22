@@ -136,8 +136,14 @@ fn serve_here(app: AppHandle, data: PathBuf) {
                     let server = app.state::<Server>();
                     let moved = *server.base.lock().expect("base lock") != base;
                     *server.base.lock().expect("base lock") = base.clone();
-                    if moved && wait_until_answers(&base, Duration::from_secs(20)) {
-                        navigate(&app, &base);
+                    if moved {
+                        // The window follows once the server (started by the next turn of this loop) answers there.
+                        let app = app.clone();
+                        std::thread::spawn(move || {
+                            if wait_until_answers(&base, Duration::from_secs(20)) {
+                                navigate(&app, &base);
+                            }
+                        });
                     }
                 }
                 Ok(false) => {
