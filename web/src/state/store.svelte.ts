@@ -487,9 +487,10 @@ class RunStore extends Emitter {
   enabled = $state(true); // the timer switch (DESIGN 12.4)
   setupHint = $state(false); // the first-visit hint of 一键长草 (DESIGN 11)
   // While there is a device container in effect (chosen under 设置 → 容器, else the server's default): its planned stop.
-  container = $state.raw<{configured: boolean; available?: boolean; stop_at: string | null} | null>(null);
+  container = $state.raw<{configured: boolean; available?: boolean} | null>(null);
   containerAvailable = $state(false); // docker is there to choose one under 设置 → 容器 (DESIGN 9.2)
   touch = $state(false); // touch input from the screenshot panel is allowed (DESIGN 9.3)
+  deviceKind = $state("adb"); // what the profile runs on: adb, or window (the game's Windows client)
   system = $state(""); // the server's system: windows, macos, linux (SPEC 5.5 capabilities)
   devicePower = $state(false); // the device is started and stopped by the server: container, Waydroid, emulator
   boot: string | null = null;
@@ -497,7 +498,6 @@ class RunStore extends Emitter {
   // For a moment after a run has ended: 停止 and Link Start! are one button, and a click meant for 停止 must not start.
   justEnded = $state(false);
   endedTimer: ReturnType<typeof setTimeout> | undefined;
-  stopAt = $state<string | null>(null); // the planned stop of the device: container or emulator
 
   get idle() {
     return this.run.state === "idle";
@@ -539,9 +539,9 @@ class RunStore extends Emitter {
     // Whether this profile has a device container (chosen under 设置 → 容器, else the server's default), and docker to choose one.
     this.container = doc.container && doc.container.configured ? doc.container : null;
     this.containerAvailable = Boolean(doc.container && doc.container.available);
-    this.stopAt = (doc.container && doc.container.stop_at) || null;
     this.touch = doc.touch === true;
     if (doc.capabilities && typeof doc.capabilities.system === "string") this.system = doc.capabilities.system;
+    this.deviceKind = (doc.capabilities && doc.capabilities.kind) || "adb";
     this.devicePower = Boolean(doc.capabilities && doc.capabilities.device_power);
     this.setupHint = doc.setup_hint === true;
     if (!this.streamConnected) this.setRun(doc.run);

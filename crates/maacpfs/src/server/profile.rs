@@ -77,8 +77,6 @@ impl ProfileState {
             "version": STATE_VERSION,
             "fired": fired,
             "update_anchor": stored.get("update_anchor").cloned().unwrap_or(Value::Null),
-            "container_stop_at": stored.get("container_stop_at").cloned().unwrap_or(Value::Null),
-            "container_stop_exit": stored.get("container_stop_exit").cloned().unwrap_or(Value::Null),
             // An older state.json has no switch: timers on.
             "timers_enabled": stored.get("timers_enabled") != Some(&Value::Bool(false)),
             "setup_hint": setup_hint,

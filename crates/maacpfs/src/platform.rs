@@ -2,6 +2,23 @@
 
 pub use imp::{ProcessTree, end_own_tree, wait_for_exit};
 
+/// MaaCore loads a library of its own by name alone: `MaaWin32ControlUnit.dll`, for the game's Windows client. Windows
+/// looks for such a name beside the program, which is MAA's folder with MAA's GUI and not with this program (seen
+/// 2026-12-22: error 126). For the worker, before MaaCore is loaded. Nothing to do elsewhere.
+pub fn find_libraries_in(folder: &std::path::Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::ffi::OsStrExt;
+        let folder: Vec<u16> = std::path::absolute(folder)?.as_os_str().encode_wide().chain([0]).collect();
+        if unsafe { windows_sys::Win32::System::LibraryLoader::SetDllDirectoryW(folder.as_ptr()) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    #[cfg(not(windows))]
+    let _ = folder;
+    Ok(())
+}
+
 /// A program built for the window system (the app) started from a console with arguments: its output goes to that
 /// console, unless it already goes somewhere (a pipe, a file). Does nothing elsewhere.
 pub fn attach_parent_console() {
@@ -174,5 +191,25 @@ mod imp {
         fn drop(&mut self) {
             unsafe { CloseHandle(self.0) };
         }
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    use windows_sys::Win32::{Foundation::FreeLibrary, System::LibraryLoader::LoadLibraryW};
+
+    /// As MaaCore loads its control unit: by name alone, from a folder that is not the program's.
+    #[test]
+    fn a_library_is_found_by_its_name_in_the_folder_named() {
+        let folder = tempfile::tempdir().unwrap();
+        let system = std::path::PathBuf::from(std::env::var_os("SystemRoot").unwrap()).join("System32").join("version.dll");
+        std::fs::copy(system, folder.path().join("maacpfs-by-name.dll")).unwrap();
+        let name: Vec<u16> = "maacpfs-by-name.dll\0".encode_utf16().collect();
+        let load = || unsafe { LoadLibraryW(name.as_ptr()) };
+        assert!(load().is_null(), "not found before");
+        super::find_libraries_in(folder.path()).unwrap();
+        let library = load();
+        assert!(!library.is_null(), "{}", std::io::Error::last_os_error());
+        unsafe { FreeLibrary(library) };
     }
 }

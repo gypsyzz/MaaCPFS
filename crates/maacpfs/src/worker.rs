@@ -208,6 +208,9 @@ fn needs_patch(task: &Task) -> bool {
 }
 
 fn load(plan: &Plan) -> Result<Arc<Library>, Failure> {
+    if let Some(folder) = plan.library.parent() {
+        crate::platform::find_libraries_in(folder).map_err(|error| Failure { code: exit::NOT_LOADED, why: format!("{}: {error}", folder.display()) })?;
+    }
     // Safety: the server names MaaCore's library here, from its own installation folder.
     let library = unsafe { Library::load(&plan.library) }.map_err(failure(exit::NOT_LOADED))?;
     std::fs::create_dir_all(&plan.user_dir).map_err(|error| Failure { code: exit::NOT_LOADED, why: format!("{}: {error}", plan.user_dir.display()) })?;

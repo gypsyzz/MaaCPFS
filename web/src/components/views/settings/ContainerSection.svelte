@@ -1,12 +1,12 @@
 <script lang="ts">
   // 设置 → 容器 (DESIGN 9.2): the device's Docker container, chosen from the Android containers docker finds, started
-  // before a run and stopped some minutes after. The list (GET /api/containers) is asked for when the section is drawn
+  // before a run and stopped when it has ended. The list (GET /api/containers) is asked for when the section is drawn
   // (again with the other controls, on a `reload`) and again when the select gets the focus. Choosing saves at once; a
   // refusal shows at the field, and the config taken again puts the select back on the stored choice.
   import {onMount} from "svelte";
   import {get} from "../../../lib/api";
   import {containerChoices} from "../../../lib/device";
-  import {formatTime, t} from "../../../lib/i18n.svelte";
+  import {t} from "../../../lib/i18n.svelte";
   import {getPath} from "../../../lib/paths";
   import {config, runState} from "../../../state/store.svelte";
   import Check from "./Check.svelte";
@@ -17,12 +17,10 @@
     value,
     errors,
     set,
-    delayInput,
   }: {
     value: (path: string) => any;
     errors: Record<string, string>;
     set: (path: string, next: unknown) => void;
-    delayInput: (event: Event & {currentTarget: HTMLInputElement}) => void;
   } = $props();
 
   let answer: any = $state.raw(null);
@@ -65,8 +63,4 @@
   </Row>
   <Check path="container.start" labelKey="settings.container.start" helpKey="settings.container.start_help" checked={value("container.start") === true} disabled={!chosen} error={errors["container.start"]} onchange={(checked) => set("container.start", checked)} />
   <Check path="container.stop" labelKey="settings.container.stop" helpKey="settings.container.stop_help" checked={value("container.stop") === true} disabled={!chosen} error={errors["container.stop"]} onchange={(checked) => set("container.stop", checked)} />
-  <Row path="container.stop_delay_minutes" labelKey="settings.container.delay" error={errors["container.stop_delay_minutes"]}>
-    {#snippet children(id)}<input type="number" class="input input-number" {id} min="1" max="120" step="1" value={String(value("container.stop_delay_minutes") ?? 6)} inputmode="numeric" disabled={!chosen} oninput={delayInput} />{/snippet}
-  </Row>
-  <p class="next-timer" hidden={!runState.container?.stop_at}>{runState.container?.stop_at ? t("settings.container.stop_at", {time: formatTime(runState.container.stop_at)}) : ""}</p>
 </Section>

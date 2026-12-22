@@ -27,7 +27,6 @@ pub const POST_ACTIONS: &[&str] = &["none", "exit_game", "exit_container"];
 pub const UI_LANGS: &[&str] = &["zh", "en"];
 pub const UI_THEMES: &[&str] = &["system", "light", "dark"];
 pub const UPDATE_INTERVAL_HOURS: (i64, i64) = (1, 168);
-pub const CONTAINER_STOP_DELAY_MINUTES: (i64, i64) = (1, 120);
 /// The GUI's default list, seeded on first start: type and whether it is ticked.
 pub const DEFAULT_QUEUE: &[(&str, bool)] = &[("StartUp", true), ("Fight", true), ("Recruit", true), ("Infrast", true), ("Mall", true), ("Award", true), ("Roguelike", false), ("Reclamation", false)];
 
@@ -39,13 +38,13 @@ const SECTIONS: &[(&str, &[&str])] = &[
     ("timers", &["force", "items"]),
     ("niuza", &["selected", "selected_battle", "options"]),
     ("updates", &["auto", "interval_hours"]),
-    ("container", &["name", "start", "stop", "stop_delay_minutes"]),
+    ("container", &["name", "start", "stop"]),
     ("emulator", &["mumu_extras", "mumu_path", "mumu_bridge", "mumu_index", "ld_extras", "ld_path", "ld_index", "program", "args", "wait_seconds"]),
     ("window", &["screencap", "mouse", "keyboard"]),
     ("ui", &["lang", "theme", "hide_closed_stages"]),
 ];
 /// Keys older versions stored: dropped on load instead of failing validation; the API still rejects them.
-const LEGACY_KEYS: &[(&str, &[&str])] = &[("static_options", &["cpu_ocr"]), ("niuza", &["startup_first"])];
+const LEGACY_KEYS: &[(&str, &[&str])] = &[("static_options", &["cpu_ocr"]), ("niuza", &["startup_first"]), ("container", &["stop_delay_minutes"])];
 /// Values older versions offered (macOS only): the default instead, on load.
 const LEGACY_VALUES: &[(&str, &str, &[&str])] = &[("connection", "preset", &["PlayCover", "MuMuPro"]), ("instance_options", "touch_mode", &["MacPlayTools"])];
 
@@ -77,7 +76,7 @@ pub fn default_config() -> Value {
         "niuza": {"selected": "SS@Store@Begin", "selected_battle": "Copilot", "options": {}},
         "updates": {"auto": false, "interval_hours": 24},
         // `name`: the device's container (DESIGN 9.2); null: the default of server.json, "": none.
-        "container": {"name": null, "start": false, "stop": false, "stop_delay_minutes": 6},
+        "container": {"name": null, "start": false, "stop": false},
         // Windows: the screenshot extras of MuMu and LDPlayer (SPEC 5.2), `ld_index` null: from the address; the program
         // that starts the emulator, its arguments and the longest wait for Android (5.3).
         "emulator": {"mumu_extras": false, "mumu_path": "", "mumu_bridge": false, "mumu_index": 0, "ld_extras": false, "ld_path": "", "ld_index": null, "program": "", "args": "", "wait_seconds": 120},
@@ -156,10 +155,6 @@ pub fn validate_config(config: &Value) -> ApiResult<()> {
     }
     doc::boolean(&container["start"], "container.start")?;
     doc::boolean(&container["stop"], "container.stop")?;
-    if !in_range(&container["stop_delay_minutes"], CONTAINER_STOP_DELAY_MINUTES) {
-        let (low, high) = CONTAINER_STOP_DELAY_MINUTES;
-        return Err(ApiError::invalid(format!("container.stop_delay_minutes must be a whole number of minutes from {low} to {high}"), "container.stop_delay_minutes"));
-    }
     let emulator = &top["emulator"];
     for key in ["mumu_extras", "mumu_bridge", "ld_extras"] {
         doc::boolean(&emulator[key], &format!("emulator.{key}"))?;
@@ -600,6 +595,16 @@ mod tests {
 
     fn no_defaults(_: &str) -> Value {
         json!({})
+    }
+
+    #[test]
+    fn the_delay_before_a_stop_of_older_configs_is_dropped() {
+        let mut old = default_config();
+        old["container"] = json!({"name": "", "start": true, "stop": true, "stop_delay_minutes": 6});
+        let filled = fill_config(&old);
+        assert_eq!(filled["container"], json!({"name": "", "start": true, "stop": true}));
+        validate_config(&filled).unwrap();
+        assert!(validate_config(&old).is_err(), "no such setting any more");
     }
 
     #[test]

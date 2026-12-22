@@ -356,6 +356,8 @@ pub async fn prepare(profile: &super::profile::Profile, config: &Value) -> Resul
     let Some(adb) = adb else {
         return Err(Failure::Failed("adb not found; set the connection's adb path".into()));
     };
+    // One that is being closed after the run before is waited for, then started again.
+    let _lock = until(profile, profile.container_lock.lock()).await?;
     if until(profile, super::container::booted(&adb, &address)).await? {
         profile.say(Level::Info, "emulator: running and booted");
         return Ok(());

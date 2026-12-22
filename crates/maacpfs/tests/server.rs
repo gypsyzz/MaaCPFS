@@ -843,7 +843,7 @@ fn the_device_container() {
     server.install_fake();
     let listed = server.get(&format!("/{slug}/api/containers")).body;
     assert_eq!(listed, json!({"current": "", "containers": [{"name": "android-1", "running": false, "address": "127.0.0.1:5556"}], "problem": null}));
-    assert_eq!(server.get(&format!("/{slug}/api/state")).body["container"], json!({"configured": false, "available": true, "stop_at": null}));
+    assert_eq!(server.get(&format!("/{slug}/api/state")).body["container"], json!({"configured": false, "available": true}));
 
     // Only a container docker lists as an Android device can be chosen.
     let config = server.get(&format!("/{slug}/api/config")).body;
@@ -872,26 +872,25 @@ fn the_device_container() {
     for expected in ["info container: not running; starting it", "info container: waiting for Android to boot (at most 180 s)", "warn run stopped while waiting for the device's container; MaaCore was not started"] {
         assert!(lines.contains(&expected.to_owned()), "{expected}: {lines:?}");
     }
-    assert!(lines.iter().any(|line| line.starts_with("info container: stopping it at ") && line.ends_with("(6 min after this run) unless a run starts before")), "{lines:?}");
-    assert!(server.get(&format!("/{slug}/api/state")).body["container"]["stop_at"].is_string());
+    let docker = || std::fs::read_to_string(folder.path().join("docker.log")).unwrap();
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!docker().lines().any(|line| line == "stop android-1"), "after 停止 the device stays on");
 
-    // Running and booted: MaaCore starts at once; the run cancels the planned stop and plans its own.
+    // Running and booted: MaaCore starts at once; the run ends by itself, and the container is stopped right away: adb
+    // disconnect, docker stop.
     assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
     let ended = server.wait_for(&slug, "idle");
     assert_eq!(ended["exit_code"], 0, "{:?}", server.log_texts(&slug));
-    let lines = server.log_texts(&slug);
-    assert!(lines.contains(&"info container: running and booted".to_owned()) && lines.contains(&"info container: planned stop cancelled, a run has started".to_owned()), "{lines:?}");
-
-    // When it is due and no run is active: adb disconnect, docker stop.
-    let later = jiff::ZonedDateTime::now().checked_add(jiff::SignedDuration::from_mins(7)).unwrap();
-    server.tick(&later);
     let deadline = Instant::now() + Duration::from_secs(10);
     while !server.log_texts(&slug).contains(&"info container: stopped (adb disconnect, docker stop)".to_owned()) {
         assert!(Instant::now() < deadline, "{:?}", server.log_texts(&slug));
         std::thread::sleep(Duration::from_millis(50));
     }
-    assert!(std::fs::read_to_string(folder.path().join("docker.log")).unwrap().lines().any(|line| line == "stop android-1"));
-    assert_eq!(server.get(&format!("/{slug}/api/state")).body["container"]["stop_at"], Value::Null);
+    let lines = server.log_texts(&slug);
+    for expected in ["info container: running and booted", "info container: stopping it now (运行结束后停止容器)"] {
+        assert!(lines.contains(&expected.to_owned()), "{expected}: {lines:?}");
+    }
+    assert!(docker().lines().any(|line| line == "stop android-1"));
     assert!(!server.log_texts(&slug).iter().any(|line| line.contains("android-1")), "the log never names the container");
 
     // Off: the screenshot says why instead of adb's message.
@@ -1307,7 +1306,7 @@ fn a_maa_webui_checkout_becomes_profiles() {
     let main = &app.listed()[0];
     assert!(!main.state.lock().unwrap().timers_enabled());
     assert_eq!(main.state.lock().unwrap().get("fired"), &json!(["2026-12-22T04:02"]));
-    assert_eq!(main.state.lock().unwrap().get("container_stop_at"), &Value::Null);
+    assert_eq!(main.state.lock().unwrap().get("container_stop_at"), &Value::Null, "no such plan any more");
     let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
     runtime.block_on(async {
         assert_eq!(main.store.lock().await.queue_doc()["tasks"][0]["type"], "Award");
@@ -1689,38 +1688,44 @@ fn programs_are_set_on_this_machine_only() {
     assert_eq!((status, body["config"]["emulator"]["wait_seconds"].clone()), (200, json!(90)), "{body}");
 }
 
-/// A Windows emulator with 运行结束后关闭模拟器: its stop is planned after a run, and a new run cancels it (it never was,
-/// seen on a real PC on 2026-12-22). Without its program there is no such device.
+/// A Windows emulator with 运行结束后关闭模拟器 is closed as soon as a run has ended by itself (it never was, seen on a real
+/// PC on 2026-12-22), and stays open after 停止. Without its program there is no such device.
 #[cfg(windows)]
 #[test]
 fn the_emulator_is_closed_after_a_run() {
     let server = start();
     let slug = server.add("张三");
     server.install_fake();
-    server.set_list(&slug, json!([{"type": "Custom", "name": "等一下", "params": {"task_names": ["Wait"], "sleep_ms": 100}}]));
+    let list = |sleep_ms: u64| server.set_list(&slug, json!([{"type": "Custom", "name": "等一下", "params": {"task_names": ["Wait"], "sleep_ms": sleep_ms}}]));
     let configure = |config: Value| {
         let rev = server.get(&format!("/{slug}/api/config")).body["rev"].clone();
         assert_eq!(server.send("PUT", &format!("/{slug}/api/config"), json!({"config": config, "rev": rev})).status, 200);
     };
-    let run = || {
-        assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
-        assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0, "{:?}", server.log_texts(&slug));
-    };
-    let planned = |wanted: bool| {
-        // The plan is made just after the run shows as ended.
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while server.get(&format!("/{slug}/api/state")).body["container"]["stop_at"].is_string() != wanted {
-            assert!(Instant::now() < deadline, "planned: {wanted}: {:?}", server.log_texts(&slug));
-            std::thread::sleep(Duration::from_millis(50));
-        }
-    };
-    configure(json!({"container": {"stop": true, "stop_delay_minutes": 30}}));
-    run();
-    planned(false);
-    configure(json!({"emulator": {"program": "C:\\nowhere\\MuMuNxMain.exe"}}));
-    run();
-    planned(true);
-    assert!(server.log_texts(&slug).iter().any(|line| line.starts_with("info emulator: stopping it at ")), "{:?}", server.log_texts(&slug));
-    run();
-    assert!(server.log_texts(&slug).iter().any(|line| line == "info emulator: planned stop cancelled, a run has started"), "{:?}", server.log_texts(&slug));
+    let start_run = || assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
+    let closings = || server.log_texts(&slug).iter().filter(|line| *line == "info emulator: stopping it now (运行结束后关闭模拟器)").count();
+    list(100);
+    configure(json!({"container": {"stop": true}}));
+    start_run();
+    server.wait_for(&slug, "idle");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(closings(), 0, "no program, no emulator");
+
+    // An address of no emulator here: the close finds nothing to end.
+    configure(json!({"connection": {"address": "192.0.2.10:5555"}, "emulator": {"program": "C:\\nowhere\\MuMuNxMain.exe"}}));
+    list(20000);
+    start_run();
+    server.wait_for(&slug, "running");
+    server.send("POST", &format!("/{slug}/api/stop"), json!({}));
+    server.wait_for(&slug, "idle");
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(closings(), 0, "it stays open after 停止");
+
+    list(100);
+    start_run();
+    assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0, "{:?}", server.log_texts(&slug));
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while closings() == 0 {
+        assert!(Instant::now() < deadline, "{:?}", server.log_texts(&slug));
+        std::thread::sleep(Duration::from_millis(50));
+    }
 }

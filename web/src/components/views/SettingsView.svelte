@@ -743,9 +743,9 @@
         </Section>
 
         {#if hasContainerSection}
-          <!-- The device's container: chosen among the Android containers docker finds, started before a run, stopped some
-               minutes after (DESIGN 9.2). -->
-          <ContainerSection {value} {errors} {set} delayInput={wholeInput("container.stop_delay_minutes", 1, 120)} />
+          <!-- The device's container: chosen among the Android containers docker finds, started before a run, stopped
+               when it has ended (DESIGN 9.2). -->
+          <ContainerSection {value} {errors} {set} />
         {/if}
         {#if runState.system === "windows"}
           <!-- 设置 → 模拟器 (SPEC 5.3, the GUI's 启动设置): its program, started before a run and closed after, by the same switches as a container. -->
@@ -761,10 +761,6 @@
             </Row>
             <Check path="container.start" labelKey="settings.emulator.start" helpKey="settings.emulator.start_help" checked={value("container.start") === true} disabled={!emulatorSet} error={errors["container.start"]} onchange={(checked) => set("container.start", checked)} />
             <Check path="container.stop" labelKey="settings.emulator.stop" helpKey="settings.emulator.stop_help" checked={value("container.stop") === true} disabled={!emulatorSet} error={errors["container.stop"]} onchange={(checked) => set("container.stop", checked)} />
-            <Row path="container.stop_delay_minutes" labelKey="settings.container.delay" error={errors["container.stop_delay_minutes"]}>
-              {#snippet children(id)}<input type="number" class="input input-number" {id} min="1" max="120" step="1" value={String(value("container.stop_delay_minutes") ?? 6)} inputmode="numeric" disabled={!emulatorSet} oninput={wholeInput("container.stop_delay_minutes", 1, 120)} />{/snippet}
-            </Row>
-            <p class="next-timer" hidden={!runState.stopAt}>{runState.stopAt ? t("settings.emulator.stop_at", {time: formatTime(runState.stopAt)}) : ""}</p>
           </Section>
         {/if}
 

@@ -68,7 +68,8 @@
   let frame: HTMLDivElement;
   let mark: HTMLSpanElement;
 
-  const touchEnabled = $derived(runState.touch === true);
+  // The game's Windows client has no picture or touch here yet (SPEC 5.4): the panel only says so.
+  const touchEnabled = $derived(runState.touch === true && runState.deviceKind !== "window");
   const interactive = $derived(touchEnabled && !viewOnly);
   const blocked = $derived(runBlocks(runState.run));
   const hintText = $derived(hint.key ? t(hint.key) : hint.text || "");
@@ -198,6 +199,12 @@
         offShown = true;
         offTextShown = true;
         message = null;
+        return; // finally runs
+      }
+      if (error.code === "no_panel") {
+        imageShown = false;
+        offShown = false;
+        message = {key: "shot.no_panel", text: "", error: false};
         return; // finally runs
       }
       offTextShown = false; // e.g. the device is starting: the screen stays black, the message says why

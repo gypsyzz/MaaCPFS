@@ -203,9 +203,7 @@
   "settings.container.start": "运行前启动容器",
   "settings.container.start_help": "一键长草、单项运行和牛杂开始前，如果容器没有运行就启动它，并等待 Android 启动完成（最多 3 分钟）。更新不会启动容器。",
   "settings.container.stop": "运行结束后停止容器",
-  "settings.container.stop_help": "运行结束（无论结果如何，包括手动停止）后，等待设定的分钟数；期间没有新的运行，就断开 adb 并停止容器。定时任务即将开始时保持容器运行。",
-  "settings.container.delay": "停止前等待（分钟）",
-  "settings.container.stop_at": "计划停止容器：{time}",
+  "settings.container.stop_help": "运行自己结束后（无论结果如何）立即断开 adb 并停止容器。手动停止运行时，容器保持运行。",
   "settings.schedule.no_coordination": "定时启动不会检查是否有其他程序正在操作同一台设备。",
   "settings.schedule.timer_n": "定时 {n}",
   "settings.ui.lang": "语言",
@@ -573,8 +571,8 @@
   "settings.emulator.start": "运行前启动模拟器",
   "settings.emulator.start_help": "一键长草、单项运行和牛杂开始前，如果设备没有响应就启动模拟器，并等待 Android 启动完成。更新不会启动模拟器。",
   "settings.emulator.stop": "运行结束后关闭模拟器",
-  "settings.emulator.stop_help": "运行结束后等待设定的分钟数；期间没有新的运行，就用模拟器自己的控制台关闭这个实例（蓝叠等关闭其窗口）。定时任务即将开始时保持运行。",
+  "settings.emulator.stop_help": "运行自己结束后立即用模拟器自己的控制台关闭这个实例（蓝叠等关闭其窗口）。手动停止运行时，模拟器保持打开。",
   "post_action.exit_emulator": "退出模拟器",
   "settings.local_only": "只能在运行 MaaCPFS 的电脑上修改。",
-  "settings.emulator.stop_at": "计划关闭模拟器：{time}"
+  "shot.no_panel": "PC 端暂不支持截图面板；游戏就在它自己的窗口里。"
 }

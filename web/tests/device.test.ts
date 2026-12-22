@@ -16,7 +16,7 @@ test("with the preset Waydroid the page says that the address may stay empty", (
 
 test("退出容器 is offered when there is something to stop, in the order of the GUI", () => {
   assert.deepEqual(postActions("none", "ADB", null), ["none", "exit_game"]);
-  assert.deepEqual(postActions("none", "ADB", {configured: true, stop_at: null}), ["none", "exit_game", "exit_container"]);
+  assert.deepEqual(postActions("none", "ADB", {configured: true}), ["none", "exit_game", "exit_container"]);
   assert.deepEqual(postActions("exit_game", "Waydroid", null), ["none", "exit_game", "exit_container"]);
 });
 

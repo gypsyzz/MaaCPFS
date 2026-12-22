@@ -125,8 +125,6 @@ fn copy_profile(instance: &Instance, folder: &Path, added: &str) -> std::io::Res
     let mut state = doc::read_json(&instance.data.join("state.json")).ok().filter(Value::is_object).unwrap_or_else(|| json!({}));
     state["timers_enabled"] = json!(false);
     // A planned stop belongs to maa-webui's run; a deferred timer to its scheduler.
-    state["container_stop_at"] = Value::Null;
-    state["container_stop_exit"] = Value::Null;
     doc::write_json(&folder.join("state.json"), &state)?;
     copied.push("state.json (timers off)".into());
     let plans = files_of(&instance.data.join("maa/infrast"), |_| true);

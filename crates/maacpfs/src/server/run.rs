@@ -119,11 +119,7 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, start: Star
     let object = profile.run_object();
     let context = Context { kind: start.kind, installation: installed.installation, client_type: config["client_type"].as_str().unwrap_or("Official").to_owned(), files: folders.files.clone(), facts, table: None, permits: permits.then(PermitWatch::default) };
     let (app, profile, mut config, library) = (app.clone(), profile.clone(), config.clone(), installed.library);
-    // A run that uses the device cancels a planned stop of it and plans its own when it ends.
     let device = if DEVICE_KINDS.contains(&start.kind) { container::device_of(&app, &profile, &config) } else { None };
-    if device.is_some() {
-        container::cancel_stop(&profile, device.unwrap_or("container"), "a run has started");
-    }
     tokio::spawn(async move {
         // The device first (DESIGN 9.2, 9.5): started and waited for while the run shows as starting.
         let prepared = match device {
@@ -446,11 +442,14 @@ async fn finish(app: &Arc<App>, profile: &Arc<Profile>, kind: &'static str, code
     }
     let config = profile.store.lock().await.config().clone();
     let Some(device) = container::device_of(app, profile, &config) else { return };
-    if kind == "queue" && config["post_action"] == "exit_container" && code.is_some() && !stopped {
-        // 任务完成后: 退出容器: MaaCore ended by itself, whatever its exit code; never after 停止 or a forced timer.
-        container::plan_stop(profile, &config, device, true);
-    } else if matches!(device, "container" | "emulator") && config["container"]["stop"] == true {
-        container::plan_stop(profile, &config, device, false);
+    // Only when MaaCore ended by itself, whatever its exit code: after 停止 or a forced timer the device stays on, as with
+    // MAA's GUI.
+    if code.is_none() || stopped {
+        return;
+    }
+    let list = kind == "queue" && config["post_action"] == "exit_container";
+    if list || (device != "waydroid" && config["container"]["stop"] == true) {
+        container::close(app, profile, config, device, list);
     }
 }
 
