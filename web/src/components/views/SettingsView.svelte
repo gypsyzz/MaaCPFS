@@ -7,7 +7,7 @@
   // config is taken (a `reload`), never while the reader types.
   import {onMount, tick, untrack} from "svelte";
   import {errorText, get, post} from "../../lib/api";
-  import {WINDOW_METHODS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, emulatorPatch, extrasKind, onThisMachine, presetChoices, presetHelpKey} from "../../lib/device";
+  import {PLAYCOVER_SCREENCAPS, WINDOW_METHODS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, emulatorPatch, extrasKind, hasEmulatorSection, onThisMachine, presetChoices, presetHelpKey, recordingNoteKey} from "../../lib/device";
   import {formatTime, lang, setLang, t} from "../../lib/i18n.svelte";
   import {nextId} from "../../lib/ids";
   import type {LogStore} from "../../lib/log";
@@ -106,6 +106,7 @@
 
   // Programs and folders are changed on the computer itself only (SPEC 4.3).
   const owner = onThisMachine(location.hostname);
+  const recordingNote = $derived(recordingNoteKey(runState.screenRecording, String(live("playcover.screencap")), owner));
   const LOCAL_ONLY = "settings.local_only";
 
   // The controls built again from the current config, where the reader was.
@@ -405,7 +406,19 @@
 
   // 容器 is shown with a device container, or with docker to choose one (DESIGN 9.2).
   const hasContainerSection = $derived(Boolean(runState.container || runState.containerAvailable));
-  const showsStartup = $derived(runState.system === "windows" && preset !== "PC"); // the emulator's; the PC client is opened by hand
+  const showsStartup = $derived(hasEmulatorSection(runState.system, preset));
+  // On a Mac an emulator is an app: other words for its path and arguments.
+  const forMac = $derived(runState.system === "macos" ? "_macos" : "");
+
+  // 系统屏幕捕捉 for PlayCover: macOS asks on the Mac itself, once; later its settings open at the right place.
+  async function allowRecording() {
+    try {
+      const answer = await post("/api/screen-recording");
+      if (answer && answer.allowed) await runState.refresh();
+    } catch (error: any) {
+      toast(errorText(error), "error");
+    }
+  }
   const navSections = $derived(SECTIONS.filter((section) => (section !== "container" || hasContainerSection) && (section !== "emulator" || showsStartup)));
 
   // Where the sections are seen: the content's own box, or below the top bar when the window scrolls (narrow screens).
@@ -657,7 +670,7 @@
         <Section key="connection">
           <!-- With the preset Waydroid the address may stay empty (DESIGN 9.5): another placeholder and help line. -->
           <Row path="connection.preset" labelKey="settings.connection.preset" helpKey={presetHelpKey(preset, runState.system)} error={errors["connection.preset"]}>
-            {#snippet children(id)}{@render select("connection.preset", presetChoices(runState.system, preset).map((option: string) => (option === "PC" ? {value: option, key: "settings.connection.preset_pc"} : {value: option, text: option})), id, (next) => (preset = next))}{/snippet}
+            {#snippet children(id)}{@render select("connection.preset", presetChoices(runState.system, preset).map((option: string) => (option === "PC" ? {value: option, key: "settings.connection.preset_pc"} : option === "PlayCover" ? {value: option, key: "settings.connection.preset_playcover"} : {value: option, text: option})), id, (next) => (preset = next))}{/snippet}
           </Row>
           {#if preset === "PC"}
             {#if adminNoteKey(runState.elevation, owner)}<div class="admin-note"><AdminNote /></div>{/if}
@@ -670,6 +683,16 @@
             <Row path="window.keyboard" labelKey="settings.window.keyboard" error={errors["window.keyboard"]}>
               {#snippet children(id)}{@render methodSelect("window.keyboard", WINDOW_METHODS.keyboard, id, false)}{/snippet}
             </Row>
+          {:else if preset === "PlayCover"}
+            <Row path="connection.address" labelKey="settings.connection.address" helpKey="settings.playcover.address_help" error={errors["connection.address"]}>
+              {#snippet children(id)}{@render text("connection.address", id, addressPlaceholderKey(preset))}{/snippet}
+            </Row>
+            <Row path="playcover.screencap" labelKey="settings.playcover.screencap" helpKey={live("playcover.screencap") === "MacSCK" ? "settings.playcover.screencap_help" : undefined} error={errors["playcover.screencap"]}>
+              {#snippet children(id)}{@render select("playcover.screencap", PLAYCOVER_SCREENCAPS.map((option) => ({value: option, key: `settings.playcover.screencap.${option}`})), id)}{/snippet}
+            </Row>
+            {#if recordingNote}
+              <div class="admin-note"><p class="admin-text">{t(recordingNote)}</p>{#if owner}<button type="button" class="btn" onclick={allowRecording}>{t("settings.playcover.allow")}</button>{/if}</div>
+            {/if}
           {:else}
           <Row path="connection.address" labelKey="settings.connection.address" error={errors["connection.address"]}>
             {#snippet children(id)}{@render text("connection.address", id, addressPlaceholderKey(preset))}{/snippet}
@@ -754,11 +777,11 @@
         {#if showsStartup}
           <!-- 设置 → 启动设置 (SPEC 5.3), as in MAA's GUI: the emulator's program, started when the device does not answer. 完成后 on 一键长草 closes it. -->
           <Section key="emulator">
-            <Row path="emulator.program" labelKey="settings.emulator.program" helpKey={owner ? "settings.emulator.program_help" : LOCAL_ONLY} error={errors["emulator.program"]}>
-              {#snippet children(id)}{@render text("emulator.program", id, "settings.emulator.program_placeholder", !owner)}{/snippet}
+            <Row path="emulator.program" labelKey="settings.emulator.program" helpKey={owner ? `settings.emulator.program_help${forMac}` : LOCAL_ONLY} error={errors["emulator.program"]}>
+              {#snippet children(id)}{@render text("emulator.program", id, `settings.emulator.program_placeholder${forMac}`, !owner)}{/snippet}
             </Row>
             <Row path="emulator.args" labelKey="settings.emulator.args" error={errors["emulator.args"]}>
-              {#snippet children(id)}{@render text("emulator.args", id, "settings.emulator.args_placeholder", !owner)}{/snippet}
+              {#snippet children(id)}{@render text("emulator.args", id, forMac ? undefined : "settings.emulator.args_placeholder", !owner)}{/snippet}
             </Row>
             <Row path="emulator.wait_seconds" labelKey="settings.emulator.wait" helpKey="settings.emulator.wait_help" error={errors["emulator.wait_seconds"]}>
               {#snippet children(id)}<input type="number" class="input input-number" {id} min="10" max="900" step="1" value={String(value("emulator.wait_seconds") ?? 120)} inputmode="numeric" oninput={wholeInput("emulator.wait_seconds", 10, 900)} />{/snippet}

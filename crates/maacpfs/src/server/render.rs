@@ -336,10 +336,20 @@ pub fn plan(config: &Value, library: PathBuf, installation: &Installation, folde
         library,
         user_dir: folders.state.clone(),
         gpu_ocr: config["static_options"]["gpu_ocr"].as_i64().map(|gpu| gpu.to_string()),
-        resources: installation.layers(&client_type, false, std::slice::from_ref(&folders.resource)),
+        resources: installation.layers(
+            &client_type,
+            match connection["preset"].as_str() {
+                Some("PC") => Some("PC"),
+                Some("PlayCover") => Some("iOS"),
+                _ => None,
+            },
+            std::slice::from_ref(&folders.resource),
+        ),
         options,
         // The game's Windows client: its window is looked up just before the run (`emulator::game_window`).
-        connection: if connection["preset"] == "PC" {
+        connection: if super::playcover::chosen(config) {
+            Connection::PlayCover { address: super::playcover::address(config), config: super::playcover::screencap(config).to_owned() }
+        } else if connection["preset"] == "PC" {
             let (screencap, mouse, keyboard) = super::emulator::window_methods(config);
             Connection::Window { window: 0, screencap, mouse, keyboard }
         } else {
@@ -440,6 +450,17 @@ mod tests {
         let attached = start(&pc);
         assert_eq!(attached.tasks[0].params["start_game_enabled"], false);
         assert!(matches!(attached.connection, Connection::Window { window: 0, screencap: 2, mouse: 1024, keyboard: 2 }));
+        // Each platform's own resources, when they are there.
+        std::fs::create_dir_all(folder.path().join("core/resource/platform_diff/PC/resource")).unwrap();
+        std::fs::create_dir_all(folder.path().join("core/resource/platform_diff/iOS/resource")).unwrap();
+        assert_eq!(start(&config).resources, [folder.path().join("core")]);
+        assert_eq!(start(&pc).resources.last(), Some(&folder.path().join("core/resource/platform_diff/PC")));
+        // The iOS game under PlayCover.
+        let mut mac = config.clone();
+        mac["connection"] = json!({"preset": "PlayCover", "adb_path": "adb", "address": " [localhost:1717] ", "config": ""});
+        let played = start(&mac);
+        assert_eq!(played.resources.last(), Some(&folder.path().join("core/resource/platform_diff/iOS")));
+        assert!(matches!(&played.connection, Connection::PlayCover { address, config } if address == "localhost:1717" && config == "MacBGR"));
         let plan = plan(&config, "lib".into(), &installation, &folders, vec![task], None);
         assert_eq!(plan.gpu_ocr.as_deref(), Some("0"));
         assert_eq!(plan.options.touch_mode.as_deref(), Some("maatouch"));

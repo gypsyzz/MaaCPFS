@@ -4,7 +4,8 @@ name: Release
 # the program's own update checks. The tag must name the workspace's version. Tags maacore-* (core.yml) do not match.
 # Started by hand (`gh workflow run release.yml`), it builds the packages as artifacts of the run, without a release.
 # Linux built on Ubuntu 22.04, so that the programs run on systems as old as it; Windows x64 and arm64 on GitHub's
-# Windows runners, as the installer (per user, NSIS) and a portable zip.
+# Windows runners, as the installer (per user, NSIS) and a portable zip. macOS as one app for Apple Silicon and Intel, in
+# a .dmg, and as the tar.gz its own update takes; signed for the machine only (there is no Apple Developer ID).
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
@@ -132,15 +133,80 @@ jobs:
           name: windows-${{ matrix.arch }}
           path: packages/*
 
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      TARGET: target/universal-apple-darwin/release
+    steps:
+      - uses: actions/checkout@v6
+      - name: The version
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "the tag is ${GITHUB_REF_NAME}, the version ${version}" >&2
+            exit 1
+          fi
+          echo "VERSION=${version}" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: The page
+        working-directory: web
+        run: npm ci && npm run build
+      - run: rustup update --no-self-update stable && rustup default stable && rustup target add aarch64-apple-darwin x86_64-apple-darwin
+      - name: The app
+        working-directory: crates/maacpfs-app
+        run: npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin --bundles app
+      - name: The app is whole
+        run: |
+          app="$TARGET/bundle/macos/MaaCPFS.app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign --display --verbose=4 "$app"
+          # Both processors, and no hardened runtime: that would refuse MaaCore, which another signature stands on.
+          lipo "$app/Contents/MacOS/MaaCPFS" -verify_arch arm64 x86_64
+          if codesign --display --verbose=4 "$app" 2>&1 | grep -q 'flags=.*runtime'; then echo "hardened runtime" >&2; exit 1; fi
+          plutil -p "$app/Contents/Info.plist"
+          test "$("$app/Contents/MacOS/MaaCPFS" --version)" = "maacpfs ${VERSION}"
+      - name: The packages
+        run: |
+          mkdir -p packages image
+          app="$TARGET/bundle/macos/MaaCPFS.app"
+          # Without the ._ files that macOS' tar adds for extended attributes.
+          COPYFILE_DISABLE=1 tar --no-xattrs -czf "packages/MaaCPFS-${VERSION}-macos-universal.app.tar.gz" -C "$(dirname "$app")" MaaCPFS.app
+          ditto "$app" image/MaaCPFS.app
+          ln -s /Applications image/Applications
+          cp packaging/macos/README.txt "image/使用说明 README.txt"
+          for try in 1 2 3; do
+            # "Resource busy" now and then on GitHub's machines.
+            if hdiutil create -volname MaaCPFS -srcfolder image -fs HFS+ -format UDZO -ov "packages/MaaCPFS-${VERSION}-macos-universal.dmg"; then break; fi
+            sleep 10
+          done
+          hdiutil verify "packages/MaaCPFS-${VERSION}-macos-universal.dmg"
+          tar -tzf "packages/MaaCPFS-${VERSION}-macos-universal.app.tar.gz"
+          ls -la packages
+      - uses: actions/upload-artifact@v7
+        with:
+          name: macos-universal
+          path: packages/*
+      - name: It runs, installs MaaCore and loads it
+        run: packaging/macos/check.sh "packages/MaaCPFS-${VERSION}-macos-universal.dmg"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: check-macos
+          path: check/
+
   release:
     if: github.ref_type == 'tag'
-    needs: [linux, windows]
+    needs: [linux, windows, macos]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v7
         with:
+          pattern: "{linux,windows,macos}-*"
           path: packages
           merge-multiple: true
       - name: The release

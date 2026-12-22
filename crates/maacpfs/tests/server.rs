@@ -999,7 +999,10 @@ fn versions_and_links() {
     // Administrator rights only matter on Windows, whose test machines have them.
     let elevation = &state["capabilities"]["elevation"];
     assert_eq!(elevation.is_null(), !cfg!(windows), "{elevation}");
-    assert_eq!(state["capabilities"], json!({"touch": ["tap", "swipe", "key"], "device_power": false, "core_patch": 0, "system": std::env::consts::OS, "kind": "adb", "elevation": elevation}), "MAA's own library");
+    // And the permission to record the screen on a Mac.
+    let recording = &state["capabilities"]["screen_recording"];
+    assert_eq!(recording.is_null(), !cfg!(target_os = "macos"), "{recording}");
+    assert_eq!(state["capabilities"], json!({"touch": ["tap", "swipe", "key"], "device_power": false, "core_patch": 0, "system": std::env::consts::OS, "kind": "adb", "screen_recording": recording, "elevation": elevation}), "MAA's own library");
     let after = server.get(&format!("/{slug}/api/versions")).body;
     assert_eq!((after["maa_core"].clone(), after["resource"].clone()), (json!("v0"), json!({"last_updated": "2026-12-20 10:00:00.000", "activity": "某活动"})));
     let about = server.get(&format!("/{slug}/api/about")).body;
@@ -1680,6 +1683,66 @@ fn the_windows_packages_update_themselves() {
     assert!(!waiting.exists(), "no installer is left behind");
 }
 
+/// The Mac app's own update against a stand-in GitHub: the whole `MaaCPFS.app` replaced, the old one kept beside it; a
+/// package with anything else in it, or whose program does not start as the new version, changes nothing.
+#[cfg(unix)]
+#[test]
+fn the_mac_app_updates_itself() {
+    use axum::routing::get;
+    use maacpfs::server::selfupdate::{self, Kind};
+    let folder = tempfile::tempdir().unwrap();
+    let package = |files: &[(&str, &str, u32)]| {
+        let mut tar = tar::Builder::new(flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast()));
+        for (path, text, mode) in files {
+            let mut header = tar::Header::new_gnu();
+            header.set_size(text.len() as u64);
+            header.set_mode(*mode);
+            header.set_cksum();
+            tar.append_data(&mut header, path, text.as_bytes()).unwrap();
+        }
+        tar.into_inner().unwrap().finish().unwrap()
+    };
+    let program = "#!/bin/sh\necho 'maacpfs 99.0.0'\n";
+    let good = package(&[("MaaCPFS.app/Contents/Info.plist", "new", 0o644), ("MaaCPFS.app/Contents/MacOS/MaaCPFS", program, 0o755)]);
+    let beside = package(&[("MaaCPFS.app/Contents/MacOS/MaaCPFS", program, 0o755), ("Other.app/Contents/Info.plist", "x", 0o644)]);
+    let other = package(&[("MaaCPFS.app/Contents/MacOS/MaaCPFS", "#!/bin/sh\necho 'maacpfs 98.0.0'\n", 0o755)]);
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    listener.set_nonblocking(true).unwrap();
+    let mut router = axum::Router::new();
+    for (version, bytes) in [("99.0.0", good), ("99.0.1", beside), ("99.0.2", other)] {
+        let release = json!({"tag_name": format!("v{version}"), "assets": [{"name": format!("MaaCPFS-{version}-macos-universal.app.tar.gz"), "size": bytes.len(), "digest": format!("sha256:{}", maacpfs::server::update::sha256_hex(&bytes)), "browser_download_url": format!("{base}/{version}")}]});
+        router = router.route(&format!("/github/repos/own/repo/releases/tags/v{version}"), get(move || async move { axum::Json(release) })).route(&format!("/{version}"), get(move || async move { bytes }));
+    }
+    std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async move {
+            axum::serve(tokio::net::TcpListener::from_std(listener).unwrap(), router).await.unwrap();
+        });
+    });
+    let sources = maacpfs::server::update::Sources { github_api: format!("{base}/github"), own_repo: "own/repo".into(), ..Default::default() };
+    let (app, data) = (folder.path().join("Applications/MaaCPFS.app"), folder.path().join("data"));
+    std::fs::create_dir_all(app.join("Contents/MacOS")).unwrap();
+    std::fs::write(app.join("Contents/Info.plist"), "old").unwrap();
+    let listed = || {
+        let mut names: Vec<_> = std::fs::read_dir(folder.path().join("Applications")).unwrap().map(|entry| entry.unwrap().file_name().into_string().unwrap()).collect();
+        names.sort();
+        names
+    };
+    for (version, why) in [("99.0.1", "beside the app"), ("99.0.2", "not maacpfs 99.0.2")] {
+        let refused = selfupdate::install(&data, &sources, version, &Kind::App(app.clone())).unwrap_err();
+        assert!(refused.contains(why), "{refused}");
+        assert_eq!((listed(), std::fs::read_to_string(app.join("Contents/Info.plist")).unwrap()), (vec!["MaaCPFS.app".to_owned()], "old".to_owned()), "{version}");
+    }
+    // Twice: the old one of the first update makes room for that of the second.
+    for old in ["old", "new"] {
+        selfupdate::install(&data, &sources, "99.0.0", &Kind::App(app.clone())).unwrap();
+        assert_eq!(listed(), ["MaaCPFS.app", "MaaCPFS.app.old"]);
+        assert_eq!(std::fs::read_to_string(app.join("Contents/Info.plist")).unwrap(), "new");
+        assert_eq!(std::fs::read_to_string(folder.path().join("Applications/MaaCPFS.app.old/Contents/Info.plist")).unwrap(), old);
+    }
+    assert_eq!(selfupdate::progress(&data)["step"], "restart");
+}
+
 /// SPEC 4.3: programs, their arguments and folders are set on the computer itself, never from another device.
 #[test]
 fn programs_are_set_on_this_machine_only() {
@@ -1806,4 +1869,28 @@ fn restarting_as_administrator() {
     let app = server.app.clone();
     let ended = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async move { tokio::time::timeout(Duration::from_secs(2), app.quit.notified()).await });
     assert!(ended.is_ok(), "the server is told to end");
+}
+
+/// The game under PlayCover without a Mac or a game: each way to it says so, and nothing goes to adb.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn the_game_under_playcover() {
+    let server = start();
+    let slug = server.add("张三");
+    server.install_fake();
+    let rev = server.get(&format!("/{slug}/api/config")).body["rev"].clone();
+    let saved = server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"connection": {"preset": "PlayCover", "address": "localhost:1", "adb_path": "/nowhere/adb"}, "playcover": {"screencap": "MacSCK"}}, "rev": rev}));
+    assert_eq!(saved.status, 200, "{}", saved.body);
+    assert_eq!(server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"playcover": {"screencap": "PrintWindow"}}, "rev": saved.body["rev"]})).body["field"], "playcover.screencap");
+    let state = server.get(&format!("/{slug}/api/state")).body;
+    assert_eq!((state["capabilities"]["kind"].clone(), state["capabilities"]["screen_recording"].clone()), (json!("playcover"), Value::Null));
+    let test = server.send("POST", &format!("/{slug}/api/connection/test"), json!({})).body;
+    assert_eq!((test["ok"].clone(), test["steps"][0]["name"].clone()), (json!(false), json!("maatools")), "{test}");
+    let shot = server.get(&format!("/{slug}/api/screenshot.png"));
+    assert_eq!(shot.status, 503);
+    assert!(shot.body["error"].as_str().unwrap().starts_with("the game does not answer: "), "{}", shot.body);
+    server.set_list(&slug, json!([{"type": "StartUp", "params": {"start_game_enabled": true}}]));
+    server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"}));
+    assert_eq!(server.wait_for(&slug, "idle")["exit_code"], Value::Null);
+    assert!(server.log_texts(&slug).contains(&"error PlayCover: the game under PlayCover works only on a Mac; MaaCore was not started".to_owned()), "{:?}", server.log_texts(&slug));
 }

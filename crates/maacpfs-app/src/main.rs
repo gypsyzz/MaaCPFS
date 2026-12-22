@@ -7,6 +7,8 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(target_os = "macos")]
+mod mac;
 mod texts;
 mod tray;
 
@@ -175,6 +177,16 @@ fn serve_here(app: AppHandle, data: PathBuf) {
                         // Windows, installed: the installer ends what is left of this app, replaces it and starts it.
                         if let Err(error) = maacpfs::server::selfupdate::run_installer(&setup, hidden) {
                             eprintln!("cannot start the installer: {error}");
+                        }
+                    } else if let Some(bundle) = program.as_deref().filter(|_| cfg!(target_os = "macos")).and_then(maacpfs::server::selfupdate::bundle_of) {
+                        // Opened as from the Finder, so that macOS sees the app and its permissions, not a child of the old one.
+                        let mut command = std::process::Command::new("/usr/bin/open");
+                        command.arg("-n").arg(bundle).arg("--args").arg(format!("{AFTER}{}", std::process::id()));
+                        if hidden {
+                            command.arg(HIDDEN);
+                        }
+                        if let Err(error) = command.status() {
+                            eprintln!("cannot start the new program: {error}");
                         }
                     } else if let Some(program) = &program {
                         let mut command = std::process::Command::new(program);
@@ -346,6 +358,8 @@ fn run(start: Start) {
             let handle = app.handle().clone();
             on_server(&handle, "main", WebviewUrl::App("index.html".into())).title("MaaCPFS").inner_size(1280.0, 860.0).min_inner_size(400.0, 480.0).visible(!hidden).build()?;
             tray::build(&handle)?;
+            #[cfg(target_os = "macos")]
+            mac::set_up(&handle)?;
             if own {
                 #[cfg(windows)]
                 offer_elevation(&handle, &data);
@@ -364,11 +378,13 @@ fn run(start: Start) {
         })
         .build(tauri::generate_context!());
     match built {
-        Ok(app) => app.run(|_app, event| {
+        Ok(app) => app.run(|_app, event| match event {
             // Only Quit ends the app, not the last window closing.
-            if let RunEvent::ExitRequested { api, code: None, .. } = event {
-                api.prevent_exit();
-            }
+            RunEvent::ExitRequested { api, code: None, .. } => api.prevent_exit(),
+            // A click on the Dock icon, or the app opened again.
+            #[cfg(target_os = "macos")]
+            RunEvent::Reopen { .. } => show(_app),
+            _ => {}
         }),
         Err(error) => eprintln!("the app cannot start: {error}"),
     }

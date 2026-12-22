@@ -213,13 +213,13 @@ pub fn name_of(app: &App, profile: &Profile, config: &Value) -> String {
     effective_name(config, app.settings.containers.get(&profile.slug).map(String::as_str))
 }
 
-/// A Windows emulator of this machine (SPEC 5.3).
+/// An emulator of this machine, on Windows or a Mac (SPEC 5.3).
 pub fn has_emulator(config: &Value) -> bool {
-    cfg!(windows) && config["connection"]["preset"] == "ADB" && super::emulator::is_here(config)
+    cfg!(any(windows, target_os = "macos")) && config["connection"]["preset"] == "ADB" && super::emulator::is_here(config)
 }
 
 /// The device the server starts and stops (DESIGN 9.5): Waydroid with the preset Waydroid (a container is then left
-/// alone), else the container when there is one, else a Windows emulator, else none.
+/// alone), else the container when there is one, else an emulator (Windows, macOS), else none.
 pub fn device_of(app: &App, profile: &Profile, config: &Value) -> Option<&'static str> {
     if config["connection"]["preset"] == "Waydroid" {
         Some("waydroid")

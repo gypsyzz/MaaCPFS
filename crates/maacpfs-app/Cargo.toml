@@ -23,5 +23,8 @@ tauri-plugin-single-instance.workspace = true
 tokio.workspace = true
 ureq.workspace = true
 
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-foundation.workspace = true
+
 [lints]
 workspace = true

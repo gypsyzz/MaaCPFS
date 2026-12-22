@@ -29,9 +29,9 @@ The design is in [docs/SPEC.md](docs/SPEC.md).
 | M3 | Server and page (Linux) | done |
 | M4 | App and packages (Linux) | done: the Linux side is complete with 0.1.1 |
 | M5 | Windows | test builds; MuMu and adb over the network work on a real PC, the game's PC client in part |
-| M6 | macOS | |
+| M6 | macOS | in testing: PlayCover, Mac emulators, one app for Apple Silicon and Intel |
 
-Linux and Windows are built and tested on GitHub Actions, with a stand-in for MaaCore (macOS again once there is a Mac to test on); it is started by hand when a milestone is done, not on every push.
+Linux, Windows and macOS are built and tested on GitHub Actions, with a stand-in for MaaCore; it is started by hand when a milestone is done, not on every push.
 
 ## Install (Linux)
 

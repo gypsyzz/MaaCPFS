@@ -47,16 +47,17 @@ fn report_server(client_type: &str) -> Option<&'static str> {
 }
 
 impl Installation {
-    /// The resource folders in MaaCore's order (SPEC 3.1): the common ones, those of the client type, those of the iOS
-    /// game for PlayCover, and last our own (`own`), so nothing overrides them. Folders that do not exist are left out.
-    pub fn layers(&self, client_type: &str, playcover: bool, own: &[PathBuf]) -> Vec<PathBuf> {
+    /// The resource folders in MaaCore's order (SPEC 3.1): the common ones, those of the client type, those of the
+    /// platform when the game is not Android's (`iOS` for PlayCover, `PC` for the Windows client), and last our own
+    /// (`own`), so nothing overrides them. Folders that do not exist are left out.
+    pub fn layers(&self, client_type: &str, platform: Option<&str>, own: &[PathBuf]) -> Vec<PathBuf> {
         let bases = [&self.core, &self.hot, &self.changed];
         let mut layers: Vec<PathBuf> = bases.iter().map(|base| base.to_path_buf()).collect();
         if let Some(client) = client_resource(client_type) {
             layers.extend(bases.iter().map(|base| base.join("resource").join("global").join(client)));
         }
-        if playcover {
-            layers.extend(bases.iter().map(|base| base.join("resource").join("platform_diff").join("iOS")));
+        if let Some(platform) = platform {
+            layers.extend(bases.iter().map(|base| base.join("resource").join("platform_diff").join(platform)));
         }
         layers.extend_from_slice(own);
         layers.retain(|folder| folder.join("resource").is_dir());
@@ -103,9 +104,9 @@ mod tests {
         }
         let installation = Installation { library: at("lib"), core: at("core"), hot: at("hot"), changed: at("changed") };
         let own = [at("own"), at("none")];
-        assert_eq!(installation.layers("Official", false, &own), [at("core"), at("hot"), at("changed"), at("own")]);
-        assert_eq!(installation.layers("YoStarJP", false, &own), [at("core"), at("hot"), at("changed"), at("core/resource/global/YoStarJP"), at("changed/resource/global/YoStarJP"), at("own")]);
-        assert_eq!(installation.layers("Official", true, &[]), [at("core"), at("hot"), at("changed"), at("core/resource/platform_diff/iOS")]);
+        assert_eq!(installation.layers("Official", None, &own), [at("core"), at("hot"), at("changed"), at("own")]);
+        assert_eq!(installation.layers("YoStarJP", None, &own), [at("core"), at("hot"), at("changed"), at("core/resource/global/YoStarJP"), at("changed/resource/global/YoStarJP"), at("own")]);
+        assert_eq!(installation.layers("Official", Some("iOS"), &[]), [at("core"), at("hot"), at("changed"), at("core/resource/platform_diff/iOS")]);
     }
 
     #[test]

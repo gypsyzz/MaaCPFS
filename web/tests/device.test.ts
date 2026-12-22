@@ -4,7 +4,7 @@
 import assert from "./assert";
 import {test} from "vitest";
 
-import {CONTAINER_PROBLEMS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, containerChoices, emulatorPatch, extrasKind, onThisMachine, postActionKey, postActions, presetChoices, presetHelpKey} from "../src/lib/device";
+import {CONTAINER_PROBLEMS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, containerChoices, emulatorPatch, extrasKind, hasEmulatorSection, onThisMachine, postActionKey, postActions, presetChoices, presetHelpKey, recordingNoteKey} from "../src/lib/device";
 
 test("with the preset Waydroid the page says that the address may stay empty", () => {
   assert.equal(addressPlaceholderKey("ADB"), "settings.connection.address_placeholder");
@@ -92,6 +92,17 @@ test("the presets per system: Waydroid on Linux, the game's Windows client on Wi
   assert.deepEqual(presetChoices("windows", "Waydroid"), ["ADB", "PC", "Waydroid"]);
   assert.equal(presetHelpKey("PC", "windows"), "settings.connection.preset_help_pc");
   assert.equal(presetHelpKey("ADB", "windows"), "settings.connection.preset_help_windows");
+  assert.deepEqual(presetChoices("macos", "ADB"), ["ADB", "PlayCover"]);
+  assert.equal(presetHelpKey("ADB", "macos"), "settings.connection.preset_help_macos");
+  assert.equal(presetHelpKey("PlayCover", "macos"), "settings.connection.preset_help_playcover");
+  assert.equal(addressPlaceholderKey("PlayCover"), "settings.connection.address_placeholder_playcover");
+  assert.deepEqual([["windows", "ADB"], ["macos", "ADB"], ["macos", "PlayCover"], ["windows", "PC"], ["linux", "ADB"]].map(([system, preset]) => hasEmulatorSection(system, preset)), [true, true, false, false, false]);
+});
+
+test("PlayCover's screen capture without the permission of macOS", () => {
+  assert.equal(recordingNoteKey(false, "MacSCK", true), "settings.playcover.not_allowed");
+  assert.equal(recordingNoteKey(false, "MacSCK", false), "settings.playcover.not_allowed_elsewhere");
+  for (const [allowed, screencap] of [[true, "MacSCK"], [false, "MacBGR"], [null, "MacSCK"]] as [boolean | null, string][]) assert.equal(recordingNoteKey(allowed, screencap, true), null);
 });
 
 test("programs and folders are settable on the computer itself only", () => {
@@ -103,6 +114,7 @@ test("the words of MAA's GUI for the connection configs and for 完成后", () =
   assert.deepEqual(configOption("LDPlayer"), {value: "LDPlayer", key: "settings.connection.config.LDPlayer"});
   assert.deepEqual(configOption("CompatPOSIXShell"), {value: "CompatPOSIXShell", text: "CompatPOSIXShell"});
   assert.equal(postActionKey("exit_container", "windows", "adb"), "post_action.exit_emulator");
+  assert.equal(postActionKey("exit_container", "macos", "adb"), "post_action.exit_emulator");
   assert.equal(postActionKey("exit_container", "linux", "adb"), "post_action.exit_container");
   assert.equal(postActionKey("exit_game", "windows", "window"), "post_action.exit_pc");
   assert.equal(postActionKey("exit_game", "windows", "adb"), "post_action.exit_game");

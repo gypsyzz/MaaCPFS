@@ -14,6 +14,7 @@ use super::{
     generated,
     install::{self, Held},
     log::Level,
+    playcover,
     profile::{Profile, RunInfo},
     render::{self, ProfileFolders},
     resource::{self, ItemTable},
@@ -92,7 +93,7 @@ pub struct Start {
 }
 
 /// Claims the profile and the installation, writes the opening lines and starts the worker in the background.
-pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, start: Start) -> ApiResult<Value> {
+pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, mut start: Start) -> ApiResult<Value> {
     let installed = install::installed(&app.data).ok_or_else(install::not_installed)?;
     {
         let mut active = profile.active.lock().expect("active lock");
@@ -133,9 +134,18 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, start: Star
                 let name = container::name_of(&app, &profile, &config);
                 container::prepare(&app, &profile, &config, &name).await.map(|_| ())
             }
+            // The game under PlayCover is the device: open, or opened when the list starts it.
+            _ if playcover::chosen(&config) => {
+                let restart = start.tasks.first().is_some_and(|task| task.kind == "CloseDown" && task.id == "restart");
+                // Done here: MaaCore could close the game, but not open it again.
+                start.tasks.retain(|task| task.id != "restart");
+                let starts = start.tasks.iter().any(|task| task.kind == "StartUp" && task.params.get("start_game_enabled") == Some(&json!(true)));
+                playcover::prepare(&profile, &config, starts, restart).await
+            }
             _ => Ok(()),
         };
         let what = match device {
+            _ if playcover::chosen(&config) => ("the game", "PlayCover"),
             Some("waydroid") => ("Waydroid", "waydroid"),
             Some("emulator") => ("the emulator", "emulator"),
             _ => ("the device's container", "container"),
@@ -363,6 +373,8 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
             profile.say(Level::Warn, &format!("adb start-server: {}", started.detail()));
         }
     }
+    // A Mac would sleep, or switch its screen off, in the middle of a run.
+    let _awake = crate::platform::KeepAwake::start();
     let (run, mut events) = match engine::start(plan, options).await {
         Ok(started) => started,
         Err(error) => {

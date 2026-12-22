@@ -295,7 +295,7 @@ impl Updater<'_> {
         let _ = std::fs::remove_dir_all(&partial);
         std::fs::create_dir_all(&partial).map_err(|error| failed(format!("cannot make {}: {error}", partial.display())))?;
         let name = archive.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
-        let result = if name.ends_with(".zip") { self.unpack_zip(archive, &partial, None) } else { self.unpack_tar_gz(archive, &partial) };
+        let result = if name.ends_with(".zip") { self.unpack_zip(archive, &partial, self.top_folder(archive).as_deref()) } else { self.unpack_tar_gz(archive, &partial) };
         if let Err(error) = result {
             let _ = std::fs::remove_dir_all(&partial);
             return Err(error);
@@ -344,6 +344,14 @@ impl Updater<'_> {
     }
 
     /// A zip archive into `into`; with `only`, the entries below that folder of the archive, without it.
+    /// The folder a package keeps everything in, when it is named as the package: MAA's for macOS is.
+    fn top_folder(&self, archive: &Path) -> Option<PathBuf> {
+        let zip = zip::ZipArchive::new(File::open(archive).ok()?).ok()?;
+        let folder = archive.file_stem()?.to_str()?.to_owned();
+        let inside = format!("{folder}/");
+        zip.file_names().all(|name| name.is_ok_and(|name| name.starts_with(&inside))).then(|| PathBuf::from(folder))
+    }
+
     fn unpack_zip(&self, archive: &Path, into: &Path, only: Option<&Path>) -> Step<()> {
         let file = File::open(archive).map_err(|error| failed(format!("{}: {error}", archive.display())))?;
         let mut zip = zip::ZipArchive::new(file).map_err(|error| failed(format!("the archive cannot be read: {error}")))?;
@@ -367,6 +375,17 @@ impl Updater<'_> {
             if entry.is_dir() {
                 std::fs::create_dir_all(&target).map_err(|error| failed(format!("cannot make {}: {error}", target.display())))?;
             } else if entry.is_symlink() {
+                // MAA's package for macOS links libraries to their names without a version: to a plain name beside the
+                // link, and nothing else is followed.
+                let mut name = String::new();
+                let _ = entry.read_to_string(&mut name);
+                let plain = Path::new(&name).components().count() == 1 && matches!(Path::new(&name).components().next(), Some(Component::Normal(_)));
+                #[cfg(unix)]
+                if plain {
+                    std::os::unix::fs::symlink(&name, &target).map_err(|error| failed(format!("cannot write {}: {error}", target.display())))?;
+                    continue;
+                }
+                let _ = plain;
                 return Err(failed(format!("the archive holds a link ({}); not used", relative.display())));
             } else {
                 if let Some(parent) = target.parent() {
@@ -641,6 +660,41 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// MAA's package for macOS: everything in a folder named as the package, and links to the libraries' plain names.
+    #[cfg(unix)]
+    #[test]
+    fn a_package_in_a_folder_with_links() {
+        let folder = tempfile::tempdir().unwrap();
+        let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+        let package = |name: &str, link: &str| {
+            let mut zip = zip::ZipWriter::new(File::create(folder.path().join(format!("{name}.zip"))).unwrap());
+            zip.add_directory(format!("{name}/"), options).unwrap();
+            for file in [maacpfs_core::LIBRARY_FILE, "libopencv.4.dylib", "resource/version.json"] {
+                zip.start_file(format!("{name}/{file}"), options).unwrap();
+                zip.write_all(file.as_bytes()).unwrap();
+            }
+            zip.add_symlink(format!("{name}/libopencv.dylib"), link, options).unwrap();
+            zip.finish().unwrap();
+        };
+        let sources = Sources::default();
+        let updater = Updater { data: folder.path(), sources: &sources, say: &|_, _| {}, stopped: &|| false };
+        package("MAA-v1-macos", "libopencv.4.dylib");
+        let core = folder.path().join("core");
+        updater.unpack_package(&folder.path().join("MAA-v1-macos.zip"), &core).unwrap();
+        assert_eq!(std::fs::read_to_string(core.join("libopencv.dylib")).unwrap(), "libopencv.4.dylib", "through the link");
+        assert!(core.join("resource/version.json").is_file() && core.join(maacpfs_core::LIBRARY_FILE).is_file());
+        for link in ["../outside", "/etc/passwd", "resource/version.json", ".."] {
+            package("MAA-v2-macos", link);
+            assert!(updater.unpack_package(&folder.path().join("MAA-v2-macos.zip"), &folder.path().join("bad")).is_err(), "{link}");
+            assert!(!folder.path().join("bad").exists());
+        }
+        if let Some(real) = std::env::var_os("MAACPFS_TEST_PACKAGE") {
+            // The real one, by hand; its library is a Mac's, so only the unpacking is looked at.
+            updater.unpack_zip(Path::new(&real), &folder.path().join("real"), Some(Path::new("MAA-v6.23.5-macos-runtime-universal"))).unwrap();
+            assert!(folder.path().join("real/libMaaCore.dylib").is_file() && folder.path().join("real/libonnxruntime.dylib").metadata().unwrap().len() > 1_000_000);
+        }
+    }
 
     #[test]
     fn versions_and_paths() {

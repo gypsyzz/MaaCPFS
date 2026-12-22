@@ -19,6 +19,51 @@ pub fn find_libraries_in(folder: &std::path::Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Keeps a Mac awake, its screen too, while this is there: for a run. Nothing elsewhere, where it is the user's setting.
+pub struct KeepAwake(Option<std::process::Child>);
+
+impl KeepAwake {
+    pub fn start() -> Self {
+        if !cfg!(target_os = "macos") {
+            return Self(None);
+        }
+        // `-w`: it ends with this program, whatever happens to it.
+        Self(std::process::Command::new("/usr/bin/caffeinate").args(["-d", "-i", "-w", &std::process::id().to_string()]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().ok())
+    }
+}
+
+impl Drop for KeepAwake {
+    fn drop(&mut self) {
+        if let Some(child) = &mut self.0 {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[link(name = "CoreGraphics", kind = "framework")]
+unsafe extern "C" {
+    fn CGPreflightScreenCaptureAccess() -> bool;
+    fn CGRequestScreenCaptureAccess() -> bool;
+}
+
+/// Whether macOS lets this program record the screen (PlayCover's 系统屏幕捕捉); true where nobody asks.
+pub fn may_record_screen() -> bool {
+    #[cfg(target_os = "macos")]
+    return unsafe { CGPreflightScreenCaptureAccess() };
+    #[cfg(not(target_os = "macos"))]
+    true
+}
+
+/// Asks for it: macOS shows its question the first time, and lists the program in 系统设置 from then on.
+pub fn ask_to_record_screen() -> bool {
+    #[cfg(target_os = "macos")]
+    return unsafe { CGRequestScreenCaptureAccess() };
+    #[cfg(not(target_os = "macos"))]
+    true
+}
+
 /// A program built for the window system (the app) started from a console with arguments: its output goes to that
 /// console, unless it already goes somewhere (a pipe, a file). Does nothing elsewhere.
 pub fn attach_parent_console() {

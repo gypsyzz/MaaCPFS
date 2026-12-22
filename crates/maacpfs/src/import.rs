@@ -104,7 +104,7 @@ pub fn plan(config: &Path, installation: &Installation, user_dir: PathBuf, only:
         library: installation.library.join(maacpfs_core::LIBRARY_FILE),
         user_dir,
         gpu_ocr: profile.static_options.gpu_ocr.map(|gpu| gpu.as_str().map_or_else(|| gpu.to_string(), str::to_owned)),
-        resources: installation.layers(&list.client_type, playcover, &own),
+        resources: installation.layers(&list.client_type, playcover.then_some("iOS"), &own),
         options: InstanceOptions { client_type: Some(list.client_type), touch_mode: profile.instance_options.touch_mode.as_deref().map(|name| touch_mode(name).to_owned()), ..profile.instance_options },
         connection,
         tasks,

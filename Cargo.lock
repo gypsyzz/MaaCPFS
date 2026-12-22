@@ -2277,6 +2277,7 @@ dependencies = [
  "anyhow",
  "jiff",
  "maacpfs",
+ "objc2-foundation",
  "serde_json",
  "tauri",
  "tauri-build",

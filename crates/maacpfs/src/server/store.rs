@@ -19,8 +19,8 @@ pub const TIMER_COUNT: usize = 8;
 pub const TASK_TYPES: &[&str] = &["StartUp", "CloseDown", "Fight", "Recruit", "Infrast", "Mall", "Award", "Roguelike", "Copilot", "SSSCopilot", "ParadoxCopilot", "Depot", "OperBox", "Reclamation", "Custom", "SingleStep", "VideoRecognition", "SwitchTheme", "OperProgress", "StrongholdProtocol"];
 /// Task types of the web UI itself, turned into MaaCore tasks when a run starts.
 pub const OWN_TASK_TYPES: &[&str] = &["StockCraft"];
-/// `PC`: the game's own Windows client, by its window (SPEC 5.1 `window`).
-pub const CONNECTION_PRESETS: &[&str] = &["ADB", "Waydroid", "PC"];
+/// `PC`: the game's own Windows client, by its window; `PlayCover`: the iOS game on a Mac (SPEC 5.1).
+pub const CONNECTION_PRESETS: &[&str] = &["ADB", "Waydroid", "PC", "PlayCover"];
 pub const TOUCH_MODES: &[&str] = &["ADB", "MiniTouch", "MaaTouch", "MaaFwAdb"];
 pub const CLIENT_TYPES: &[&str] = &["Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR"];
 pub const POST_ACTIONS: &[&str] = &["none", "exit_game", "exit_container"];
@@ -30,7 +30,7 @@ pub const UPDATE_INTERVAL_HOURS: (i64, i64) = (1, 168);
 /// The GUI's default list, seeded on first start: type and whether it is ticked.
 pub const DEFAULT_QUEUE: &[(&str, bool)] = &[("StartUp", true), ("Fight", true), ("Recruit", true), ("Infrast", true), ("Mall", true), ("Award", true), ("Roguelike", false), ("Reclamation", false)];
 
-const TOP_KEYS: &[&str] = &["version", "connection", "instance_options", "static_options", "client_type", "post_action", "timers", "niuza", "updates", "container", "emulator", "window", "ui"];
+const TOP_KEYS: &[&str] = &["version", "connection", "instance_options", "static_options", "client_type", "post_action", "timers", "niuza", "updates", "container", "emulator", "window", "playcover", "ui"];
 const SECTIONS: &[(&str, &[&str])] = &[
     ("connection", &["preset", "adb_path", "address", "config"]),
     ("instance_options", &["touch_mode", "deployment_with_pause", "adb_lite_enabled", "kill_adb_on_exit"]),
@@ -41,12 +41,13 @@ const SECTIONS: &[(&str, &[&str])] = &[
     ("container", &["name", "start"]),
     ("emulator", &["mumu_extras", "mumu_path", "mumu_bridge", "mumu_index", "ld_extras", "ld_path", "ld_index", "program", "args", "wait_seconds"]),
     ("window", &["screencap", "mouse", "keyboard"]),
+    ("playcover", &["screencap"]),
     ("ui", &["lang", "theme", "hide_closed_stages"]),
 ];
 /// Keys older versions stored: dropped on load instead of failing validation; the API still rejects them.
 const LEGACY_KEYS: &[(&str, &[&str])] = &[("static_options", &["cpu_ocr"]), ("niuza", &["startup_first"]), ("container", &["stop", "stop_delay_minutes"])];
 /// Values older versions offered (macOS only): the default instead, on load.
-const LEGACY_VALUES: &[(&str, &str, &[&str])] = &[("connection", "preset", &["PlayCover", "MuMuPro"]), ("instance_options", "touch_mode", &["MacPlayTools"])];
+const LEGACY_VALUES: &[(&str, &str, &[&str])] = &[("connection", "preset", &["MuMuPro"]), ("instance_options", "touch_mode", &["MacPlayTools"])];
 
 /// Settings that name programs, their arguments or folders programs are loaded from: only this machine may change them
 /// (SPEC 4.3: commands and paths are never settable from the remote page). `connection.adb_path` could be typed in the
@@ -83,6 +84,7 @@ pub fn default_config() -> Value {
         // The game's Windows client (preset PC): MaaCore's methods, by default those that work on it (FramePool,
         // AnchoredTouch, SendMessage).
         "window": {"screencap": 2, "mouse": 1024, "keyboard": 2},
+        "playcover": {"screencap": super::playcover::SCREENCAPS[0]},
         "ui": {"lang": "zh", "theme": "system", "hide_closed_stages": true},
     })
 }
@@ -175,6 +177,7 @@ pub fn validate_config(config: &Value) -> ApiResult<()> {
             return Err(ApiError::invalid(format!("window.{key} must be one of {choices:?}"), format!("window.{key}")));
         }
     }
+    doc::choice(&top["playcover"]["screencap"], "playcover.screencap", super::playcover::SCREENCAPS)?;
     doc::choice(&top["ui"]["lang"], "ui.lang", UI_LANGS)?;
     doc::choice(&top["ui"]["theme"], "ui.theme", UI_THEMES)?;
     doc::boolean(&top["ui"]["hide_closed_stages"], "ui.hide_closed_stages")?;
@@ -667,7 +670,7 @@ mod tests {
     fn old_configs_are_filled_and_cleaned() {
         let mut stored = default_config();
         stored["static_options"]["cpu_ocr"] = json!(true);
-        stored["connection"]["preset"] = json!("PlayCover");
+        stored["connection"]["preset"] = json!("MuMuPro");
         stored.as_object_mut().unwrap().remove("ui");
         stored["timers"]["items"].as_array_mut().unwrap().truncate(3);
         let filled = fill_config(&stored);

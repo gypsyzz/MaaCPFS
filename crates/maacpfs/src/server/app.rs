@@ -31,7 +31,7 @@ use super::{
     install::{self, InstallLock},
     local,
     log::Level,
-    names, niuza, options, page,
+    names, niuza, options, page, playcover,
     profile::Profile,
     release, render, resource,
     run::{self, Start},
@@ -329,7 +329,13 @@ impl App {
             "device_power": container::device_of(self, profile, config).is_some(),
             "core_patch": core_patch,
             "system": std::env::consts::OS,
-            "kind": if config["connection"]["preset"] == "PC" { "window" } else { "adb" },
+            "kind": match config["connection"]["preset"].as_str() {
+                Some("PC") => "window",
+                Some("PlayCover") => "playcover",
+                _ => "adb",
+            },
+            // Whether macOS lets this program record the screen; null elsewhere.
+            "screen_recording": cfg!(target_os = "macos").then(crate::platform::may_record_screen),
             "elevation": self.elevation(),
         })
     }
@@ -1108,6 +1114,13 @@ async fn restart_elevated(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<St
 async fn connection_test(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     let config = profile.store.lock().await.config().clone();
+    if playcover::chosen(&config) {
+        let result = playcover::test(&config).await;
+        if result["ok"] == true {
+            end_setup_hint(&profile);
+        }
+        return Ok(axum::Json(result).into_response());
+    }
     if config["connection"]["preset"] == "PC" {
         let result = emulator::window_test(&config);
         if result["ok"] == true {
@@ -1159,6 +1172,14 @@ async fn screenshot(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>)
     if config["connection"]["preset"] == "PC" {
         return Err(ApiError::new(503, NO_PANEL_PC).code("no_panel"));
     }
+    if playcover::chosen(&config) {
+        // During a run MaaCore has the game for itself.
+        if !profile.is_idle() && profile.run_object()["kind"] != "update" {
+            return Err(ApiError::new(503, "no picture during a run").code("panel_busy"));
+        }
+        let png = playcover_picture(&profile, &config).await?;
+        return Ok(([(header::CONTENT_TYPE, "image/png"), (header::CACHE_CONTROL, "no-store")], png).into_response());
+    }
     if let Some(off) = waydroid_off(&app, &profile, &config).await {
         return Err(off); // never started for a screenshot (DESIGN 9.5)
     }
@@ -1177,6 +1198,29 @@ async fn screenshot(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>)
     response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok(response)
+}
+
+async fn playcover_picture(profile: &Profile, config: &Value) -> ApiResult<Vec<u8>> {
+    let mut shots = profile.shots.lock().await;
+    let unreachable = |reason: String| ApiError::new(503, format!("the game does not answer: {reason}"));
+    let mut tools = playcover::Tools::open(&playcover::address(config)).await.map_err(unreachable)?;
+    let png = tools.picture().await.map_err(unreachable)?;
+    shots.size = Some((i64::from(tools.size.0), i64::from(tools.size.1)));
+    Ok(png)
+}
+
+/// `POST /api/screen-recording`: asks macOS to let this program record the screen, and opens the place in 系统设置 where
+/// it is allowed. Only from the Mac itself, where the question shows.
+async fn screen_recording(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, peer: Option<axum::Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>, headers: HeaderMap) -> ApiResult<Response> {
+    app.profile(&slug)?;
+    if !auth::is_local(peer.map(|peer| peer.0.0), host_of(&headers)) {
+        return Err(ApiError::new(403, "only on the Mac MaaCPFS runs on").code("local_only"));
+    }
+    let allowed = tokio::task::spawn_blocking(crate::platform::ask_to_record_screen).await.unwrap_or(false);
+    if !allowed && cfg!(target_os = "macos") {
+        device::run(std::path::Path::new("/usr/bin/open"), &["x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture"]).await;
+    }
+    Ok(axum::Json(json!({"allowed": allowed})).into_response())
 }
 
 /// 9.3: a tap, a swipe or the back key, never while a task runs unless it is paused.
@@ -1199,6 +1243,15 @@ async fn touch(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, byte
     }
     let mut shots = profile.shots.lock().await;
     let words = device::input_words(&body, shots.size)?;
+    if playcover::chosen(&config) {
+        // Also not while a run is paused: MaaCore keeps its connection to the game then.
+        if !profile.is_idle() && profile.run_object()["kind"] != "update" {
+            return Err(ApiError::conflict("a task is running; under PlayCover touch input is possible again when it has ended"));
+        }
+        let mut tools = playcover::Tools::open(&playcover::address(&config)).await.map_err(|reason| ApiError::new(503, format!("the game does not answer: {reason}")))?;
+        tools.input(&words).await.map_err(|reason| ApiError::new(503, reason))?;
+        return Ok(axum::Json(json!({"ok": true})).into_response());
+    }
     if let Some(off) = waydroid_off(&app, &profile, &config).await {
         return Err(ApiError::new(503, off.message));
     }
@@ -1338,6 +1391,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/{slug}/api/connection/test", post(connection_test))
         .route("/{slug}/api/emulators", get(emulators))
         .route("/{slug}/api/restart-elevated", post(restart_elevated))
+        .route("/{slug}/api/screen-recording", post(screen_recording))
         .route("/{slug}/api/screenshot.png", get(screenshot))
         .route("/{slug}/api/touch", post(touch))
         .route("/{slug}/api/{*rest}", axum::routing::any(not_found))

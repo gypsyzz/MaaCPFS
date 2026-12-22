@@ -339,6 +339,31 @@ pub fn window_test(config: &Value) -> Value {
     json!({"ok": elevated && !found.is_empty() && cfg!(windows), "steps": steps})
 }
 
+/// The processes of a Mac app, by `ps -axo pid=,args=`: those whose program lies in its bundle.
+pub fn app_processes(ps: &str, app: &str) -> Vec<u32> {
+    let inside = format!("{}/Contents/", app.trim_end_matches('/'));
+    ps.lines().filter_map(|line| line.trim_start().split_once(' ')).filter(|(_, program)| program.trim_start().starts_with(&inside)).filter_map(|(pid, _)| pid.parse().ok()).collect()
+}
+
+/// A Mac app asked to quit: SIGTERM to its processes, which needs no permission of macOS, unlike Apple Events.
+async fn quit_app(app: &str) -> Result<Option<String>, String> {
+    let listed = || async { app_processes(&super::device::run(Path::new("/bin/ps"), &["-axo", "pid=,args="]).await.text(), app) };
+    let running = listed().await;
+    if running.is_empty() {
+        return Err(format!("no process of {app} is running"));
+    }
+    for pid in &running {
+        system::kill(*pid);
+    }
+    for _ in 0..40 {
+        if listed().await.is_empty() {
+            return Ok(Some(format!("{app} was closed")));
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    Err(format!("{app} did not close within 20 s"))
+}
+
 /// The emulator a profile's settings name: by its connection config, else by its program's file name.
 pub fn emulator_of(config: &Value) -> Option<Emulator> {
     Emulator::from_config(config["connection"]["config"].as_str().unwrap_or_default()).or_else(|| {
@@ -352,7 +377,8 @@ pub fn emulator_of(config: &Value) -> Option<Emulator> {
 /// config or by its program, at an address of this machine. With adb over the network it is not, whatever the config
 /// says: closing must never end an emulator here for a device elsewhere. MuMu's bridge mode has an address of its own.
 pub fn is_here(config: &Value) -> bool {
-    let emulator = emulator_of(config);
+    // On a Mac an emulator is an app, known by its path alone.
+    let emulator = emulator_of(config).filter(|_| !cfg!(target_os = "macos"));
     let program = config["emulator"]["program"].as_str().is_some_and(|program| !program.trim().is_empty());
     let bridged = emulator == Some(Emulator::MuMu) && config["emulator"]["mumu_bridge"] == true;
     (emulator.is_some() || program) && (bridged || is_emulator_address(config["connection"]["address"].as_str().unwrap_or_default().trim()))
@@ -427,6 +453,9 @@ pub async fn stop(config: &Value) -> Result<Option<String>, String> {
         && super::device::is_network_address(&address)
     {
         super::device::run(&adb, &["disconnect", &address]).await;
+    }
+    if cfg!(target_os = "macos") {
+        return quit_app(config["emulator"]["program"].as_str().unwrap_or_default().trim()).await;
     }
     let emulator = emulator_of(config);
     if let Some(emulator) = emulator {
@@ -665,16 +694,26 @@ mod system {
         None
     }
 
-    pub fn kill(_pid: u32) -> bool {
-        false
+    pub fn kill(pid: u32) -> bool {
+        i32::try_from(pid).is_ok_and(|pid| pid > 1 && unsafe { libc::kill(pid, libc::SIGTERM) } == 0)
     }
 
     pub fn windows_titled(_title: &str) -> Vec<u64> {
         Vec::new()
     }
 
-    pub fn start(_program: &std::path::Path, _arguments: &str) -> std::io::Result<()> {
-        Err(std::io::Error::other("emulators are started on Windows only"))
+    /// A Mac app opened as from the Finder, with its extra arguments split at spaces.
+    pub fn start(program: &std::path::Path, arguments: &str) -> std::io::Result<()> {
+        if !cfg!(target_os = "macos") {
+            return Err(std::io::Error::other("emulators are started on Windows and macOS only"));
+        }
+        let mut command = std::process::Command::new("/usr/bin/open");
+        command.arg(program);
+        if !arguments.is_empty() {
+            command.arg("--args").args(arguments.split_whitespace());
+        }
+        let output = command.output()?;
+        if output.status.success() { Ok(()) } else { Err(std::io::Error::other(String::from_utf8_lossy(&output.stderr).trim().to_owned())) }
     }
 
     pub fn start_elevated(_program: &std::path::Path, _arguments: &str) -> std::io::Result<()> {
@@ -766,6 +805,15 @@ mod tests {
         assert_eq!(answering(&[&second, &first, &serial, "192.0.2.10:5555"]).await, [first, serial]);
     }
 
+    #[test]
+    fn the_processes_of_a_mac_app() {
+        let ps =
+            "    1 /sbin/launchd\n  612 /Applications/BlueStacks.app/Contents/MacOS/BlueStacks --instance 1\n  640 /Applications/BlueStacks.app/Contents/Frameworks/x y\n  700 /Applications/BlueStacks.app.old/Contents/MacOS/BlueStacks\n  701 /usr/bin/grep /Applications/BlueStacks.app/Contents/\n";
+        assert_eq!(app_processes(ps, "/Applications/BlueStacks.app/"), [612, 640]);
+        assert!(app_processes(ps, "/Applications/MuMu.app").is_empty());
+    }
+
+    #[cfg(not(target_os = "macos"))]
     #[test]
     fn only_an_emulator_of_this_machine_is_closed() {
         let config = |name: &str, address: &str, program: &str, bridge: bool| json!({"connection": {"config": name, "address": address}, "emulator": {"program": program, "mumu_bridge": bridge}});

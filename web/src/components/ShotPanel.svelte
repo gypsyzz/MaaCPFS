@@ -208,6 +208,13 @@
         message = {key: "shot.no_panel", text: "", error: false};
         return; // finally runs
       }
+      if (error.code === "panel_busy") {
+        // PlayCover during a run: MaaCore has the game's one connection for itself (SPEC 5.4).
+        imageShown = false;
+        offShown = false;
+        message = {key: "shot.during_run", text: "", error: false};
+        return; // finally runs
+      }
       offTextShown = false; // e.g. the device is starting: the screen stays black, the message says why
       message = {key: null, text: errorText(error), error: true};
     } finally {
@@ -387,7 +394,7 @@
     <button type="button" class="shot-toggle" aria-expanded={open} aria-controls={bodyId} onclick={() => setOpen(!open)}><Icon name="right" size={14} /><span class="panel-title">{t("shot.title")}</span></button>
     <button type="button" class="btn btn-small shot-pause" hidden={!pauseVisible} title={t(paused ? "shot.resume_title" : "shot.pause_title")} disabled={pauseBusy} onclick={togglePause}><Icon name={paused ? "play" : "pause"} size={12} /><span>{t(paused ? "shot.resume" : "shot.pause")}</span><span class="shot-pause-left" hidden={!paused}>{paused ? leftText(pauseDeadline!, now) : ""}</span></button>
     <div class="shot-note"><p class={["shot-hint", "muted", hint.text && "error-text"]} hidden={!hint.key && !hint.text} title={hintText}>{hintText}</p></div>
-    <button type="button" class="btn btn-small shot-back" hidden={!interactive || blocked} title={t("shot.back_title")} onclick={() => act({action: "key", key: "back"}, null)}><Icon name="back" size={12} /><span>{t("shot.back")}</span></button>
+    <button type="button" class="btn btn-small shot-back" hidden={!interactive || blocked || runState.deviceKind === "playcover"} title={t("shot.back_title")} onclick={() => act({action: "key", key: "back"}, null)}><Icon name="back" size={12} /><span>{t("shot.back")}</span></button>
     <label class="check check-small" for={viewOnlyId} hidden={!touchEnabled}><input type="checkbox" id={viewOnlyId} bind:checked={viewOnly} onchange={save} /><span>{t("shot.view_only")}</span></label>
     <IconButton icon="refresh" label="btn.refresh" disabled={busy} onclick={() => capture()} />
   </div>

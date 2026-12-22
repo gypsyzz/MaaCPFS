@@ -64,6 +64,19 @@ export const RULES: [string, string][] = [
   ["attaching to the game's window needs MaaCPFS to run as administrator, as MAA's GUI does", "PC 端连接需要管理员权限，请以管理员身份运行 MaaCPFS"],
   ["the game's window \"{title}\" is not open", "未找到窗口 \"{title}\"，请确保游戏已启动"],
 
+  // The game under PlayCover.
+  ["PlayCover: {what:line}", "PlayCover: {what}"],
+  ["the game", "游戏"],
+  ["the game is open", "游戏已打开"],
+  ["opening the game", "正在打开游戏"],
+  ["closing the game first", "先关闭游戏"],
+  ["the game under PlayCover works only on a Mac", "PlayCover 只能在 Mac 上使用"],
+  ["the game does not answer at {address} ({why}), and this run does not start it", "无法连接 {address}（{why}），且本次任务不会启动游戏；请先打开游戏，并在 PlayCover 中开启 MaaTools"],
+  ["the game does not answer at {address} within {n} s ({why})", "游戏在 {n} 秒内没有响应 {address}（{why}）；请检查 PlayCover 中的 MaaTools 是否开启，连接地址是否与游戏标题栏一致"],
+  ["PlayCover has no {app} installed", "PlayCover 中没有安装 {app}；请检查客户端类型"],
+  ["cannot open the game: {why}", "无法打开游戏: {why}"],
+  ["macOS may not let MaaCPFS record the screen, which 系统屏幕捕捉 needs: allow it in 系统设置, then open MaaCPFS again", "未开启屏幕录制权限，系统屏幕捕捉需要它：请在“系统设置”>“隐私与安全性”>“录屏与系统录音”中允许 MaaCPFS，然后重新打开 MaaCPFS"],
+
   // 理智作战.
   ["Current sanity: {now}/{most}", "理智: {now}/{most}"],
   ["Mission started ({times} times, use {sanity} sanity)", "开始行动 {times} 次, -{sanity}理智"],

@@ -5,6 +5,7 @@ export const POST_ACTIONS = ["none", "exit_game", "exit_container"];
 
 // Waydroid's address may stay empty: the server then looks it up (`waydroid status`). One that is filled in is used as it is.
 export function addressPlaceholderKey(preset) {
+  if (preset === "PlayCover") return "settings.connection.address_placeholder_playcover";
   return preset === "Waydroid" ? "settings.connection.address_placeholder_waydroid" : "settings.connection.address_placeholder";
 }
 
@@ -25,18 +26,36 @@ export function adminNoteKey(elevation: string | null, owner: boolean) {
 // The preset's help line.
 export function presetHelpKey(preset: string, system = "linux") {
   if (preset === "PC") return "settings.connection.preset_help_pc";
+  if (preset === "PlayCover") return "settings.connection.preset_help_playcover";
   if (system === "windows") return "settings.connection.preset_help_windows";
+  if (system === "macos") return "settings.connection.preset_help_macos";
   return preset === "Waydroid" ? "settings.connection.preset_help_waydroid" : "settings.connection.preset_help";
 }
 
-// The presets per system (SPEC 5.1): Waydroid on Linux, the game's Windows client (PC) on Windows; a stored one stays.
+// The presets per system (SPEC 5.1): Waydroid on Linux, the game's Windows client (PC) on Windows, the iOS game under
+// PlayCover on a Mac; a stored one stays.
 export function presetChoices(system, current) {
-  const list = system === "windows" ? ["ADB", "PC"] : system === "macos" ? ["ADB"] : ["ADB", "Waydroid"];
+  const list = system === "windows" ? ["ADB", "PC"] : system === "macos" ? ["ADB", "PlayCover"] : ["ADB", "Waydroid"];
   return current && !list.includes(current) ? [...list, current] : list;
 }
 
 // MaaCore's methods for the game's window, the ones that work first (the server's emulator::*_METHODS).
 export const WINDOW_METHODS = {screencap: [2, 16, 32, 8], mouse: [1024, 64, 1, 256], keyboard: [2, 4, 1]};
+
+// How MaaCore takes PlayCover's picture (the server's playcover::SCREENCAPS), the one that needs no permission first.
+export const PLAYCOVER_SCREENCAPS = ["MacBGR", "MacSCK", "Compatible"];
+
+// The line under 系统屏幕捕捉 while macOS does not let MaaCPFS record the screen: null when it may, or need not. macOS asks
+// on the Mac itself only.
+export function recordingNoteKey(allowed: boolean | null, screencap: string, owner: boolean) {
+  if (allowed !== false || screencap !== "MacSCK") return null;
+  return owner ? "settings.playcover.not_allowed" : "settings.playcover.not_allowed_elsewhere";
+}
+
+// Whether 设置 → 启动设置 is there: for an emulator of this computer, on Windows and on a Mac (SPEC 5.3).
+export function hasEmulatorSection(system: string, preset: string) {
+  return (system === "windows" || system === "macos") && preset !== "PC" && preset !== "PlayCover";
+}
 
 // 完成后: 退出 容器 only when there is something to stop, a configured container (`container`, from /api/state) or the
 // preset Waydroid. A stored value stays in the list, so the select shows what is saved (the server then closes the game).
@@ -87,9 +106,9 @@ export function configOption(name: string) {
   return NAMED_CONFIGS.includes(name) ? {value: name, key: `settings.connection.config.${name}`} : {value: name, text: name};
 }
 
-// The words for one choice of 完成后, as MAA's GUI has them: the emulator on Windows, the PC client as itself.
+// The words for one choice of 完成后, as MAA's GUI has them: the emulator on Windows and a Mac, the PC client as itself.
 export function postActionKey(value: string, system: string, kind: string) {
-  if (value === "exit_container" && system === "windows") return "post_action.exit_emulator";
+  if (value === "exit_container" && (system === "windows" || system === "macos")) return "post_action.exit_emulator";
   if (value === "exit_game" && kind === "window") return "post_action.exit_pc";
   return `post_action.${value}`;
 }

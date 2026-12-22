@@ -491,7 +491,8 @@ class RunStore extends Emitter {
   containerAvailable = $state(false); // docker is there to choose one under 设置 → 容器 (DESIGN 9.2)
   touch = $state(false); // touch input from the screenshot panel is allowed (DESIGN 9.3)
   elevation = $state<string | null>(null); // administrator rights on Windows: has, can (be asked for here), cannot
-  deviceKind = $state("adb"); // what the profile runs on: adb, or window (the game's Windows client)
+  deviceKind = $state("adb"); // what the profile runs on: adb, window (the game's Windows client) or playcover
+  screenRecording = $state<boolean | null>(null); // whether macOS lets MaaCPFS record the screen; null elsewhere
   system = $state(""); // the server's system: windows, macos, linux (SPEC 5.5 capabilities)
   devicePower = $state(false); // the device is started and stopped by the server: container, Waydroid, emulator
   boot: string | null = null;
@@ -544,6 +545,7 @@ class RunStore extends Emitter {
     if (doc.capabilities && typeof doc.capabilities.system === "string") this.system = doc.capabilities.system;
     this.elevation = (doc.capabilities && doc.capabilities.elevation) || null;
     this.deviceKind = (doc.capabilities && doc.capabilities.kind) || "adb";
+    this.screenRecording = doc.capabilities && typeof doc.capabilities.screen_recording === "boolean" ? doc.capabilities.screen_recording : null;
     this.devicePower = Boolean(doc.capabilities && doc.capabilities.device_power);
     this.setupHint = doc.setup_hint === true;
     if (!this.streamConnected) this.setRun(doc.run);

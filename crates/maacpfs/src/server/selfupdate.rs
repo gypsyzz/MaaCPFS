@@ -2,8 +2,8 @@
 //! checked, the old program kept for going back, refused while a run is active or a timer is due within ten minutes.
 //! Done by the server for an install of the `tar.gz` package (`install.sh` leaves `.maacpfs-install` beside the
 //! program), for the AppImage (whose app runs the server) and for the Windows portable zip (its `.maacpfs-install`
-//! says `portable`); on Windows the app that the installer put in place runs the new installer, silently, once it has
-//! ended. The package manager updates the `.deb`, git and cargo a build from the source.
+//! says `portable`) and the Mac's `MaaCPFS.app`, replaced as a whole; on Windows the app that the installer put in
+//! place runs the new installer, silently, once it has ended. The package manager updates the `.deb`, git and cargo a build from the source.
 //!
 //! The steps are kept in `cache/webui_update.json` as maa-webui's page reads them (DESIGN 13), their lines in
 //! `cache/webui_update.log`; the new program, once it serves, marks the update done.
@@ -35,6 +35,8 @@ pub enum Kind {
     Portable(PathBuf),
     /// Put in place by the Windows installer (`uninstall.exe` beside it): the new installer replaces it.
     Installer(PathBuf),
+    /// The Mac's app, `MaaCPFS.app` at this path, replaced as a whole.
+    App(PathBuf),
     /// A system package (`.deb`): the package manager updates it.
     Package,
     /// A build from the source.
@@ -53,6 +55,11 @@ pub fn kind() -> Kind {
         Some("portable") => return Kind::Portable(exe),
         _ => {}
     }
+    if cfg!(target_os = "macos")
+        && let Some(bundle) = bundle_of(&exe)
+    {
+        return Kind::App(bundle);
+    }
     if cfg!(windows) && exe.parent().is_some_and(|folder| folder.join("uninstall.exe").is_file()) {
         return Kind::Installer(exe);
     }
@@ -62,13 +69,24 @@ pub fn kind() -> Kind {
     Kind::Development
 }
 
+/// The program inside the Mac's app.
+const APP_PROGRAM: &str = "Contents/MacOS/MaaCPFS";
+
+/// `<folder>/MaaCPFS.app` of the program `<folder>/MaaCPFS.app/Contents/MacOS/MaaCPFS`.
+pub fn bundle_of(exe: &Path) -> Option<PathBuf> {
+    let bundle = exe.ancestors().nth(3)?;
+    (bundle.extension()? == "app" && exe == bundle.join(APP_PROGRAM)).then(|| bundle.to_owned())
+}
+
 /// `eligible` of `GET /api/webui` for a newer release: whether the page may install it, else why not.
 pub fn eligible(kind: &Kind) -> Value {
     let refused = |detail: &str| json!({"ok": false, "reason": "other", "commands": [], "detail": detail});
     match kind {
+        // Opened in the .dmg, or by macOS from a read-only copy (App Translocation: opened where the browser put it).
+        Kind::App(path) if path.starts_with("/Volumes") || path.components().any(|part| part.as_os_str() == "AppTranslocation") => refused("move MaaCPFS.app into the Applications folder first, and open it from there"),
         Kind::Installer(_) => json!({"ok": true, "commands": []}),
-        Kind::Tarball(path) | Kind::AppImage(path) | Kind::Portable(path) if path.parent().is_some_and(writable) => json!({"ok": true, "commands": []}),
-        Kind::Tarball(path) | Kind::AppImage(path) | Kind::Portable(path) => refused(&format!("this user cannot write {}", path.parent().unwrap_or(path).display())),
+        Kind::Tarball(path) | Kind::AppImage(path) | Kind::Portable(path) | Kind::App(path) if path.parent().is_some_and(writable) => json!({"ok": true, "commands": []}),
+        Kind::Tarball(path) | Kind::AppImage(path) | Kind::Portable(path) | Kind::App(path) => refused(&format!("this user cannot write {}", path.parent().unwrap_or(path).display())),
         Kind::Package => refused("installed by the package manager: install the new .deb from the release"),
         Kind::Development => refused("a build from the source: update it with git and cargo"),
     }
@@ -154,6 +172,7 @@ pub fn asset(kind: &Kind, version: &str) -> Option<(String, PathBuf)> {
         Kind::Tarball(exe) => Some((format!("maacpfs-{version}-linux-{arch}.tar.gz"), exe.clone())),
         Kind::AppImage(image) => Some((format!("MaaCPFS-{version}-linux-{arch}.AppImage"), image.clone())),
         Kind::Portable(exe) => Some((format!("MaaCPFS-{version}-windows-{}.zip", windows_arch()), exe.clone())),
+        Kind::App(bundle) => Some((format!("MaaCPFS-{version}-macos-universal.app.tar.gz"), bundle.clone())),
         Kind::Installer(exe) => Some((format!("MaaCPFS-{version}-windows-{}-setup.exe", windows_arch()), exe.clone())),
         _ => None,
     }
@@ -253,7 +272,9 @@ pub fn install(data: &Path, sources: &Sources, version: &str, kind: &Kind) -> Re
         return Ok(());
     }
     let new = beside(exe, "new");
-    if matches!(kind, Kind::AppImage(_)) {
+    if matches!(kind, Kind::App(_)) {
+        unpack_app(&bytes, &name, &new).map_err(|reason| steps.fail(&reason))?;
+    } else if matches!(kind, Kind::AppImage(_)) {
         // The AppImage as it is; it is not started here (that needs FUSE), the digest vouches for it.
         if !bytes.starts_with(b"\x7fELF") {
             return Err(steps.fail(&format!("{name} is not a program")));
@@ -263,14 +284,16 @@ pub fn install(data: &Path, sources: &Sources, version: &str, kind: &Kind) -> Re
         unpack(&bytes, &name, version, &new).map_err(|reason| steps.fail(&reason))?;
     }
     #[cfg(unix)]
-    {
+    if !matches!(kind, Kind::App(_)) {
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755));
     }
-    if matches!(kind, Kind::Tarball(_) | Kind::Portable(_)) {
-        let said = std::process::Command::new(&new).arg("--version").output().map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned()).unwrap_or_default();
+    if matches!(kind, Kind::Tarball(_) | Kind::Portable(_) | Kind::App(_)) {
+        // On a Mac this also shows that the new program's signature holds: without it, it would not start.
+        let program = if matches!(kind, Kind::App(_)) { new.join(APP_PROGRAM) } else { new.clone() };
+        let said = std::process::Command::new(&program).arg("--version").output().map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned()).unwrap_or_default();
         if said != format!("maacpfs {version}") {
-            let _ = std::fs::remove_file(&new);
+            remove(&new);
             return Err(steps.fail(&format!("the new program says {said:?}, not maacpfs {version}")));
         }
         steps.line(&format!("checked: SHA-256 as GitHub reports it, and it says {said}"));
@@ -281,7 +304,7 @@ pub fn install(data: &Path, sources: &Sources, version: &str, kind: &Kind) -> Re
 
     steps.step("replace", "running");
     let old = beside(exe, "old");
-    let _ = std::fs::remove_file(&old);
+    remove(&old);
     std::fs::rename(exe, &old).map_err(|error| steps.fail(&format!("cannot keep the old program as {}: {error}", old.display())))?;
     if let Err(error) = std::fs::rename(&new, exe) {
         let _ = std::fs::rename(&old, exe);
@@ -293,6 +316,45 @@ pub fn install(data: &Path, sources: &Sources, version: &str, kind: &Kind) -> Re
     steps.step("restart", "running");
     steps.line("restarting");
     Ok(())
+}
+
+/// A file, or an app's folder.
+fn remove(path: &Path) {
+    if path.is_dir() {
+        let _ = std::fs::remove_dir_all(path);
+    } else {
+        let _ = std::fs::remove_file(path);
+    }
+}
+
+/// The package of the Mac's app, one folder `MaaCPFS.app`, as the folder `new`. What a program downloads itself is not
+/// in quarantine, so macOS does not ask again.
+fn unpack_app(bytes: &[u8], name: &str, new: &Path) -> Result<(), String> {
+    remove(new);
+    std::fs::create_dir(new).map_err(|error| format!("cannot make {}: {error}", new.display()))?;
+    let unpacked = (|| {
+        let mut archive = tar::Archive::new(GzDecoder::new(bytes));
+        for entry in archive.entries().map_err(|error| format!("{name}: {error}"))? {
+            let mut entry = entry.map_err(|error| format!("{name}: {error}"))?;
+            let path = entry.path().map_err(|error| format!("{name}: {error}"))?.into_owned();
+            let Ok(inside) = path.strip_prefix("MaaCPFS.app") else { return Err(format!("{name} holds {} beside the app", path.display())) };
+            if inside.as_os_str().is_empty() {
+                continue;
+            }
+            let kind = entry.header().entry_type();
+            if !(kind.is_dir() || kind.is_file()) || inside.components().any(|part| !matches!(part, std::path::Component::Normal(_))) {
+                return Err(format!("{name} holds {}, which is not used", path.display()));
+            }
+            let target = new.join(inside);
+            std::fs::create_dir_all(target.parent().unwrap_or(new)).map_err(|error| format!("cannot make a folder of {}: {error}", new.display()))?;
+            entry.unpack(&target).map_err(|error| format!("{name}: {error}"))?;
+        }
+        if new.join(APP_PROGRAM).is_file() { Ok(()) } else { Err(format!("{name} holds no MaaCPFS.app/{APP_PROGRAM}")) }
+    })();
+    if unpacked.is_err() {
+        remove(new);
+    }
+    unpacked
 }
 
 /// The program of a `tar.gz` package, or of the Windows portable zip, into `new`.
@@ -374,6 +436,15 @@ mod tests {
         assert_eq!(asset(&Kind::Portable(PathBuf::from("/a/MaaCPFS.exe")), "1.2.3").unwrap().0, format!("MaaCPFS-1.2.3-windows-{arch}.zip"));
         assert_eq!(asset(&Kind::Installer(PathBuf::from("/a/MaaCPFS.exe")), "1.2.3").unwrap().0, format!("MaaCPFS-1.2.3-windows-{arch}-setup.exe"));
         assert_eq!(eligible(&Kind::Installer(PathBuf::from("/a/MaaCPFS.exe")))["ok"], true);
+        // The Mac's app: found by its program, replaced as a whole, not where macOS lets nobody write.
+        assert_eq!(bundle_of(Path::new("/Applications/MaaCPFS.app/Contents/MacOS/MaaCPFS")), Some(PathBuf::from("/Applications/MaaCPFS.app")));
+        assert_eq!(bundle_of(Path::new("/src/target/debug/maacpfs-app")), None);
+        assert_eq!(asset(&Kind::App(PathBuf::from("/Applications/MaaCPFS.app")), "1.2.3").unwrap(), ("MaaCPFS-1.2.3-macos-universal.app.tar.gz".to_owned(), PathBuf::from("/Applications/MaaCPFS.app")));
+        assert_eq!(beside(Path::new("/Applications/MaaCPFS.app"), "old"), Path::new("/Applications/MaaCPFS.app.old"), "not an app for macOS any more");
+        assert_eq!(eligible(&Kind::App(folder.path().join("MaaCPFS.app")))["ok"], true);
+        for place in ["/Volumes/MaaCPFS/MaaCPFS.app", "/private/var/folders/xy/T/AppTranslocation/0-1/d/MaaCPFS.app"] {
+            assert!(eligible(&Kind::App(place.into()))["detail"].as_str().unwrap().contains("Applications folder"), "{place}");
+        }
         assert_eq!(installer_waiting(folder.path()), None);
         assert_eq!(progress(folder.path()), Value::Null);
     }
