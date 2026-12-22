@@ -102,7 +102,7 @@ Exit codes: 0 all tasks completed; 1 a task ended with an error; 2 no connection
 |---|---|
 | `maa run` with a profile file and a task file | worker and run file |
 | copied `client_type` into StartUp, Fight and CloseDown; made a relative base plan file absolute | the renderer; it also names the `server` for the reports of Fight and Recruit, as maa-cli does on its main branch |
-| printed one line per callback (`Fight Start`, `Recruit Completed`) | the server writes the lines from the callbacks: first with the same wording, so the log does not change; the Chinese GUI wording of the parked `gui-log` branch becomes a second set of texts, no parser needed |
+| printed one line per callback (`Fight Start`, `Recruit Completed`) | the server writes the lines from the callbacks: first with the same wording, so the log does not change, except that a finished 仓库识别 or 干员识别 gives one line instead of its whole result as JSON (4.2); the Chinese GUI wording of the parked `gui-log` branch becomes a second set of texts, no parser needed |
 | stdout read for depot stock, drops and the end of a base shift; `asst.log` read for the recruitment permits | the same facts taken from the callback JSON (`SubTaskExtraInfo` and the task chain messages) |
 | `maa install`, `maa update` | the server's own updater (4.4) |
 | `maa hot-update`, and the changed tasks fetched before a run | the server's own updater (4.4) |
@@ -134,6 +134,12 @@ hot/                   MaaResource
 cache/                 activity list, stage table, changed tasks, release checks
 adb/                   Google's platform tools, only when downloaded on request
 ```
+
+**Size limits.** Nothing in the data folder grows without end; each profile's logs stay well under 1 GB:
+
+- `profiles/<slug>/logs/YYYY-MM-DD.log`, the run log: kept 30 days, and at most 200 MB per profile in all, the oldest days removed first, checked when a day's file is opened. A day's file stops at 50 MB with one line saying so; the page's live log goes on. The lines of a scan are one line per finished scan (3.3), which keeps a day well below that: maa-webui's day files were 20 to 120 KB, except on days with 仓库识别 or 干员识别, whose JSON maa-cli printed in full (52 MB on one day).
+- `state/debug/asst.log`, MaaCore's own: MaaCore keeps it and one older copy of up to 64 MB each, so about 130 MB.
+- `core/`: the version in use and the one before, for going back; older ones are removed after an update. A downloaded package is removed once it is unpacked (maa-cli keeps every package it ever downloaded: 20 of them, 4.5 GB, on the machine where this was written).
 
 ### 4.3 HTTP API
 

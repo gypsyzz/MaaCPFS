@@ -3,6 +3,10 @@
 //! The wording is that of maa-cli, so a log reads as it did with maa-webui; ported from maa-cli 0.7.8,
 //! `crates/maa-cli/src/run/callback/mod.rs` (AGPL-3.0-only, see CREDITS.md). Messages maa-cli shows only with more
 //! verbosity (debug, trace) give no line here.
+//!
+//! One deliberate difference: maa-cli prints every result of 仓库识别 and 干员识别 as indented JSON, the whole operator
+//! list again at each partial result, which made maa-webui's log of one day reach a million lines. Here a finished
+//! scan gives one line; the data itself arrives as the callback and is kept by the server, not in the log.
 
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -103,11 +107,24 @@ impl Reader {
         self.out.push(Outcome::Line(Line::error(text)));
     }
 
-    fn pretty(&mut self, head: &str, message: &Map<String, Value>) {
-        let json = serde_json::to_string_pretty(message).unwrap_or_default();
-        for line in format!("{head}: {json}").lines() {
-            self.info(line);
+    /// A finished depot or operator scan, in one line; partial results give none.
+    fn scan(&mut self, what: &str, details: &Value) -> Option<()> {
+        if !details.get("done")?.as_bool()? {
+            return Some(());
         }
+        match what {
+            "DepotInfo" => {
+                let items: Map<String, Value> = serde_json::from_str(details.get("data")?.as_str()?).ok()?;
+                self.info(format!("Depot: {} kinds of items recognised", items.len()));
+            }
+            "OperBoxInfo" => {
+                let own = details.get("own_opers")?.as_array()?.len();
+                let all = details.get("all_opers")?.as_array()?.len();
+                self.info(format!("OperBox: {own} of {all} operators owned"));
+            }
+            _ => {}
+        }
+        Some(())
     }
 
     fn connection(&mut self, message: &Map<String, Value>) -> Option<()> {
@@ -247,11 +264,11 @@ impl Reader {
     }
 
     fn extra_info(&mut self, message: &Map<String, Value>) -> Option<()> {
-        if let chain @ ("Depot" | "OperBox") = message.get("taskchain")?.as_str()? {
-            self.pretty(chain, message);
-        }
         let what = message.get("what")?.as_str()?;
         let details = message.get("details")?;
+        if let "DepotInfo" | "OperBoxInfo" = what {
+            return self.scan(what, details);
+        }
         let number = |key: &str| details.get(key)?.as_i64();
         let word = |key: &str| details.get(key)?.as_str();
         match what {
@@ -482,7 +499,11 @@ mod tests {
         read(&mut reader, 20001, json!({"subtask": "ProcessTask", "details": {"task": "RecruitConfirm"}}));
         let summary: Vec<String> = reader.summary().into_iter().map(|line| line.text).collect();
         assert_eq!(summary[3..], ["Detected tags:", "1. ★★★ 近战位, 生存, Recruited", "Recruited 1 times"]);
-        let depot = read(&mut reader, 20003, json!({"taskchain": "Depot", "what": "DepotInfo", "details": {"done": true}}));
-        assert_eq!(depot, ["Info Depot: {", "Info   \"taskchain\": \"Depot\",", "Info   \"what\": \"DepotInfo\",", "Info   \"details\": {", "Info     \"done\": true", "Info   }", "Info }"]);
+        let depot = |done: bool| json!({"taskchain": "Depot", "what": "DepotInfo", "details": {"done": done, "data": "{\"2001\":42000,\"30012\":448}"}});
+        assert!(read(&mut reader, 20003, depot(false)).is_empty());
+        assert_eq!(read(&mut reader, 20003, depot(true)), ["Info Depot: 2 kinds of items recognised"]);
+        let operators = |done: bool| json!({"taskchain": "OperBox", "what": "OperBoxInfo", "details": {"done": done, "all_opers": [{"id": "a"}, {"id": "b"}, {"id": "c"}], "own_opers": [{"id": "a"}]}});
+        assert!(read(&mut reader, 20003, operators(false)).is_empty());
+        assert_eq!(read(&mut reader, 20003, operators(true)), ["Info OperBox: 1 of 3 operators owned"]);
     }
 }
