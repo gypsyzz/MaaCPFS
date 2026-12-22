@@ -330,25 +330,26 @@ pub async fn not_running_note(app: &App, profile: &Profile, config: &Value) -> O
     matches!(running(app, &name).await, Ok(false)).then_some(NOT_RUNNING)
 }
 
-/// The device's own words for the two ways it is stopped: 设置's switch after every run, and 任务完成后 of the list.
-fn stop_reason(device: &str, list: bool) -> &'static str {
-    match (device, list) {
+/// The words for the two ways a device is stopped after the list: 任务完成后, and 设置's switch.
+fn stop_reason(device: &str, post_action: bool) -> &'static str {
+    match (device, post_action) {
         ("emulator", true) => "任务完成后: 退出模拟器",
-        ("emulator", false) => "运行结束后关闭模拟器",
+        ("emulator", false) => "任务列表结束后关闭模拟器",
         (_, true) => "任务完成后: 退出容器",
-        (_, false) => "运行结束后停止容器",
+        (_, false) => "任务列表结束后停止容器",
     }
 }
 
-/// A run that uses the device (`device_of`) has ended by itself: the device is stopped at once, as MAA's GUI closes the
+/// A run of the whole list has ended by itself (`device_of` its device): the device is stopped at once, as MAA's GUI closes the
 /// emulator (the user's choice, 2026-12-22; maa-webui waits some minutes first). It stays on when a timer's run is
-/// already waiting, which stops it in its turn, and when another run has started meanwhile. `list`: for 任务完成后.
-pub fn close(app: &Arc<App>, profile: &Arc<Profile>, config: Value, device: &'static str, list: bool) {
+/// already waiting, which stops it in its turn, and when another run has started meanwhile. `post_action`: for 任务完成后, else for
+/// 设置's switch.
+pub fn close(app: &Arc<App>, profile: &Arc<Profile>, config: Value, device: &'static str, post_action: bool) {
     if profile.deferred.lock().expect("deferred lock").is_some() {
         profile.say(Level::Info, &format!("{device}: left on, a timer's run is waiting"));
         return;
     }
-    profile.say(Level::Info, &format!("{device}: stopping it now ({})", stop_reason(device, list)));
+    profile.say(Level::Info, &format!("{device}: stopping it now ({})", stop_reason(device, post_action)));
     let name = name_of(app, profile, &config);
     let (app, profile) = (app.clone(), profile.clone());
     tokio::spawn(async move {

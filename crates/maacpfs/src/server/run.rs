@@ -442,14 +442,15 @@ async fn finish(app: &Arc<App>, profile: &Arc<Profile>, kind: &'static str, code
     }
     let config = profile.store.lock().await.config().clone();
     let Some(device) = container::device_of(app, profile, &config) else { return };
-    // Only when MaaCore ended by itself, whatever its exit code: after 停止 or a forced timer the device stays on, as with
-    // MAA's GUI.
-    if code.is_none() || stopped {
+    // Only after the whole list (Link Start! or a timer): 单次运行, 牛杂 and 自动战斗 never close the device (the user's
+    // choice, 2026-12-22). And only when MaaCore ended by itself, whatever its exit code: after 停止 or a forced timer it
+    // stays on, as with MAA's GUI.
+    if kind != "queue" || code.is_none() || stopped {
         return;
     }
-    let list = kind == "queue" && config["post_action"] == "exit_container";
-    if list || (device != "waydroid" && config["container"]["stop"] == true) {
-        container::close(app, profile, config, device, list);
+    let post_action = config["post_action"] == "exit_container";
+    if post_action || (device != "waydroid" && config["container"]["stop"] == true) {
+        container::close(app, profile, config, device, post_action);
     }
 }
 

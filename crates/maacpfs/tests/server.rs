@@ -876,8 +876,15 @@ fn the_device_container() {
     std::thread::sleep(Duration::from_millis(300));
     assert!(!docker().lines().any(|line| line == "stop android-1"), "after 停止 the device stays on");
 
-    // Running and booted: MaaCore starts at once; the run ends by itself, and the container is stopped right away: adb
-    // disconnect, docker stop.
+    // 单次运行 never stops it, also when it ends by itself.
+    let id = server.get(&format!("/{slug}/api/queue")).body["tasks"][0]["id"].clone();
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": id})).status, 200);
+    assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0, "{:?}", server.log_texts(&slug));
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!docker().lines().any(|line| line == "stop android-1") && !server.log_texts(&slug).iter().any(|line| line.contains("stopping it now")), "{:?}", server.log_texts(&slug));
+
+    // The list: running and booted, MaaCore starts at once; the run ends by itself, and the container is stopped right
+    // away: adb disconnect, docker stop.
     assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
     let ended = server.wait_for(&slug, "idle");
     assert_eq!(ended["exit_code"], 0, "{:?}", server.log_texts(&slug));
@@ -887,7 +894,7 @@ fn the_device_container() {
         std::thread::sleep(Duration::from_millis(50));
     }
     let lines = server.log_texts(&slug);
-    for expected in ["info container: running and booted", "info container: stopping it now (运行结束后停止容器)"] {
+    for expected in ["info container: running and booted", "info container: stopping it now (任务列表结束后停止容器)"] {
         assert!(lines.contains(&expected.to_owned()), "{expected}: {lines:?}");
     }
     assert!(docker().lines().any(|line| line == "stop android-1"));
@@ -1688,7 +1695,7 @@ fn programs_are_set_on_this_machine_only() {
     assert_eq!((status, body["config"]["emulator"]["wait_seconds"].clone()), (200, json!(90)), "{body}");
 }
 
-/// A Windows emulator with 运行结束后关闭模拟器 is closed as soon as a run has ended by itself (it never was, seen on a real
+/// A Windows emulator with 任务列表结束后关闭模拟器 is closed as soon as a run has ended by itself (it never was, seen on a real
 /// PC on 2026-12-22), and stays open after 停止. Without its program there is no such device.
 #[cfg(windows)]
 #[test]
@@ -1702,7 +1709,7 @@ fn the_emulator_is_closed_after_a_run() {
         assert_eq!(server.send("PUT", &format!("/{slug}/api/config"), json!({"config": config, "rev": rev})).status, 200);
     };
     let start_run = || assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
-    let closings = || server.log_texts(&slug).iter().filter(|line| *line == "info emulator: stopping it now (运行结束后关闭模拟器)").count();
+    let closings = || server.log_texts(&slug).iter().filter(|line| *line == "info emulator: stopping it now (任务列表结束后关闭模拟器)").count();
     list(100);
     configure(json!({"container": {"stop": true}}));
     start_run();
