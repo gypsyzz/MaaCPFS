@@ -130,10 +130,10 @@ One server holds every profile (today: one process per instance plus a gateway).
 
 ```text
 server.json            local-only settings: host, port, allowed_hosts, main (the profile listed first), remote access, password hash, per profile the device's start and stop
-profiles/<slug>/       as an instance's data/ today, plus profile.json (display name, when added); state/ is MaaCore's user folder, resource/ the generated task files
-core/<version>/        MaaCore and its resource, as unpacked from MAA's release, and beside MAA's library our patched one; core/current names the one in use
+profiles/<slug>/       as an instance's data/ today, plus profile.json (display name, when added); state/ is MaaCore's user folder, generated/ the layer of our task files (generated/resource/…), files/infrast/ the plan files of 基建换班 named without a folder
+core/<version>/        MaaCore and its resource, as unpacked from MAA's release, and beside MAA's library our patched one under another name (libMaaCore.maacpfs.so, MaaCore.maacpfs.dll, libMaaCore.maacpfs.dylib), since MAA's libraries find each other in their own folder; core/current is a text file naming the version folder in use
 hot/                   MaaResource
-cache/                 activity list, stage table, changed tasks, release checks
+cache/                 activity list, stage table, release checks; cache/changed/ the tasks MAA's server changes between releases
 adb/                   Google's platform tools, only when downloaded on request
 ```
 

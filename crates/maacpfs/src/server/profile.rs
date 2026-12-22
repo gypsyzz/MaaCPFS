@@ -128,6 +128,8 @@ pub struct Profile {
     pub log: StdMutex<RunLog>,
     pub state: StdMutex<ProfileState>,
     pub run: StdMutex<RunInfo>,
+    /// The run while one is active (`run.rs`).
+    pub active: StdMutex<Option<super::run::Active>>,
     pub events: broadcast::Sender<Event>,
 }
 
@@ -150,6 +152,7 @@ impl Profile {
             log: StdMutex::new(RunLog::new(folder.join("logs"))),
             state: StdMutex::new(ProfileState::load(folder, ran_before)),
             run: StdMutex::new(RunInfo::default()),
+            active: StdMutex::new(None),
             events,
         });
         for warning in warnings {

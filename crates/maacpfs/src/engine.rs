@@ -119,6 +119,11 @@ impl Run {
         self.status.borrow().clone()
     }
 
+    /// The status as it changes: the phase, and a pause as it begins and ends.
+    pub fn watch(&self) -> watch::Receiver<Status> {
+        self.status.clone()
+    }
+
     /// Ask MaaCore to stop. A paused run continues first. After `stop_limit` the worker is ended.
     pub fn stop(&self) {
         let _ = self.control.send(Control::Stop);

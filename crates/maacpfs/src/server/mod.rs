@@ -6,9 +6,12 @@ pub mod catalog;
 pub mod doc;
 pub mod error;
 pub mod guards;
+pub mod install;
 pub mod log;
 pub mod names;
 pub mod profile;
+pub mod render;
+pub mod run;
 pub mod store;
 
 use std::path::{Path, PathBuf};

@@ -27,9 +27,12 @@ use super::{
     doc,
     error::{ApiError, ApiResult},
     guards::{self, Guard},
+    install::InstallLock,
     log::Level,
     names,
     profile::Profile,
+    render,
+    run::{self, Start},
     store::{self, TASK_TYPES},
 };
 
@@ -76,6 +79,10 @@ pub struct App {
     pub profiles: RwLock<BTreeMap<String, Arc<Profile>>>,
     /// The page's built files (`web/dist`), when there are any.
     pub web: Option<PathBuf>,
+    /// This program: a run's worker is `<program> worker <run file>`.
+    pub program: PathBuf,
+    /// Runs share the MaaCore installation; an update takes it alone.
+    pub install: Arc<InstallLock>,
     adding: tokio::sync::Mutex<()>,
 }
 
@@ -88,6 +95,11 @@ fn random_id() -> String {
 impl App {
     /// Opens the data folder and every profile in `profiles/`.
     pub fn open(data: &Path, settings: ServerSettings, web: Option<PathBuf>) -> Arc<App> {
+        Self::open_with(data, settings, web, std::env::current_exe().unwrap_or_else(|_| PathBuf::from("maacpfs")))
+    }
+
+    /// As `open`, with the program that runs the workers (the tests' own build of `maacpfs`).
+    pub fn open_with(data: &Path, settings: ServerSettings, web: Option<PathBuf>, program: PathBuf) -> Arc<App> {
         let catalog = Catalog::get();
         let mut profiles = BTreeMap::new();
         let folder = data.join("profiles");
@@ -98,7 +110,7 @@ impl App {
                 profiles.insert(slug.clone(), Profile::open(&slug, &entry.path(), catalog));
             }
         }
-        Arc::new(App { data: data.to_owned(), boot: random_id(), settings, catalog, profiles: RwLock::new(profiles), web, adding: tokio::sync::Mutex::new(()) })
+        Arc::new(App { data: data.to_owned(), boot: random_id(), settings, catalog, profiles: RwLock::new(profiles), web, program, install: Arc::new(InstallLock::default()), adding: tokio::sync::Mutex::new(()) })
     }
 
     pub fn profile(&self, slug: &str) -> ApiResult<Arc<Profile>> {
@@ -147,7 +159,7 @@ impl App {
         json!({
             "boot": self.boot,
             "version": env!("CARGO_PKG_VERSION"),
-            "run": profile.run_info().to_json(),
+            "run": profile.run_object(),
             "next_timer": null,
             "next_update": null,
             "last_auto_update": state.get("last_auto_update"),
@@ -191,11 +203,13 @@ async fn instances(State(app): State<Arc<App>>) -> Response {
         .listed()
         .iter()
         .map(|profile| {
-            let run = profile.run_info();
+            let run = profile.run_object();
+            let state = run["state"].as_str().unwrap_or("idle").to_owned();
+            let label = if state == "idle" { String::new() } else { run["label"].as_str().unwrap_or_default().to_owned() };
             let enabled = profile.state.lock().expect("state lock").timers_enabled();
             json!({
                 "slug": profile.slug, "name": profile.name(), "main": app.settings.main.as_deref() == Some(profile.slug.as_str()),
-                "state": run.state, "label": if run.state == "idle" { String::new() } else { run.label }, "next_timer": null, "enabled": enabled,
+                "state": state, "label": label, "next_timer": null, "enabled": enabled,
             })
         })
         .collect();
@@ -297,7 +311,7 @@ async fn log_stream(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>,
         let log = profile.log.lock().expect("log lock");
         (log.after(after), log.last_seq())
     };
-    let mut first = vec![SseEvent::default().retry(Duration::from_secs(3)).comment(""), SseEvent::default().event("hello").data(json!({"boot": app.boot, "last_seq": last_seq}).to_string()), SseEvent::default().event("state").data(profile.run_info().to_json().to_string())];
+    let mut first = vec![SseEvent::default().retry(Duration::from_secs(3)).comment(""), SseEvent::default().event("hello").data(json!({"boot": app.boot, "last_seq": last_seq}).to_string()), SseEvent::default().event("state").data(profile.run_object().to_string())];
     let mut last = after;
     for line in backlog {
         let seq = line["seq"].as_u64().unwrap_or(0);
@@ -388,6 +402,80 @@ async fn import_queue(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String
     Ok(axum::Json(answer).into_response())
 }
 
+// Runs -------------------------------------------------------------------------------------------------------------
+
+async fn run_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    let body = body(&bytes)?;
+    let object = match body.get("kind").and_then(Value::as_str) {
+        Some("queue") => start_queue(&app, &profile).await?,
+        Some("task") => start_task(&app, &profile, body.get("id")).await?,
+        _ => return Err(ApiError::invalid("kind must be 'queue', 'task' or 'niuza'", "kind")),
+    };
+    Ok(axum::Json(object).into_response())
+}
+
+/// A list run: the enabled tasks of the game day (DESIGN 5).
+pub async fn start_queue(app: &Arc<App>, profile: &Arc<Profile>) -> ApiResult<Value> {
+    let (config, tasks) = {
+        let store = profile.store.lock().await;
+        (store.config().clone(), store.tasks().to_vec())
+    };
+    let plan = render::plan_queue(&tasks, config["client_type"].as_str().unwrap_or("Official"), jiff::Timestamp::now(), &app.catalog.weekly_types());
+    if let Some(refusal) = plan.refusal() {
+        return Err(refusal);
+    }
+    let device_stops = false;
+    let mut warnings = Vec::new();
+    if config["post_action"] == "exit_container" && !device_stops {
+        warnings.push("任务完成后: 退出容器: nothing stops this device (no start and stop is set for it, and the preset is not Waydroid); the game is closed instead".to_owned());
+    }
+    let mut empty = Vec::new();
+    let entries = render::queue_tasks(&config, &plan.run, app.catalog, false, device_stops, &mut empty);
+    if plan.run.iter().all(|task| render::nothing_to_do(task).is_some()) {
+        return Err(ApiError::new(400, format!("nothing left to run: {}", warnings.iter().chain(&empty).cloned().collect::<Vec<_>>().join("; "))));
+    }
+    let label = plan.run.iter().filter(|task| render::nothing_to_do(task).is_none()).map(render::task_label).collect::<Vec<_>>().join(", ");
+    let mut lines: Vec<(Level, String)> = warnings.into_iter().chain(empty).map(|text| (Level::Warn, text)).collect();
+    if let Some(skipped) = plan.skipped_line() {
+        lines.push((Level::Info, skipped));
+    }
+    run::start(app, profile, &config, Start { kind: "queue", label, tasks: entries, lines })
+}
+
+/// 单次运行: one task of the list, whatever its weekdays and its tick.
+async fn start_task(app: &Arc<App>, profile: &Arc<Profile>, id: Option<&Value>) -> ApiResult<Value> {
+    let id = match id {
+        Some(Value::String(id)) if !id.is_empty() => id.clone(),
+        _ => return Err(ApiError::invalid("id is required", "id")),
+    };
+    let (config, task) = {
+        let store = profile.store.lock().await;
+        (store.config().clone(), store.find_task(&id).cloned())
+    };
+    let task = task.ok_or_else(|| ApiError::not_found(format!("no task with id '{id}'")).field("id"))?;
+    if let Some(why) = render::nothing_to_do(&task) {
+        return Err(ApiError::invalid(format!("{}: {why}, nothing to run", render::task_label(&task)), "params.task_names"));
+    }
+    let entry = render::task_entry(&task, app.catalog);
+    run::start(app, profile, &config, Start { kind: "task", label: render::task_label(&task), tasks: vec![entry], lines: Vec::new() })
+}
+
+async fn stop_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    Ok(axum::Json(run::stop(&profile)).into_response())
+}
+
+async fn pause_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    let body = body(&bytes)?;
+    if let Some(name) = body.as_object().into_iter().flat_map(|map| map.keys()).find(|name| *name != "paused") {
+        return Err(ApiError::invalid(format!("unknown field {name}"), name.clone()));
+    }
+    let paused = body.get("paused").and_then(Value::as_bool).ok_or_else(|| ApiError::invalid("paused must be true or false", "paused"))?;
+    Ok(axum::Json(run::pause(&profile, paused).await?).into_response())
+}
+
 async fn not_found() -> ApiError {
     ApiError::not_found("not found")
 }
@@ -443,6 +531,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/{slug}/api/config", get(get_config).put(put_config))
         .route("/{slug}/api/queue", get(get_queue).put(put_queue))
         .route("/{slug}/api/queue/import", post(import_queue))
+        .route("/{slug}/api/run", post(run_request))
+        .route("/{slug}/api/stop", post(stop_request))
+        .route("/{slug}/api/pause", post(pause_request))
         .route("/{slug}/api/{*rest}", axum::routing::any(not_found))
         .route("/{slug}", get(profile_page))
         .route("/{slug}/", get(profile_page))

@@ -7,9 +7,12 @@ use std::{
     time::{Duration, Instant},
 };
 
+mod common;
+
 use maacpfs::server::{
     app::{App, ServerSettings, router},
     log::Level,
+    render,
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -39,7 +42,7 @@ fn start() -> Server {
     let port = listener.local_addr().unwrap().port();
     listener.set_nonblocking(true).unwrap();
     let settings = ServerSettings { host: "127.0.0.1".into(), port, ..ServerSettings::default() };
-    let app = App::open(data.path(), settings, None);
+    let app = App::open_with(data.path(), settings, None, env!("CARGO_BIN_EXE_maacpfs").into());
     let (ready, started) = mpsc::channel();
     let served = app.clone();
     std::thread::spawn(move || {
@@ -253,4 +256,119 @@ fn the_log_and_its_stream() {
 
     let today = std::fs::read_dir(server.data.path().join("profiles/lisi/logs")).unwrap().count();
     assert_eq!(today, 1);
+}
+
+impl Server {
+    /// The stand-in MaaCore as the installed version.
+    fn install_fake(&self) {
+        let core = self.data.path().join("core/v0");
+        std::fs::create_dir_all(core.join("resource")).unwrap();
+        std::fs::copy(common::fake_core(), core.join(maacpfs_core::LIBRARY_FILE)).unwrap();
+        std::fs::write(self.data.path().join("core/current"), "v0").unwrap();
+    }
+
+    /// The list replaced by these tasks.
+    fn set_list(&self, slug: &str, tasks: Value) -> Value {
+        let rev = self.get(&format!("/{slug}/api/queue")).body["rev"].clone();
+        let saved = self.send("PUT", &format!("/{slug}/api/queue"), json!({"tasks": tasks, "rev": rev}));
+        assert_eq!(saved.status, 200, "{}", saved.body);
+        saved.body
+    }
+
+    /// Waits until the run's state is `state`, at most 20 s.
+    fn wait_for(&self, slug: &str, state: &str) -> Value {
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            let run = self.get(&format!("/{slug}/api/state")).body["run"].clone();
+            if run["state"] == state || Instant::now() > deadline {
+                assert_eq!(run["state"], state, "{run}");
+                return run;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    fn log_texts(&self, slug: &str) -> Vec<String> {
+        self.get(&format!("/{slug}/api/log")).body["lines"].as_array().unwrap().iter().map(|line| format!("{} {}", line["level"].as_str().unwrap(), line["text"].as_str().unwrap())).collect()
+    }
+}
+
+#[test]
+fn a_list_runs_pauses_and_ends() {
+    let server = start();
+    let slug = server.add("张三");
+    server.set_list(&slug, json!([{"type": "Custom", "name": "等一下", "params": {"task_names": ["Wait"], "sleep_ms": 1500}}, {"type": "Award", "enabled": false}]));
+    let missing = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"}));
+    assert_eq!((missing.status, missing.body["code"].clone()), (409, json!("core_missing")));
+    server.install_fake();
+
+    let started = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"}));
+    assert_eq!(started.status, 200, "{}", started.body);
+    assert_eq!((started.body["state"].clone(), started.body["kind"].clone(), started.body["label"].clone()), (json!("starting"), json!("queue"), json!("等一下")));
+    let busy = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"}));
+    assert_eq!((busy.status, busy.body["error"].clone()), (409, json!("a run is already active")));
+    server.wait_for(&slug, "running");
+    std::thread::sleep(Duration::from_millis(300));
+    let paused = server.send("POST", &format!("/{slug}/api/pause"), json!({"paused": true}));
+    assert_eq!(paused.status, 200, "{}", paused.body);
+    assert_eq!(paused.body["paused"], true);
+    assert!(paused.body["resume_in"].as_f64().unwrap() > 200.0, "{}", paused.body);
+    let resumed = server.send("POST", &format!("/{slug}/api/pause"), json!({"paused": false}));
+    assert_eq!((resumed.body["paused"].clone(), resumed.body["resume_in"].clone()), (json!(false), Value::Null));
+    let run = server.wait_for(&slug, "idle");
+    assert_eq!(run["exit_code"], 0, "{:?}", server.log_texts(&slug));
+    assert!(run["ended_at"].is_string());
+    let texts = server.log_texts(&slug);
+    assert!(texts.contains(&"info run (queue): 等一下".to_owned()), "{texts:?}");
+    assert!(texts.iter().any(|text| text.starts_with("info paused; the task continues by itself at")), "{texts:?}");
+    assert_eq!(server.get(&format!("/{slug}/api/state")).body["setup_hint"], false, "a run that ended well ends the hint");
+    let calls = std::fs::read_to_string(server.data.path().join(format!("profiles/{slug}/state/calls.log"))).unwrap();
+    assert!(calls.contains("Custom"), "{calls}");
+
+    let idle = server.send("POST", &format!("/{slug}/api/pause"), json!({"paused": true}));
+    assert_eq!((idle.status, idle.body["error"].clone()), (409, json!("cannot pause: no task is running")));
+    assert_eq!(server.send("POST", &format!("/{slug}/api/pause"), json!({"paused": false})).status, 200);
+    assert_eq!(server.send("POST", &format!("/{slug}/api/pause"), json!({"paused": 1})).body["field"], "paused");
+}
+
+#[test]
+fn a_run_is_stopped() {
+    let server = start();
+    let slug = server.add("张三");
+    server.install_fake();
+    let list = server.set_list(&slug, json!([{"type": "Custom", "params": {"task_names": ["Wait"], "sleep_ms": 30000}}]));
+    let id = list["tasks"][0]["id"].as_str().unwrap().to_owned();
+    let started = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": id}));
+    assert_eq!((started.status, started.body["kind"].clone()), (200, json!("task")));
+    server.wait_for(&slug, "running");
+    std::thread::sleep(Duration::from_millis(300));
+    let stopping = server.send("POST", &format!("/{slug}/api/stop"), json!({}));
+    assert_eq!(stopping.body["state"], "stopping");
+    let run = server.wait_for(&slug, "idle");
+    assert_ne!(run["exit_code"], 0);
+    let texts = server.log_texts(&slug);
+    assert!(texts.contains(&"warn the run was stopped".to_owned()), "{texts:?}");
+    assert_eq!(server.send("POST", &format!("/{slug}/api/stop"), json!({})).body["state"], "idle", "stopping nothing changes nothing");
+}
+
+#[test]
+fn what_cannot_start() {
+    let server = start();
+    let slug = server.add("张三");
+    server.install_fake();
+    let today = render::game_day(jiff::Timestamp::now(), "Official").weekday().to_monday_one_offset();
+    let other = if today == 7 { 1 } else { today + 1 };
+    server.set_list(&slug, json!([{"type": "Fight", "weekdays": [other]}, {"type": "Custom", "name": "空", "params": {"task_names": []}, "enabled": false}]));
+    let nothing = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"}));
+    assert_eq!((nothing.status, nothing.body["field"].clone(), nothing.body["weekday"].clone()), (400, json!("weekdays"), json!(today)));
+    let list = server.set_list(&slug, json!([{"type": "Custom", "name": "空", "params": {"task_names": []}}]));
+    let empty = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"}));
+    assert_eq!((empty.status, empty.body["error"].clone()), (400, json!("nothing left to run: 空: no task name, nothing to run; left out of this run")));
+    let single = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": list["tasks"][0]["id"]}));
+    assert_eq!((single.status, single.body["field"].clone()), (400, json!("params.task_names")));
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": "nope"})).status, 404);
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task"})).body["field"], "id");
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "all"})).body["field"], "kind");
+    server.set_list(&slug, json!([]));
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).body["error"], "no task is enabled");
 }

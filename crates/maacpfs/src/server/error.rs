@@ -16,11 +16,13 @@ pub struct ApiError {
     /// A cause the page shows in its own words.
     pub code: Option<String>,
     pub vars: Option<Box<Map<String, Value>>>,
+    /// More keys at the top of the body (a refusal that names the game day).
+    pub extra: Option<Box<Map<String, Value>>>,
 }
 
 impl ApiError {
     pub fn new(status: u16, message: impl Into<String>) -> Self {
-        Self { status, message: message.into(), field: None, code: None, vars: None }
+        Self { status, message: message.into(), field: None, code: None, vars: None, extra: None }
     }
 
     /// A document failed validation (400), with the dot path of the value.
@@ -57,6 +59,9 @@ impl ApiError {
         }
         if let Some(vars) = &self.vars {
             body["vars"] = Value::Object((**vars).clone());
+        }
+        for (key, value) in self.extra.iter().flat_map(|extra| extra.iter()) {
+            body[key] = value.clone();
         }
         body
     }
