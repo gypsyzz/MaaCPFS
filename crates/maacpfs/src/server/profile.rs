@@ -197,6 +197,16 @@ impl Profile {
         self.name.lock().expect("name lock").clone()
     }
 
+    /// A new display name, in `profile.json` (the time it was added stays).
+    pub fn rename(&self, name: &str) -> std::io::Result<()> {
+        let path = self.folder.join("profile.json");
+        let mut about = doc::read_json(&path).ok().filter(Value::is_object).unwrap_or_else(|| json!({}));
+        about["name"] = json!(name);
+        doc::write_json(&path, &about)?;
+        *self.name.lock().expect("name lock") = name.to_owned();
+        Ok(())
+    }
+
     /// A line in the log, sent to the event stream.
     pub fn say(&self, level: Level, text: &str) {
         let line = self.log.lock().expect("log lock").push(level, text);

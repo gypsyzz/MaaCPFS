@@ -120,6 +120,31 @@ pub fn selector(app: &App, query: &BTreeMap<String, String>, headers: &HeaderMap
     html(fill(&String::from_utf8_lossy(&shell), &[("HTML_LANG", html_lang(lang)), ("TITLE", title), ("LANG", lang.into()), ("INSTANCES", Value::Array(instances).to_string()), ("STRINGS", Value::Object(strings).to_string()), ("CAN_ADD", "true".into())]))
 }
 
+/// The login page (SPEC 7): `next` is where it goes after a login, a path of this server only.
+pub fn login(app: &App, query: &BTreeMap<String, String>, headers: &HeaderMap) -> Response {
+    let Some(shell) = file(app, "login.html") else {
+        return not_built();
+    };
+    let lang = asked_lang(query).unwrap_or_else(|| browser_lang(headers));
+    let texts = app.catalog.i18n[lang].as_object().cloned().unwrap_or_default();
+    let strings: Map<String, Value> = texts.into_iter().filter(|(key, _)| key.starts_with("login.") || key == "msg.network_error").collect();
+    let title = strings.get("login.title").and_then(Value::as_str).map(|title| format!("{title} · MaaCPFS")).unwrap_or_else(|| "MaaCPFS".into());
+    html(fill(&String::from_utf8_lossy(&shell), &[("HTML_LANG", html_lang(lang)), ("TITLE", title), ("LANG", lang.into()), ("STRINGS", Value::Object(strings).to_string()), ("NEXT", safe_next(query.get("next").map(String::as_str)))]))
+}
+
+/// Percent-encoding for a query value: all but the unreserved characters.
+pub fn encode_query(text: &str) -> String {
+    text.bytes().map(|byte| if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) { (byte as char).to_string() } else { format!("%{byte:02X}") }).collect()
+}
+
+/// A path of this server to go to after the login; `/` for anything else (never another site).
+pub fn safe_next(next: Option<&str>) -> String {
+    match next {
+        Some(path) if path.starts_with('/') && !path.starts_with("//") && !path.contains('\\') && !path.starts_with("/login") && path.len() <= 512 && !path.chars().any(char::is_control) => path.to_owned(),
+        _ => "/".into(),
+    }
+}
+
 /// One profile's page, its first view `view`.
 pub fn profile(app: &App, slug: &str, view: &str, query: &BTreeMap<String, String>, config: &Value, name: &str) -> Response {
     let Some(shell) = file(app, "index.html") else {

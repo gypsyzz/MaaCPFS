@@ -76,7 +76,7 @@ fn start_custom(touch: bool, activity_url: &str, copilot_url: &str, change: impl
         runtime.block_on(async move {
             let listener = tokio::net::TcpListener::from_std(listener).unwrap();
             ready.send(tokio::runtime::Handle::current()).unwrap();
-            axum::serve(listener, router(served)).await.unwrap();
+            axum::serve(listener, router(served).into_make_service_with_connect_info::<std::net::SocketAddr>()).await.unwrap();
         });
     });
     let handle = started.recv().unwrap();
@@ -1327,16 +1327,128 @@ fn the_server_stops_with_an_open_event_stream() {
     let mut first = String::new();
     reader.read_line(&mut first).unwrap();
     std::process::Command::new("kill").args(["-TERM", &server.id().to_string()]).status().unwrap();
+    let ended = wait_exit(&mut server);
+    assert!(ended.is_some_and(|status| status.success()), "still running with a stream open: {ended:?}");
+
+    // `/local/api/quit` ends it as well.
+    let mut server = std::process::Command::new(env!("CARGO_BIN_EXE_maacpfs")).args(["serve", "--data"]).arg(data.path()).args(["--port", &port.to_string()]).stderr(std::process::Stdio::null()).spawn().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while agent.get(format!("{base}/api/instances")).call().is_err() {
+        assert!(Instant::now() < deadline, "the server did not start again");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let token = std::fs::read_to_string(data.path().join("local-token")).unwrap();
+    let quit = agent.post(format!("{base}/local/api/quit")).header("Authorization", format!("Bearer {}", token.trim())).header("X-MAA-WebUI", "1").send_empty().unwrap();
+    assert_eq!(quit.status(), 200);
+    let ended = wait_exit(&mut server);
+    assert!(ended.is_some_and(|status| status.success()), "{ended:?}");
+}
+
+fn wait_exit(server: &mut std::process::Child) -> Option<std::process::ExitStatus> {
     let deadline = Instant::now() + Duration::from_secs(5);
-    let ended = loop {
+    loop {
         if let Some(status) = server.try_wait().unwrap() {
-            break Some(status);
+            return Some(status);
         }
         if Instant::now() > deadline {
             let _ = server.kill();
-            break None;
+            return None;
         }
         std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// One HTTP request as another device sends it: another Host (one the server accepts), the cookies given.
+fn from_another_device(port: u16, method: &str, path: &str, cookie: Option<&str>, body: Option<&str>) -> (u16, String, String) {
+    use std::io::{Read, Write};
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+    let mut request = format!("{method} {path} HTTP/1.1\r\nHost: maa.example:{port}\r\nConnection: close\r\n");
+    if let Some(cookie) = cookie {
+        request.push_str(&format!("Cookie: {cookie}\r\n"));
+    }
+    if let Some(body) = body {
+        request.push_str(&format!("X-MAA-WebUI: 1\r\nContent-Type: application/json\r\nContent-Length: {}\r\n", body.len()));
+    }
+    request.push_str("\r\n");
+    request.push_str(body.unwrap_or_default());
+    stream.write_all(request.as_bytes()).unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    let (head, rest) = answer.split_once("\r\n\r\n").unwrap_or((&answer, ""));
+    let status = head.split(' ').nth(1).and_then(|code| code.parse().ok()).unwrap_or(0);
+    (status, head.to_owned(), rest.to_owned())
+}
+
+#[test]
+fn the_password_and_the_local_settings() {
+    let server = start_custom(false, "http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| {
+        let port = settings.port;
+        settings.allowed_hosts.push(format!("maa.example:{port}"));
+    });
+    let port: u16 = server.base.rsplit(':').next().unwrap().parse().unwrap();
+    let slug = server.add("张三");
+    let token = server.app.local_token.clone();
+    let local = |method: &str, path: &str, body: Option<Value>| {
+        let mut request = ureq::http::Request::builder().method(method).uri(format!("{}{path}", server.base)).header("Authorization", format!("Bearer {token}")).header("X-MAA-WebUI", "1");
+        if body.is_some() {
+            request = request.header("Content-Type", "application/json");
+        }
+        let response = match body {
+            Some(body) => server.agent.run(request.body(body.to_string()).unwrap()),
+            None => server.agent.run(request.body(()).unwrap()),
+        };
+        Server::answer(response.unwrap())
     };
-    assert!(ended.is_some_and(|status| status.success()), "still running with a stream open: {ended:?}");
+
+    // The local settings: this machine with the token only.
+    assert_eq!(server.get("/local/api/settings").body["code"], "token");
+    let settings = local("GET", "/local/api/settings", None).body;
+    assert_eq!((settings["password"].clone(), settings["remote"].clone()), (json!(false), json!(false)));
+    assert!(settings["addresses"].is_array());
+    assert_eq!(from_another_device(port, "GET", "/local/api/settings", None, None).0, 403);
+    assert_eq!(local("PUT", "/local/api/settings", Some(json!({"port": 80}))).body["field"], "port");
+    let changed = local("PUT", "/local/api/settings", Some(json!({"touch": true}))).body;
+    assert_eq!((changed["restart"].clone(), changed["settings"]["touch"].clone()), (json!(true), json!(true)));
+
+    // Without a password the page is open, as maa-webui's.
+    assert_eq!(from_another_device(port, "GET", &format!("/{slug}/api/state"), None, None).0, 200);
+    assert_eq!(local("POST", "/local/api/password", Some(json!({"password": "secret"}))).body, json!({"password": true}));
+    assert!(server.data.path().join("server.json").is_file());
+
+    // With one, another device logs in once; this machine never needs to.
+    let (status, head, _) = from_another_device(port, "GET", &format!("/{slug}/farm"), None, None);
+    assert_eq!(status, 302);
+    assert!(head.contains(&format!("location: /login?next=%2F{slug}%2Ffarm")), "{head}");
+    let (status, _, body) = from_another_device(port, "GET", &format!("/{slug}/api/state"), None, None);
+    assert_eq!((status, serde_json::from_str::<Value>(&body).unwrap()["code"].clone()), (401, json!("login")));
+    assert_eq!(server.get(&format!("/{slug}/api/state")).status, 200, "this machine");
+    let session: Value = serde_json::from_str(&from_another_device(port, "GET", "/api/session", None, None).2).unwrap();
+    assert_eq!(session, json!({"password": true, "logged_in": false, "local": false}));
+    let (status, _, body) = from_another_device(port, "POST", "/api/login", None, Some(r#"{"password": "wrong"}"#));
+    assert_eq!((status, serde_json::from_str::<Value>(&body).unwrap()["code"].clone()), (401, json!("wrong_password")));
+    let (status, head, _) = from_another_device(port, "POST", "/api/login", None, Some(r#"{"password": "secret"}"#));
+    assert_eq!(status, 200);
+    let cookie_line = head.lines().find(|line| line.to_lowercase().starts_with("set-cookie:")).unwrap().to_owned();
+    assert!(cookie_line.contains("HttpOnly") && cookie_line.contains("SameSite=Strict"), "{cookie_line}");
+    let cookie = cookie_line.split_once(':').unwrap().1.trim().split(';').next().unwrap().to_owned();
+    assert_eq!(from_another_device(port, "GET", &format!("/{slug}/api/state"), Some(&cookie), None).0, 200);
+    // Five wrong ones (a login that succeeds forgets the ones before), then even the right one waits.
+    for _ in 0..5 {
+        from_another_device(port, "POST", "/api/login", None, Some(r#"{"password": "wrong"}"#));
+    }
+    let (status, _, body) = from_another_device(port, "POST", "/api/login", None, Some(r#"{"password": "secret"}"#));
+    let held: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!((status, held["code"].clone()), (429, json!("too_many")));
+    assert!(held["retry_in"].as_u64().is_some_and(|seconds| seconds > 60));
+
+    // Removing the password ends every session and opens the page again.
+    local("POST", "/local/api/password", Some(json!({"password": null})));
+    assert_eq!(from_another_device(port, "GET", &format!("/{slug}/api/state"), None, None).0, 200);
+
+    // Profiles: a new name, then moved aside (never deleted).
+    assert_eq!(local("POST", &format!("/local/api/profiles/{slug}/rename"), Some(json!({"name": "李四"}))).body["name"], "李四");
+    assert_eq!(server.get("/api/instances").body[0]["name"], "李四");
+    let removed = local("DELETE", &format!("/local/api/profiles/{slug}"), None).body;
+    assert!(std::path::Path::new(removed["kept_in"].as_str().unwrap()).join("profile.json").is_file(), "{removed}");
+    assert_eq!(server.get("/api/instances").body, json!([]));
 }

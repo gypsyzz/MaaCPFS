@@ -16,6 +16,7 @@ axum = { version = "0.8", default-features = false, features = ["http1", "json",
 base64 = "0.23"
 clap = { version = "4", features = ["derive"] }
 getrandom = "0.4"
+if-addrs = "0.16"
 include_dir = "0.7"
 jiff = "1"
 libc = "0.2"
@@ -29,6 +30,7 @@ tempfile = "3"
 tokio = { version = "1", features = ["fs", "io-std", "io-util", "macros", "net", "process", "rt-multi-thread", "signal", "sync", "time"] }
 tokio-stream = { version = "0.1", features = ["sync"] }
 ureq = "3"
+argon2 = "0.6"
 flate2 = "1"
 tar = { version = "0.4", default-features = false }
 zip = { version = "9", default-features = false, features = ["deflate-flate2"] }

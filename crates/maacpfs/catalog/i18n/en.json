@@ -422,5 +422,12 @@
   "battle.shared": "Shares its settings with the task “{name}” of the Farming list: a change in either place applies to both.",
   "battle.shared_first": "The list has {count} {type} tasks; the first one is shared.",
   "battle.own": "The Farming list has no {type} task, so these settings are kept here; the first {type} task added to the list starts with them and shares them from then on.",
-  "farm.shared": "This task's settings are shared with {entry} in the Auto battle tab: a change in either place applies to both."
+  "farm.shared": "This task's settings are shared with {entry} in the Auto battle tab: a change in either place applies to both.",
+  "login.title": "Log in",
+  "login.text": "This page has a password.",
+  "login.password": "Password",
+  "login.submit": "Log in",
+  "login.wrong": "Wrong password.",
+  "login.too_many": "Too many attempts; try again in {minutes} min.",
+  "login.logout": "Log out"
 }

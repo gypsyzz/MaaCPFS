@@ -422,5 +422,12 @@
   "battle.shared": "与一键长草任务列表中的任务「{name}」共用设置：在任一处修改都会同时生效。",
   "battle.shared_first": "列表中有 {count} 个「{type}」任务，共用的是第一个。",
   "battle.own": "一键长草的任务列表中没有「{type}」任务，这里的设置单独保存；之后添加的第一个「{type}」任务会沿用这些设置，并与这里共用。",
-  "farm.shared": "这个任务的设置与「自动战斗」页的「{entry}」共用：在任一处修改都会同时生效。"
+  "farm.shared": "这个任务的设置与「自动战斗」页的「{entry}」共用：在任一处修改都会同时生效。",
+  "login.title": "登录",
+  "login.text": "此页面设有密码。",
+  "login.password": "密码",
+  "login.submit": "登录",
+  "login.wrong": "密码不正确。",
+  "login.too_many": "尝试次数过多，请在 {minutes} 分钟后再试。",
+  "login.logout": "退出登录"
 }

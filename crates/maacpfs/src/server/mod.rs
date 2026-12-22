@@ -2,6 +2,7 @@
 //! `/<slug>/api/...` for each profile, the user selector at `/`, and the page's files.
 
 pub mod app;
+pub mod auth;
 pub mod catalog;
 pub mod container;
 pub mod copilot;
@@ -12,6 +13,7 @@ pub mod facts;
 pub mod generated;
 pub mod guards;
 pub mod install;
+pub mod local;
 pub mod log;
 pub mod migrate;
 pub mod names;
@@ -67,10 +69,13 @@ pub async fn serve(data: &Path, host: Option<String>, port: Option<u16>, web: Op
     let listener = tokio::net::TcpListener::bind(&address).await?;
     tokio::spawn(scheduler::run(app.clone()));
     eprintln!("MaaCPFS serves {} profiles on http://{address}/", app.profiles.read().expect("profiles lock").len());
-    let shutdown = app.shutdown.clone();
-    axum::serve(listener, app::router(app))
+    let (shutdown, quitting) = (app.shutdown.clone(), app.clone());
+    axum::serve(listener, app::router(app).into_make_service_with_connect_info::<std::net::SocketAddr>())
         .with_graceful_shutdown(async move {
-            stop_signal().await;
+            tokio::select! {
+                () = stop_signal() => {}
+                () = quitting.quit.notified() => {}
+            }
             eprintln!("MaaCPFS is shutting down");
             shutdown.send_replace(true);
         })

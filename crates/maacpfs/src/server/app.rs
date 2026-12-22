@@ -23,11 +23,13 @@ use serde_json::{Value, json};
 use tokio_stream::{Stream, StreamExt, wrappers::BroadcastStream};
 
 use super::{
+    auth,
     catalog::Catalog,
     container, copilot, device, doc,
     error::{ApiError, ApiResult},
     guards::{self, Guard},
     install::{self, InstallLock},
+    local,
     log::Level,
     names, niuza, options, page,
     profile::Profile,
@@ -65,6 +67,8 @@ pub struct ServerSettings {
     pub systemd_run: String,
     /// A profile's container while its `container.name` is null (maa-webui's `MAA_WEBUI_CONTAINER`).
     pub containers: BTreeMap<String, String>,
+    /// The argon2id hash of the page's password (SPEC 7); none: no password.
+    pub password: Option<String>,
 }
 
 impl Default for ServerSettings {
@@ -83,6 +87,7 @@ impl Default for ServerSettings {
             waydroid: "waydroid".into(),
             systemd_run: "systemd-run".into(),
             containers: BTreeMap::new(),
+            password: None,
         }
     }
 }
@@ -110,6 +115,7 @@ impl ServerSettings {
             }
             settings.containers = stored["containers"].as_object().into_iter().flatten().filter_map(|(slug, name)| name.as_str().filter(|name| container::is_name(name)).map(|name| (slug.clone(), name.to_owned()))).collect();
             settings.update_sources = update::Sources::load(&stored["update_sources"]);
+            settings.password = stored["password"].as_str().filter(|hash| hash.starts_with("$argon2")).map(str::to_owned);
             if let Some(urls) = stored["stage_table_urls"].as_array() {
                 settings.stage_table_urls = urls.iter().filter_map(|url| url.as_str().map(str::to_owned)).collect();
             }
@@ -126,6 +132,13 @@ pub struct App {
     pub boot: String,
     /// True once the server is shutting down: the event streams end, so that the graceful shutdown can finish.
     pub shutdown: tokio::sync::watch::Sender<bool>,
+    /// The page's password as it is now (a change applies at once), and the browsers logged in.
+    pub password: std::sync::RwLock<Option<String>>,
+    pub sessions: auth::Sessions,
+    /// The token of the local settings (`local-token`).
+    pub local_token: String,
+    /// `/local/api/quit`: the server ends.
+    pub quit: tokio::sync::Notify,
     pub settings: ServerSettings,
     pub catalog: &'static Catalog,
     pub profiles: RwLock<BTreeMap<String, Arc<Profile>>>,
@@ -177,6 +190,10 @@ impl App {
             data: data.to_owned(),
             boot: random_id(),
             shutdown: tokio::sync::watch::Sender::new(false),
+            password: std::sync::RwLock::new(settings.password.clone()),
+            sessions: auth::Sessions::open(data),
+            local_token: local::token(data),
+            quit: tokio::sync::Notify::new(),
             settings,
             catalog,
             profiles: RwLock::new(profiles),
@@ -848,6 +865,81 @@ async fn webui_log(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) 
     Ok(axum::Json(json!({"text": ""})).into_response())
 }
 
+// Login (SPEC 7) --------------------------------------------------------------------------------------------------
+
+fn peer_of<B>(request: &axum::http::Request<B>) -> Option<std::net::SocketAddr> {
+    request.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().map(|info| info.0)
+}
+
+fn host_of(headers: &HeaderMap) -> &str {
+    headers.get(header::HOST).and_then(|value| value.to_str().ok()).unwrap_or_default()
+}
+
+fn logged_in(app: &App, headers: &HeaderMap) -> bool {
+    headers.get(header::COOKIE).and_then(|value| value.to_str().ok()).and_then(auth::cookie_token).is_some_and(|token| app.sessions.valid(token))
+}
+
+/// With a password, every path but the login's own and the page's files needs a session, unless the request comes
+/// from this machine. A page is sent to `/login`; anything else gets 401 with the code `login`.
+async fn login_layer(State(app): State<Arc<App>>, request: axum::http::Request<axum::body::Body>, next: axum::middleware::Next) -> Response {
+    let path = request.uri().path();
+    let open = path == "/login" || path.starts_with("/static/") || path.starts_with("/local/") || matches!(path, "/api/login" | "/api/logout" | "/api/session");
+    let needed = app.password.read().expect("password lock").is_some();
+    if !needed || open || auth::is_local(peer_of(&request), host_of(request.headers())) || logged_in(&app, request.headers()) {
+        return next.run(request).await;
+    }
+    if request.method() == axum::http::Method::GET && guards::is_page(path) {
+        let target = request.uri().path_and_query().map(|value| value.as_str()).unwrap_or("/");
+        return page::redirect(&format!("/login?next={}", page::encode_query(target)));
+    }
+    ApiError::new(401, "log in first: this page has a password").code("login").into_response()
+}
+
+async fn login_page(State(app): State<Arc<App>>, Query(query): Query<BTreeMap<String, String>>, headers: HeaderMap, request: axum::extract::Request) -> Response {
+    let needed = app.password.read().expect("password lock").is_some();
+    if !needed || auth::is_local(peer_of(&request), host_of(&headers)) || logged_in(&app, &headers) {
+        return page::redirect(&page::safe_next(query.get("next").map(String::as_str)));
+    }
+    page::login(&app, &query, &headers)
+}
+
+/// `POST /api/login` `{"password"}`: the session cookie, 401 `wrong_password`, or 429 `too_many` with `retry_in`.
+async fn login(State(app): State<Arc<App>>, axum::extract::ConnectInfo(peer): axum::extract::ConnectInfo<std::net::SocketAddr>, bytes: Bytes) -> ApiResult<Response> {
+    let body = body(&bytes)?;
+    doc::object(&body, "", Some(&["password"]), &["password"])?;
+    let password = doc::string(&body["password"], "password")?;
+    let Some(stored) = app.password.read().expect("password lock").clone() else {
+        return Ok(axum::Json(auth::session_doc(false, true, false)).into_response());
+    };
+    let address = peer.ip().to_canonical();
+    if let Some(seconds) = app.sessions.held_off(address) {
+        return Err(ApiError::new(429, "too many wrong passwords; try again later").code("too_many").extra("retry_in", json!(seconds)));
+    }
+    let (sessions, typed) = (app.clone(), password.to_owned());
+    let token = tokio::task::spawn_blocking(move || sessions.sessions.login(address, &typed, &stored)).await.map_err(|_| ApiError::new(500, "the password could not be checked"))?;
+    let Some(token) = token else {
+        return Err(ApiError::new(401, "wrong password").code("wrong_password").field("password"));
+    };
+    let mut response = axum::Json(auth::session_doc(true, true, false)).into_response();
+    response.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&auth::set_cookie(&token)).map_err(|_| ApiError::new(500, "no cookie"))?);
+    Ok(response)
+}
+
+async fn logout(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
+    if let Some(token) = headers.get(header::COOKIE).and_then(|value| value.to_str().ok()).and_then(auth::cookie_token) {
+        app.sessions.logout(token);
+    }
+    let mut response = axum::Json(json!({"ok": true})).into_response();
+    response.headers_mut().insert(header::SET_COOKIE, HeaderValue::from_str(&auth::clear_cookie()).expect("a cookie"));
+    response
+}
+
+/// `GET /api/session`: `{"password", "logged_in", "local"}`.
+async fn session(State(app): State<Arc<App>>, headers: HeaderMap, request: axum::extract::Request) -> Response {
+    let needed = app.password.read().expect("password lock").is_some();
+    axum::Json(auth::session_doc(needed, logged_in(&app, &headers), auth::is_local(peer_of(&request), host_of(&headers)))).into_response()
+}
+
 async fn stop_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     Ok(axum::Json(run::stop(&profile)).into_response())
@@ -1036,6 +1128,10 @@ pub fn router(app: Arc<App>) -> Router {
     let guard = Arc::new(Guard::new(guards::accepted_hosts(&app.settings.host, app.settings.port, &app.settings.allowed_hosts), "allowed_hosts in server.json"));
     Router::new()
         .route("/", get(selector_page))
+        .route("/login", get(login_page))
+        .route("/api/login", post(login))
+        .route("/api/logout", post(logout))
+        .route("/api/session", get(session))
         .route("/static/{*path}", get(static_file))
         .route("/api/instances", get(instances).post(add_instance))
         .route("/api/instances/enabled", post(instance_enabled))
@@ -1072,8 +1168,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/{slug}", get(profile_root))
         .route("/{slug}/", get(profile_root))
         .route("/{slug}/{view}", get(profile_view))
+        .merge(local::routes(&app))
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(guards::MAX_BODY))
+        .layer(axum::middleware::from_fn_with_state(app.clone(), login_layer))
         .layer(axum::middleware::from_fn_with_state(guard, guards::guard))
         .with_state(app)
 }

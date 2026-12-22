@@ -44,6 +44,12 @@ impl ApiError {
         self
     }
 
+    /// A key beside `error` at the top of the answer (`retry_in`, `weekday`, …).
+    pub fn extra(mut self, key: &str, value: Value) -> Self {
+        self.extra.get_or_insert_with(Default::default).insert(key.to_owned(), value);
+        self
+    }
+
     pub fn code(mut self, code: impl Into<String>) -> Self {
         self.code = Some(code.into());
         self
