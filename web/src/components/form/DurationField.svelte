@@ -57,14 +57,18 @@
 <div class="field-control duration" role="group" aria-labelledby={`${id}-label`}>
   <span class="duration-part">
     <input bind:this={hours} type="text" {id} class="input input-spin" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="9" aria-label={t("form.hours")} oninput={typed} onchange={show} onkeydown={(event) => keydown(event, 60)} />
-    <IconButton icon="up" label="form.hours_up" onclick={() => step(60)} />
-    <IconButton icon="down" label="form.hours_down" onclick={() => step(-60)} />
+    <span class="spin-arrows">
+      <IconButton icon="up" size={12} label="form.hours_up" onclick={() => step(60)} />
+      <IconButton icon="down" size={12} label="form.hours_down" onclick={() => step(-60)} />
+    </span>
   </span>
   <span class="duration-colon" aria-hidden="true">:</span>
   <span class="duration-part">
     <input bind:this={minutes} type="text" id={`${id}-minutes`} class="input input-spin" inputmode="numeric" autocomplete="off" spellcheck="false" maxlength="9" aria-label={t("form.minutes")} oninput={typed} onchange={show} onkeydown={(event) => keydown(event, minuteStep)} />
-    <IconButton icon="up" label="form.minutes_up" onclick={() => step(minuteStep)} />
-    <IconButton icon="down" label="form.minutes_down" onclick={() => step(-minuteStep)} />
+    <span class="spin-arrows">
+      <IconButton icon="up" size={12} label="form.minutes_up" onclick={() => step(minuteStep)} />
+      <IconButton icon="down" size={12} label="form.minutes_down" onclick={() => step(-minuteStep)} />
+    </span>
   </span>
 </div>
 <Help help={field.help} />

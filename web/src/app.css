@@ -730,6 +730,31 @@ textarea.input {
   font-variant-numeric: tabular-nums;
 }
 
+/* One arrow above the other, together as high as the box; the whole field is as wide as a number's (.input-number). */
+.spin-arrows {
+  display: inline-flex;
+  flex-direction: column;
+}
+
+.spin-arrows .icon-btn {
+  width: 18px;
+  height: 15px;
+  border-radius: 3px;
+}
+
+/* A finger needs more than half a row. */
+@media (pointer: coarse) {
+  .spin-arrows {
+    flex-direction: row;
+    gap: 2px;
+  }
+
+  .spin-arrows .icon-btn {
+    width: 30px;
+    height: 30px;
+  }
+}
+
 .timer-time {
   display: inline-flex;
   align-items: center;
