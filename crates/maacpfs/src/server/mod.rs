@@ -9,6 +9,7 @@ pub mod container;
 pub mod copilot;
 pub mod device;
 pub mod doc;
+pub mod emulator;
 pub mod error;
 pub mod facts;
 pub mod generated;

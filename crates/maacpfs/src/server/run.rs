@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::{
     app::{App, end_setup_hint},
-    container, device,
+    container, device, emulator,
     error::{ApiError, ApiResult},
     facts::{Move, PermitWatch, RunFacts, base_shift, next_plan},
     generated,
@@ -176,7 +176,15 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, start: Star
         if let Some(warning) = warning {
             profile.say(Level::Warn, &warning);
         }
-        let plan = render::plan(&config, library, &context.installation, &folders, start.tasks, device::adb_for(&config));
+        let mut plan = render::plan(&config, library, &context.installation, &folders, start.tasks, device::adb_for(&config));
+        // The screenshot extras of MuMu and LDPlayer (Windows, SPEC 5.2); LDPlayer's asks for its instance's process.
+        let ld_pid = match emulator::ldplayer_console(&config).filter(|(console, _)| console.is_file()) {
+            Some((console, index)) => emulator::ldplayer_pid(&device::run(&console, &["list2"]).await.text(), index),
+            None => None,
+        };
+        if let crate::protocol::Connection::Adb { extras, .. } = &mut plan.connection {
+            *extras = emulator::extras(&config, ld_pid);
+        }
         drive(&app, &profile, plan, options, context).await;
     });
     Ok(object)

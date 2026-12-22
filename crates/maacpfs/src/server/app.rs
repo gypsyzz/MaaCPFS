@@ -25,7 +25,7 @@ use tokio_stream::{Stream, StreamExt, wrappers::BroadcastStream};
 use super::{
     auth,
     catalog::Catalog,
-    container, copilot, device, doc,
+    container, copilot, device, doc, emulator,
     error::{ApiError, ApiResult},
     guards::{self, Guard},
     install::{self, InstallLock},
@@ -1020,6 +1020,28 @@ async fn pause_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<Strin
 
 // The device ----------------------------------------------------------------------------------------------------
 
+/// `GET /api/emulators` (Windows, SPEC 5.2 find it for me): the running emulators with their own adb and the
+/// addresses that adb lists as ready, else the emulator's usual ones; `adb_listed` says which.
+async fn emulators(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
+    app.profile(&slug)?;
+    let found = tokio::task::spawn_blocking(emulator::running).await.unwrap_or_default();
+    let mut listed = Vec::new();
+    for one in found {
+        let ready = match &one.adb {
+            Some(adb) => emulator::adb_devices(&device::run(adb, &["devices"]).await.text()),
+            None => Vec::new(),
+        };
+        let adb_listed = !ready.is_empty();
+        let addresses = if adb_listed { ready } else { one.emulator.addresses().iter().map(|address| (*address).to_owned()).collect() };
+        listed.push(json!({
+            "name": one.emulator.name(), "config": one.emulator.config(), "program": one.program.to_string_lossy(),
+            "adb": one.adb.as_ref().map(|adb| adb.to_string_lossy().into_owned()), "install": one.install().map(|install| install.to_string_lossy().into_owned()),
+            "addresses": addresses, "adb_listed": adb_listed,
+        }));
+    }
+    Ok(axum::Json(json!({"supported": cfg!(windows), "emulators": listed})).into_response())
+}
+
 async fn connection_test(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     let config = profile.store.lock().await.config().clone();
@@ -1235,6 +1257,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/{slug}/api/webui/log", get(webui_log))
         .route("/{slug}/api/about", get(about))
         .route("/{slug}/api/connection/test", post(connection_test))
+        .route("/{slug}/api/emulators", get(emulators))
         .route("/{slug}/api/screenshot.png", get(screenshot))
         .route("/{slug}/api/touch", post(touch))
         .route("/{slug}/api/{*rest}", axum::routing::any(not_found))

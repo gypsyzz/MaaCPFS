@@ -110,7 +110,10 @@ jobs:
       - name: The packages
         run: |
           mkdir -p packages
-          exe="$(ls target/release/MaaCPFS.exe target/release/maacpfs-app.exe 2> /dev/null | head -n 1)"
+          # The program by its name for Windows (mainBinaryName), else cargo's.
+          exe=target/release/maacpfs-app.exe
+          if [ -f target/release/MaaCPFS.exe ]; then exe=target/release/MaaCPFS.exe; fi
+          ls -la target/release/*.exe
           test "$("$exe" --version)" = "maacpfs ${VERSION}"
           cp target/release/bundle/nsis/*-setup.exe "packages/MaaCPFS-${VERSION}-windows-${{ matrix.arch }}-setup.exe"
           # The portable zip: the app, its data folder beside it, and the marker the program's own update looks for.

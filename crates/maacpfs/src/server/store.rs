@@ -30,7 +30,7 @@ pub const CONTAINER_STOP_DELAY_MINUTES: (i64, i64) = (1, 120);
 /// The GUI's default list, seeded on first start: type and whether it is ticked.
 pub const DEFAULT_QUEUE: &[(&str, bool)] = &[("StartUp", true), ("Fight", true), ("Recruit", true), ("Infrast", true), ("Mall", true), ("Award", true), ("Roguelike", false), ("Reclamation", false)];
 
-const TOP_KEYS: &[&str] = &["version", "connection", "instance_options", "static_options", "client_type", "post_action", "timers", "niuza", "updates", "container", "ui"];
+const TOP_KEYS: &[&str] = &["version", "connection", "instance_options", "static_options", "client_type", "post_action", "timers", "niuza", "updates", "container", "emulator", "ui"];
 const SECTIONS: &[(&str, &[&str])] = &[
     ("connection", &["preset", "adb_path", "address", "config"]),
     ("instance_options", &["touch_mode", "deployment_with_pause", "adb_lite_enabled", "kill_adb_on_exit"]),
@@ -39,6 +39,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
     ("niuza", &["selected", "selected_battle", "options"]),
     ("updates", &["auto", "interval_hours"]),
     ("container", &["name", "start", "stop", "stop_delay_minutes"]),
+    ("emulator", &["mumu_extras", "mumu_path", "mumu_bridge", "mumu_index", "ld_extras", "ld_path", "ld_index"]),
     ("ui", &["lang", "theme", "hide_closed_stages"]),
 ];
 /// Keys older versions stored: dropped on load instead of failing validation; the API still rejects them.
@@ -64,6 +65,8 @@ pub fn default_config() -> Value {
         "updates": {"auto": false, "interval_hours": 24},
         // `name`: the device's container (DESIGN 9.2); null: the default of server.json, "": none.
         "container": {"name": null, "start": false, "stop": false, "stop_delay_minutes": 6},
+        // Windows: the screenshot extras of MuMu and LDPlayer (SPEC 5.2); `ld_index` null: from the address.
+        "emulator": {"mumu_extras": false, "mumu_path": "", "mumu_bridge": false, "mumu_index": 0, "ld_extras": false, "ld_path": "", "ld_index": null},
         "ui": {"lang": "zh", "theme": "system", "hide_closed_stages": true},
     })
 }
@@ -139,6 +142,19 @@ pub fn validate_config(config: &Value) -> ApiResult<()> {
     if !in_range(&container["stop_delay_minutes"], CONTAINER_STOP_DELAY_MINUTES) {
         let (low, high) = CONTAINER_STOP_DELAY_MINUTES;
         return Err(ApiError::invalid(format!("container.stop_delay_minutes must be a whole number of minutes from {low} to {high}"), "container.stop_delay_minutes"));
+    }
+    let emulator = &top["emulator"];
+    for key in ["mumu_extras", "mumu_bridge", "ld_extras"] {
+        doc::boolean(&emulator[key], &format!("emulator.{key}"))?;
+    }
+    for key in ["mumu_path", "ld_path"] {
+        doc::string(&emulator[key], &format!("emulator.{key}"))?;
+    }
+    if !doc::whole(&emulator["mumu_index"]).is_some_and(|index| (0..=1023).contains(&index)) {
+        return Err(ApiError::invalid("emulator.mumu_index must be an instance number from 0", "emulator.mumu_index"));
+    }
+    if !emulator["ld_index"].is_null() && !doc::whole(&emulator["ld_index"]).is_some_and(|index| (0..=1023).contains(&index)) {
+        return Err(ApiError::invalid("emulator.ld_index must be null (from the address) or an instance number from 0", "emulator.ld_index"));
     }
     doc::choice(&top["ui"]["lang"], "ui.lang", UI_LANGS)?;
     doc::choice(&top["ui"]["theme"], "ui.theme", UI_THEMES)?;

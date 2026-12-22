@@ -1,0 +1,458 @@
+//! Windows emulators (SPEC 5.2, 5.3), after MAA's GUI at v6.23.5 (`WinAdapter.cs`, `EmulatorHelper.cs`, the
+//! connection extras of `MuMu12Extra.cs` and `LDPlayerExtra.cs`, the addresses of `ConnectSettingsUserControlModel.cs`):
+//! which emulator runs and where its adb is, its usual addresses, the instance number an address stands for, the
+//! screenshot extras MaaCore takes for MuMu and LDPlayer, and how each emulator is stopped. The tables and rules are
+//! plain functions, tested on every system; looking at processes and windows is Windows only.
+
+use std::path::{Path, PathBuf};
+
+use serde_json::{Map, Value, json};
+
+use crate::protocol::Extras;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Emulator {
+    BlueStacks,
+    LDPlayer,
+    Nox,
+    MuMu,
+    MEmu,
+}
+
+impl Emulator {
+    pub const ALL: [Self; 5] = [Self::BlueStacks, Self::LDPlayer, Self::Nox, Self::MuMu, Self::MEmu];
+
+    /// The name the page shows.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::BlueStacks => "BlueStacks",
+            Self::LDPlayer => "LDPlayer",
+            Self::Nox => "Nox",
+            Self::MuMu => "MuMu",
+            Self::MEmu => "MEmu",
+        }
+    }
+
+    /// MaaCore's connection config for it (`resource/config.json`).
+    pub fn config(self) -> &'static str {
+        match self {
+            Self::BlueStacks => "BlueStacks",
+            Self::LDPlayer => "LDPlayer",
+            Self::Nox => "Nox",
+            Self::MuMu => "MuMuEmulator12",
+            Self::MEmu => "XYAZ",
+        }
+    }
+
+    pub fn from_config(config: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|emulator| emulator.config() == config)
+    }
+
+    /// Its processes, by name without `.exe`.
+    fn processes(self) -> &'static [&'static str] {
+        match self {
+            Self::BlueStacks => &["HD-Player"],
+            Self::LDPlayer => &["dnplayer"],
+            Self::Nox => &["Nox"],
+            Self::MuMu => &["MuMuPlayer", "MuMuNxDevice"],
+            Self::MEmu => &["MEmu"],
+        }
+    }
+
+    /// The emulator a process is, by the process's file name (case and `.exe` aside).
+    pub fn from_process(file: &str) -> Option<Self> {
+        let stem = file.strip_suffix(".exe").or_else(|| file.strip_suffix(".EXE")).unwrap_or(file);
+        Self::ALL.into_iter().find(|emulator| emulator.processes().iter().any(|name| name.eq_ignore_ascii_case(stem)))
+    }
+
+    /// Where its adb lies, from the folder of its process, in MAA's order.
+    fn adb_places(self) -> &'static [&'static str] {
+        match self {
+            Self::BlueStacks => &["HD-Adb.exe", "Engine/ProgramFiles/HD-Adb.exe"],
+            Self::LDPlayer | Self::MEmu => &["adb.exe"],
+            Self::Nox => &["nox_adb.exe"],
+            Self::MuMu => &["../../../nx_main/adb.exe", "../vmonitor/bin/adb_server.exe", "../../MuMu/emulator/nemu/vmonitor/bin/adb_server.exe", "adb.exe"],
+        }
+    }
+
+    /// Its own adb, beside the program of its running process.
+    pub fn adb_beside(self, program: &Path) -> Option<PathBuf> {
+        let folder = program.parent()?;
+        self.adb_places().iter().map(|place| lexical(&folder.join(place))).find(|path| path.is_file())
+    }
+
+    /// The addresses its instances usually have, the first instance first.
+    pub fn addresses(self) -> &'static [&'static str] {
+        match self {
+            Self::BlueStacks => &["127.0.0.1:5555", "127.0.0.1:5556", "127.0.0.1:5565", "127.0.0.1:5575", "127.0.0.1:5585", "127.0.0.1:5595", "127.0.0.1:5554"],
+            Self::MuMu => &["127.0.0.1:16384", "127.0.0.1:16416", "127.0.0.1:16448", "127.0.0.1:16480", "127.0.0.1:16512", "127.0.0.1:16544", "127.0.0.1:16576"],
+            Self::LDPlayer => &["emulator-5554", "emulator-5556", "emulator-5558", "emulator-5560", "127.0.0.1:5555", "127.0.0.1:5557", "127.0.0.1:5559", "127.0.0.1:5561"],
+            Self::Nox => &["127.0.0.1:62001", "127.0.0.1:59865"],
+            Self::MEmu => &["127.0.0.1:21503"],
+        }
+    }
+
+    /// The instance an address stands for, as MAA's GUI works it out; none for BlueStacks, which is stopped by its
+    /// window.
+    pub fn index(self, address: &str) -> Option<u32> {
+        let port = |text: &str| text.parse::<u32>().ok();
+        let tcp = address.rsplit_once(':').and_then(|(_, text)| port(text));
+        let serial = address.strip_prefix("emulator-").and_then(port);
+        match self {
+            Self::MuMu => match (tcp, serial) {
+                (Some(port), _) if port >= 16384 => {
+                    // port = 16384 + (index % 32) * 32 + (index / 32) * 4 (MAA's pull request 17112).
+                    let k = (port - 16384) / 4;
+                    Some(((k & 7) << 5) | (k >> 3))
+                }
+                (Some(7555), _) => Some(0),
+                (Some(port), _) if port >= 5555 => Some((port - 5555) / 2),
+                (_, Some(port)) if port >= 5554 => Some((port - 5554) / 2),
+                _ => None,
+            },
+            Self::LDPlayer => match (tcp, serial) {
+                (Some(port), _) if port >= 5555 => Some((port - 5555) / 2),
+                (_, Some(port)) if port >= 5554 => Some((port - 5554) / 2),
+                _ => None,
+            },
+            Self::Nox => match tcp {
+                Some(62001) => Some(0),
+                Some(port) if port > 62024 => Some(port - 62024),
+                _ => None,
+            },
+            Self::MEmu => tcp.filter(|port| *port >= 21503).map(|port| (port - 21503) / 10),
+            Self::BlueStacks => None,
+        }
+    }
+
+    /// The emulator's own console that stops one instance, from the folder of its running process: the places to
+    /// look, and the arguments.
+    pub fn stop_command(self, program: &Path, index: u32) -> Option<(Vec<PathBuf>, Vec<String>)> {
+        let folder = program.parent()?;
+        let (places, arguments): (Vec<PathBuf>, Vec<String>) = match self {
+            Self::MuMu => {
+                let install = mumu_install(program)?;
+                (vec![install.join("nx_main/MuMuManager.exe"), install.join("shell/MuMuManager.exe")], vec!["control".into(), "-v".into(), index.to_string(), "shutdown".into()])
+            }
+            Self::LDPlayer => (vec![folder.join("ldconsole.exe")], vec!["quit".into(), "--index".into(), index.to_string()]),
+            Self::Nox => (vec![folder.join("NoxConsole.exe")], vec!["quit".into(), format!("-index:{index}")]),
+            Self::MEmu => (vec![folder.join("memuc.exe")], vec!["stop".into(), "-i".into(), index.to_string()]),
+            Self::BlueStacks => return None,
+        };
+        Some((places.iter().map(|place| lexical(place)).collect(), arguments))
+    }
+}
+
+/// MuMu's install folder from its running program: `nx_device\12.0\shell\MuMuNxDevice.exe` three folders up,
+/// `shell\MuMuPlayer.exe` one up.
+pub fn mumu_install(program: &Path) -> Option<PathBuf> {
+    let shell = program.parent()?;
+    let up = if program.file_name().is_some_and(|name| name.eq_ignore_ascii_case("MuMuNxDevice.exe")) { 3 } else { 1 };
+    shell.ancestors().nth(up).map(Path::to_path_buf)
+}
+
+/// A path with `.` and `..` worked out, without asking the file system.
+fn lexical(path: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for part in path.components() {
+        match part {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// The devices `adb devices` lists as ready.
+pub fn adb_devices(output: &str) -> Vec<String> {
+    output.lines().skip_while(|line| !line.starts_with("List of devices")).skip(1).filter_map(|line| line.split_once('\t')).filter(|(_, state)| state.trim() == "device").map(|(serial, _)| serial.trim().to_owned()).collect()
+}
+
+/// The process that listens on a local port, from `netstat -ano -p TCP`.
+pub fn listening_pid(netstat: &str, port: u16) -> Option<u32> {
+    netstat.lines().map(str::split_whitespace).find_map(|mut words| {
+        let (protocol, local, _, state, pid) = (words.next()?, words.next()?, words.next()?, words.next()?, words.next()?);
+        (protocol.eq_ignore_ascii_case("TCP") && state == "LISTENING" && local.rsplit_once(':').is_some_and(|(_, text)| text == port.to_string())).then(|| pid.parse().ok()).flatten()
+    })
+}
+
+/// The process of LDPlayer's instance `index`, from `ldconsole list2` (index, title, window, bound window, running,
+/// process id, ...).
+pub fn ldplayer_pid(list2: &str, index: u32) -> Option<u32> {
+    list2.lines().map(|line| line.split(',').collect::<Vec<_>>()).find(|parts| parts.len() >= 6 && parts[0].trim().parse() == Ok(index)).and_then(|parts| parts[5].trim().parse().ok())
+}
+
+/// BlueStacks under Hyper-V moves its adb port at every start: the address from `bluestacks.conf`, by the key of
+/// its first image unless one is given.
+pub fn bluestacks_address(conf: &str, key: Option<&str>) -> Option<String> {
+    let key = match key {
+        Some(key) => key.to_owned(),
+        None => {
+            let images = conf.lines().find(|line| line.starts_with("bst.installed_images"))?;
+            let first = images.split('"').nth(1)?.split(',').next()?;
+            format!("bst.instance.{first}.status.adb_port")
+        }
+    };
+    conf.lines().find(|line| line.starts_with(&key)).and_then(|line| line.split('"').nth(1)).filter(|port| !port.is_empty()).map(|port| format!("127.0.0.1:{port}"))
+}
+
+/// The screenshot extras for MaaCore (`AsstSetConnectionExtras`) from the profile's `emulator` settings, when the
+/// connection config is MuMu's or LDPlayer's and they are switched on. `ld_pid`: LDPlayer's process of that instance.
+pub fn extras(config: &Value, ld_pid: Option<u32>) -> Option<Extras> {
+    let settings = &config["emulator"];
+    let connection = &config["connection"];
+    let text = |value: &Value| value.as_str().unwrap_or_default().trim().to_owned();
+    let mut fields = Map::new();
+    let name = match Emulator::from_config(&text(&connection["config"]))? {
+        Emulator::MuMu if settings["mumu_extras"] == true => {
+            fields.insert("path".into(), json!(text(&settings["mumu_path"])));
+            fields.insert("touch".into(), json!(false));
+            // MuMu finds the game's display by its package, by the client type.
+            fields.insert("client_type".into(), json!(config["client_type"].as_str().unwrap_or("Official")));
+            if settings["mumu_bridge"] == true {
+                fields.insert("index".into(), json!(settings["mumu_index"].as_u64().unwrap_or(0)));
+            }
+            "MuMuEmulator12"
+        }
+        Emulator::LDPlayer if settings["ld_extras"] == true => {
+            let index = settings["ld_index"].as_u64().map(|index| index as u32).or_else(|| Emulator::LDPlayer.index(&text(&connection["address"]))).unwrap_or(0);
+            fields.insert("path".into(), json!(text(&settings["ld_path"])));
+            fields.insert("index".into(), json!(index));
+            fields.insert("pid".into(), json!(ld_pid.unwrap_or(0)));
+            "LDPlayer"
+        }
+        _ => return None,
+    };
+    Some(Extras { name: name.into(), settings: fields })
+}
+
+/// LDPlayer's instance for the extras, when they are on: its console and number.
+pub fn ldplayer_console(config: &Value) -> Option<(PathBuf, u32)> {
+    let settings = &config["emulator"];
+    if settings["ld_extras"] != true || config["connection"]["config"].as_str() != Some("LDPlayer") {
+        return None;
+    }
+    let address = config["connection"]["address"].as_str().unwrap_or_default();
+    let index = settings["ld_index"].as_u64().map(|index| index as u32).or_else(|| Emulator::LDPlayer.index(address)).unwrap_or(0);
+    Some((Path::new(settings["ld_path"].as_str().unwrap_or_default()).join("ldconsole.exe"), index))
+}
+
+/// A running emulator, as `GET /api/emulators` lists it.
+pub struct Found {
+    pub emulator: Emulator,
+    pub program: PathBuf,
+    pub adb: Option<PathBuf>,
+}
+
+impl Found {
+    /// The install folder the screenshot extras ask for: MuMu's, or the folder of LDPlayer's program.
+    pub fn install(&self) -> Option<PathBuf> {
+        match self.emulator {
+            Emulator::MuMu => mumu_install(&self.program),
+            Emulator::LDPlayer => self.program.parent().map(Path::to_path_buf),
+            _ => None,
+        }
+    }
+}
+
+/// The emulators running now, one entry per program and adb (several instances share both).
+pub fn running() -> Vec<Found> {
+    let mut found: Vec<Found> = Vec::new();
+    for (_, name, program) in system::processes() {
+        let (Some(emulator), Some(program)) = (Emulator::from_process(&name), program) else { continue };
+        let adb = emulator.adb_beside(&program);
+        if !found.iter().any(|other| other.emulator == emulator && other.program == program) {
+            found.push(Found { emulator, program, adb });
+        }
+    }
+    found
+}
+
+pub use system::{close_window_of, kill, processes};
+
+#[cfg(windows)]
+mod system {
+    use std::{ffi::OsString, os::windows::ffi::OsStringExt, path::PathBuf};
+
+    use windows_sys::Win32::{
+        Foundation::{CloseHandle, HWND, INVALID_HANDLE_VALUE, LPARAM, WPARAM},
+        System::{
+            Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
+            Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess},
+        },
+        UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId, PostMessageW, WM_CLOSE},
+    };
+
+    fn text(wide: &[u16]) -> String {
+        let end = wide.iter().position(|unit| *unit == 0).unwrap_or(wide.len());
+        String::from_utf16_lossy(&wide[..end])
+    }
+
+    fn program_of(pid: u32) -> Option<PathBuf> {
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() {
+                return None;
+            }
+            let mut buffer = vec![0u16; 32768];
+            let mut size = buffer.len() as u32;
+            let ok = QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, buffer.as_mut_ptr(), &mut size) != 0;
+            CloseHandle(process);
+            ok.then(|| PathBuf::from(OsString::from_wide(&buffer[..size as usize])))
+        }
+    }
+
+    /// Every process: its id, its file name, and its program's path when this user may read it.
+    pub fn processes() -> Vec<(u32, String, Option<PathBuf>)> {
+        let mut list = Vec::new();
+        unsafe {
+            let snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+            if snapshot == INVALID_HANDLE_VALUE {
+                return list;
+            }
+            let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+            entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+            let mut more = Process32FirstW(snapshot, &mut entry) != 0;
+            while more {
+                let name = text(&entry.szExeFile);
+                list.push((entry.th32ProcessID, name, None));
+                more = Process32NextW(snapshot, &mut entry) != 0;
+            }
+            CloseHandle(snapshot);
+        }
+        for (pid, name, program) in &mut list {
+            if super::Emulator::from_process(name).is_some() {
+                *program = program_of(*pid);
+            }
+        }
+        list
+    }
+
+    /// Asks the window with one of these titles to close, as its close button does; the process that owns it.
+    pub fn close_window_of(titles: &[&str]) -> Option<u32> {
+        for title in titles {
+            let wide: Vec<u16> = title.encode_utf16().chain([0]).collect();
+            unsafe {
+                let window: HWND = FindWindowW(std::ptr::null(), wide.as_ptr());
+                if window.is_null() {
+                    continue;
+                }
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(window, &mut pid);
+                PostMessageW(window, WM_CLOSE, 0 as WPARAM, 0 as LPARAM);
+                return Some(pid);
+            }
+        }
+        None
+    }
+
+    pub fn kill(pid: u32) -> bool {
+        unsafe {
+            let process = OpenProcess(PROCESS_TERMINATE, 0, pid);
+            if process.is_null() {
+                return false;
+            }
+            let done = TerminateProcess(process, 1) != 0;
+            CloseHandle(process);
+            done
+        }
+    }
+}
+
+#[cfg(not(windows))]
+mod system {
+    use std::path::PathBuf;
+
+    pub fn processes() -> Vec<(u32, String, Option<PathBuf>)> {
+        Vec::new()
+    }
+
+    pub fn close_window_of(_titles: &[&str]) -> Option<u32> {
+        None
+    }
+
+    pub fn kill(_pid: u32) -> bool {
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn emulators_by_process_and_config() {
+        assert_eq!(Emulator::from_process("MuMuNxDevice.exe"), Some(Emulator::MuMu));
+        assert_eq!(Emulator::from_process("hd-player.EXE"), Some(Emulator::BlueStacks));
+        assert_eq!(Emulator::from_process("dnplayer"), Some(Emulator::LDPlayer));
+        assert_eq!(Emulator::from_process("explorer.exe"), None);
+        assert_eq!(Emulator::from_config("XYAZ"), Some(Emulator::MEmu));
+        assert_eq!(Emulator::from_config("General"), None);
+    }
+
+    #[test]
+    fn instance_numbers_as_maa_works_them_out() {
+        assert_eq!(Emulator::MuMu.index("127.0.0.1:16384"), Some(0));
+        assert_eq!(Emulator::MuMu.index("127.0.0.1:16416"), Some(1));
+        assert_eq!(Emulator::MuMu.index("127.0.0.1:16448"), Some(2));
+        assert_eq!(Emulator::MuMu.index("127.0.0.1:7555"), Some(0));
+        assert_eq!(Emulator::MuMu.index("127.0.0.1:5557"), Some(1));
+        assert_eq!(Emulator::LDPlayer.index("emulator-5556"), Some(1));
+        assert_eq!(Emulator::LDPlayer.index("127.0.0.1:5559"), Some(2));
+        assert_eq!(Emulator::Nox.index("127.0.0.1:62001"), Some(0));
+        assert_eq!(Emulator::Nox.index("127.0.0.1:62025"), Some(1));
+        assert_eq!(Emulator::MEmu.index("127.0.0.1:21513"), Some(1));
+        assert_eq!(Emulator::BlueStacks.index("127.0.0.1:5555"), None);
+        assert_eq!(Emulator::MuMu.index("somewhere"), None);
+    }
+
+    #[test]
+    fn places_from_the_program() {
+        let program = Path::new("/C/Program Files/Netease/MuMu/nx_device/12.0/shell/MuMuNxDevice.exe");
+        assert_eq!(mumu_install(program), Some(PathBuf::from("/C/Program Files/Netease/MuMu")));
+        assert_eq!(mumu_install(Path::new("/D/MuMu/shell/MuMuPlayer.exe")), Some(PathBuf::from("/D/MuMu")));
+        let (places, arguments) = Emulator::MuMu.stop_command(program, 2).unwrap();
+        assert_eq!(places[0], PathBuf::from("/C/Program Files/Netease/MuMu/nx_main/MuMuManager.exe"));
+        assert_eq!(arguments, ["control", "-v", "2", "shutdown"]);
+        assert_eq!(Emulator::Nox.stop_command(Path::new("/N/bin/Nox.exe"), 1).unwrap().1, ["quit", "-index:1"]);
+        assert_eq!(Emulator::BlueStacks.stop_command(Path::new("/B/HD-Player.exe"), 0), None);
+        assert_eq!(lexical(Path::new("/a/b/c/../../../x/adb.exe")), PathBuf::from("/x/adb.exe"));
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(folder.path().join("nx_main")).unwrap();
+        std::fs::write(folder.path().join("nx_main/adb.exe"), "").unwrap();
+        let program = folder.path().join("nx_device/12.0/shell/MuMuNxDevice.exe");
+        assert_eq!(Emulator::MuMu.adb_beside(&program), Some(folder.path().join("nx_main/adb.exe")));
+    }
+
+    #[test]
+    fn what_the_programs_say() {
+        assert_eq!(adb_devices("* daemon started successfully\nList of devices attached\n127.0.0.1:16384\tdevice\nemulator-5554\toffline\n\n"), ["127.0.0.1:16384"]);
+        let netstat = "\nActive Connections\n\n  Proto  Local Address          Foreign Address        State           PID\n  TCP    0.0.0.0:135            0.0.0.0:0              LISTENING       1072\n  TCP    127.0.0.1:16384        0.0.0.0:0              LISTENING       9120\n  TCP    127.0.0.1:16384        127.0.0.1:50212        ESTABLISHED     9120\n";
+        assert_eq!(listening_pid(netstat, 16384), Some(9120));
+        assert_eq!(listening_pid(netstat, 5555), None);
+        assert_eq!(ldplayer_pid("0,LDPlayer,0,0,0,-1,-1\n1,LDPlayer-1,1312,2080,1,6788,7012,960,540,240\n", 1), Some(6788));
+        let conf = "bst.installed_images=\"Rvc64,Pie64\"\nbst.instance.Rvc64.status.adb_port=\"5625\"\nbst.instance.Pie64.status.adb_port=\"5635\"\n";
+        assert_eq!(bluestacks_address(conf, None), Some("127.0.0.1:5625".into()));
+        assert_eq!(bluestacks_address(conf, Some("bst.instance.Pie64.status.adb_port")), Some("127.0.0.1:5635".into()));
+    }
+
+    #[test]
+    fn the_screenshot_extras() {
+        let mut config = json!({"client_type": "Bilibili", "connection": {"config": "MuMuEmulator12", "address": "127.0.0.1:16416"}, "emulator": {"mumu_extras": true, "mumu_path": "C:\\MuMu", "mumu_bridge": false, "mumu_index": 3, "ld_extras": false, "ld_path": "", "ld_index": null}});
+        let mumu = extras(&config, None).unwrap();
+        assert_eq!((mumu.name.as_str(), Value::Object(mumu.settings)), ("MuMuEmulator12", json!({"path": "C:\\MuMu", "touch": false, "client_type": "Bilibili"})));
+        config["emulator"]["mumu_bridge"] = json!(true);
+        assert_eq!(extras(&config, None).unwrap().settings["index"], 3);
+        config["emulator"]["mumu_extras"] = json!(false);
+        assert!(extras(&config, None).is_none(), "off");
+        config["connection"] = json!({"config": "LDPlayer", "address": "emulator-5556"});
+        config["emulator"]["ld_extras"] = json!(true);
+        config["emulator"]["ld_path"] = json!("D:\\LDPlayer9");
+        let ld = extras(&config, Some(6788)).unwrap();
+        assert_eq!((ld.name.as_str(), Value::Object(ld.settings)), ("LDPlayer", json!({"path": "D:\\LDPlayer9", "index": 1, "pid": 6788})));
+        assert_eq!(ldplayer_console(&config), Some((PathBuf::from("D:\\LDPlayer9").join("ldconsole.exe"), 1)));
+    }
+}
