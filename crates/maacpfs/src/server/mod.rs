@@ -65,6 +65,9 @@ pub async fn serve(data: &Path, host: Option<String>, port: Option<u16>, web: Op
     let address = format!("{}:{}", settings.host, settings.port);
     let app = app::App::open(data, settings, web);
     selfupdate::after_start(data);
+    if !page::multi_user(data) {
+        app.single_profile().await;
+    }
     // A planned stop of a device's container that came due while the server was down: one delay from now.
     for profile in app.listed() {
         let config = profile.store.lock().await.config().clone();

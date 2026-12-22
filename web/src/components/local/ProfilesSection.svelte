@@ -1,9 +1,11 @@
 <script lang="ts">
-  // 用户 (SPEC 4.1, 4.3): every profile with 重命名 (at once) and 移除 (its folder goes to the data folder's removed/, never
-  // deleted; refused while it has a run), and which one is the main profile, listed first on the user selector.
+  // 用户 (SPEC 4.1, 4.3): 多用户模式 (off: one user, `/` opens its 一键长草; on: the user selector and 添加用户; at once),
+  // every profile with 重命名 (at once) and 移除 (its folder goes to the data folder's removed/, never deleted; refused
+  // while it has a run), and which one is the main profile, listed first on the user selector.
   import {tick} from "svelte";
   import {ApiError, errorText} from "../../lib/api";
   import {t} from "../../lib/i18n.svelte";
+  import {nextId} from "../../lib/ids";
   import {openDialog} from "../../state/ui.svelte";
   import Icon from "../Icon.svelte";
   import Row from "../views/settings/Row.svelte";
@@ -15,7 +17,7 @@
   }
 
   const NAME_MAX = 40;
-  let {profiles, main, mainError = "", ask, save, onChanged}: {profiles: Profile[]; main: string | null; mainError?: string; ask: (method: string, path: string, body?: unknown) => Promise<any>; save: (changes: Record<string, unknown>) => Promise<boolean>; onChanged: () => Promise<void>} = $props();
+  let {profiles, main, mainError = "", multi, multiError = "", ask, save, onChanged}: {profiles: Profile[]; main: string | null; mainError?: string; multi: boolean; multiError?: string; ask: (method: string, path: string, body?: unknown) => Promise<any>; save: (changes: Record<string, unknown>) => Promise<boolean>; onChanged: () => Promise<void>} = $props();
 
   let editing: string | null = $state(null);
   let editName = $state("");
@@ -25,6 +27,15 @@
   let editInput: HTMLInputElement | undefined = $state();
 
   const shown = (profile: Profile) => profile.name || profile.slug;
+  const multiId = nextId("multi");
+  let switching = $state(false);
+
+  async function toggleMulti() {
+    if (switching) return;
+    switching = true;
+    await save({multi_user: !multi});
+    switching = false;
+  }
   const path = (slug: string) => `/local/api/profiles/${encodeURIComponent(slug)}`;
 
   async function startRename(profile: Profile) {
@@ -95,6 +106,15 @@
 </script>
 
 <LocalSection key="profiles">
+  <div class="local-switch-row" data-config-path="multi_user">
+    <span class="local-switch-label" id={multiId}>{t("local.profiles.multi")}</span>
+    <button type="button" class="timer-switch plain-switch" role="switch" aria-checked={multi} aria-labelledby={multiId} data-on={String(multi)} data-busy={String(switching)} disabled={switching} onclick={toggleMulti}>
+      <span class="timer-switch-track" aria-hidden="true"><span class="timer-switch-knob"></span></span>
+      <span class="timer-switch-text">{t(multi ? "local.on" : "local.off")}</span>
+    </button>
+  </div>
+  <p class="field-error" hidden={!multiError}>{multiError}</p>
+  <p class="help">{t("local.profiles.multi_help")}</p>
   {#if profiles.length}
     <ul class="local-profiles">
       {#each profiles as profile (profile.slug)}

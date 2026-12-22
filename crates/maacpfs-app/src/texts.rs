@@ -1,4 +1,4 @@
-//! The tray's texts, in the language chosen in 本机设置 (`lang` in server.json), else the system's: English when it
+//! The tray's texts, in the language chosen in 设置 → 界面 (`lang` in server.json), else the system's: English when it
 //! says so, else Chinese (as the page).
 
 use std::sync::{
@@ -9,7 +9,7 @@ use std::sync::{
 /// 0: the system's, 1: Chinese, 2: English.
 static CHOSEN: AtomicU8 = AtomicU8::new(0);
 
-/// The language of 本机设置; None: the system's.
+/// The language of 设置 → 界面; None: the system's.
 pub fn choose(lang: Option<&str>) {
     CHOSEN.store(
         match lang {
@@ -34,8 +34,8 @@ pub fn get(key: &str) -> &'static str {
     let (zh, en) = match key {
         "open" => ("打开 MaaCPFS", "Open MaaCPFS"),
         "browser" => ("在浏览器中打开", "Open in the browser"),
-        "settings" => ("本机设置…", "Settings of this machine…"),
-        "settings_title" => ("本机设置 · MaaCPFS", "Settings of this machine · MaaCPFS"),
+        "settings" => ("设置…", "Settings…"),
+        "settings_title" => ("设置 · MaaCPFS", "Settings · MaaCPFS"),
         "timers_off" => ("关闭所有定时", "Switch off all timers"),
         "autostart" => ("开机时启动", "Start with the system"),
         "quit" => ("退出", "Quit"),

@@ -41,7 +41,7 @@ Each release has, for x86-64 and for aarch64:
 - a `.deb` of the same app, for Debian and Ubuntu; the package manager updates it.
 - `maacpfs-<version>-linux-<arch>.tar.gz`: the server without the app, for a machine without a screen. `./install.sh` puts it into `~/.local/bin` and starts the systemd user unit `maacpfs.service` (`--uninstall` takes both away; the data stays). It updates itself from the page too.
 
-On a first start nothing else is installed yet: an update under 设置 → 软件更新 installs MaaCore (MAA's package for this system and our patched library) and the resources. The app's tray opens this machine's settings (本机设置): letting other devices open the page, a password for them, the port, the profiles. Without the app the same settings are `maacpfs config show`, `maacpfs config set <key> <value>` and `maacpfs config password`.
+On a first start nothing else is installed yet: an update under 设置 → 软件更新 installs MaaCore (MAA's package for this system and our patched library) and the resources. The app's tray opens Settings (设置): the language and theme, letting other devices open the page, a password for them, the port, 多用户模式 and the users. Without the app the same settings are `maacpfs config show`, `maacpfs config set <key> <value>` and `maacpfs config password`.
 
 ## Build and test
 

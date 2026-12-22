@@ -46,6 +46,7 @@ function devShell(): Plugin {
           VIEW: view,
           NAME: "",
           PREFIX: "",
+          MULTI: "true",
           VERSION: "",
           INSTANCES: escape("[]"),
           STRINGS: escape(JSON.stringify(picked)),

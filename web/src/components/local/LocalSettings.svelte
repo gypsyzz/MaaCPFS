@@ -257,7 +257,7 @@
 
     <PasswordSection hasPassword={doc.password === true} remote={on} {setPassword} />
 
-    <ProfilesSection {profiles} main={typeof settings.main === "string" ? settings.main : null} mainError={errors.main} {ask} {save} onChanged={() => loadProfiles().then(() => fill("containers")).catch(() => {})} />
+    <ProfilesSection {profiles} main={typeof settings.main === "string" ? settings.main : null} mainError={errors.main} multi={settings.multi_user === true} multiError={errors.multi_user} {ask} {save} onChanged={() => loadProfiles().then(() => fill("containers")).catch(() => {})} />
 
     <LocalSection key="commands" folded>
       <p class="help">{t("local.commands.help")}</p>

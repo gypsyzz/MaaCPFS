@@ -71,13 +71,14 @@ Each placeholder stands in an attribute value or in the text of `<title>`, never
 | `__MAACPFS_NAME__` | `<body data-instance-name>` | the profile's display name, may be empty (the badge then shows the catalog's `selector.main`) |
 | `__MAACPFS_PREFIX__` | `<body data-prefix>` | `/<slug>`; anything that does not match `^/[a-z0-9][a-z0-9_-]{0,31}$` counts as no prefix |
 | `__MAACPFS_VERSION__` | `<body data-version>` | the server's version, the same text as `version` in `GET /api/state`; when the two differ (an update) the page sends its edits and loads itself again; empty turns that off |
+| `__MAACPFS_MULTI__` | `<body data-multi>` | `true` with 多用户模式 (the name badge links to the selector), `false` without it (no badge, no user's name in the title) |
 
 `selector.html`, the user selector:
 
 | Placeholder | Where | Value |
 |---|---|---|
-| `__MAACPFS_HTML_LANG__` | `<html lang>` | `zh-CN` or `en` (`?lang=`, else the machine's language of 本机设置 → 界面, `lang` in `server.json`, else the first of Chinese and English in `Accept-Language`, else Chinese, DESIGN 12.3) |
-| `__MAACPFS_THEME__` | `<html data-theme>` | `system`, `light` or `dark`: the machine's theme of 本机设置 → 界面 (`theme` in `server.json`) |
+| `__MAACPFS_HTML_LANG__` | `<html lang>` | `zh-CN` or `en` (`?lang=`, else the machine's language of 设置 → 界面, `lang` in `server.json`, else the first of Chinese and English in `Accept-Language`, else Chinese, DESIGN 12.3) |
+| `__MAACPFS_THEME__` | `<html data-theme>` | `system`, `light` or `dark`: the machine's theme of 设置 → 界面 (`theme` in `server.json`) |
 | `__MAACPFS_COLOR_SCHEME__` | `<meta name="color-scheme" content>` | `light dark` for `system`, else the theme |
 | `__MAACPFS_TITLE__` | `<title>` | `<selector.title> · MaaCPFS` in that language |
 | `__MAACPFS_LANG__` | `<body data-lang>` | `zh` or `en` |
@@ -109,7 +110,7 @@ Without any profile the selector shows a short welcome in the boxes' place: the 
 | `__MAACPFS_STRINGS__` | `<body data-strings>` | JSON object: the catalog's strings whose keys start with `local.` or `login.`, plus `msg.network_error` |
 | `__MAACPFS_VERSION__` | `<body data-version>` | the server's version, shown at the foot |
 
-The app opens the local settings as `/local/#token=<64 hex>`. The page takes the token from the fragment, keeps it in `sessionStorage` and takes it out of the address (`history.replaceState`); without one (or with a wrong one, 401 `token`) it says where to get it: the tray's 本机设置, or the file `local-token` in the data folder. A field is sent when it is changed (`PUT /local/api/settings`, its key alone; empty is `null`, the default), a refusal shows at its field (`field`); after an answer with `restart: true` a bar offers `POST /local/api/restart`, after which the page waits for `GET /api/session` to answer again (up to 30 s) and loads itself again. The page offers no quit (the app's tray has it). Its first section, 界面, sets `lang` (`zh`, `en`, or `null` for the browser's) and `theme` (`system`, `light`, `dark`) for the machine's own screens (the selector, the login, the local settings and the app's tray; each profile's page keeps its own 界面设置); those apply at once (`restart` stays false), the theme in place and a language by loading the page again.
+The app opens the local settings as `/local/#token=<64 hex>`. The page takes the token from the fragment, keeps it in `sessionStorage` and takes it out of the address (`history.replaceState`); without one (or with a wrong one, 401 `token`) it says where to get it: the tray's 设置, or the file `local-token` in the data folder. A field is sent when it is changed (`PUT /local/api/settings`, its key alone; empty is `null`, the default), a refusal shows at its field (`field`); after an answer with `restart: true` a bar offers `POST /local/api/restart`, after which the page waits for `GET /api/session` to answer again (up to 30 s) and loads itself again. The page offers no quit (the app's tray has it). Its first section, 界面, sets `lang` (`zh`, `en`, or `null` for the browser's) and `theme` (`system`, `light`, `dark`) for the machine's own screens (the selector, the login, the local settings and the app's tray; each profile's page keeps its own 界面设置); those apply at once (`restart` stays false), the theme in place and a language by loading the page again. 用户 starts with 多用户模式 (`multi_user`, off by default, at once): off, `/` opens the one user's 一键长草 (made as 默认 at `/default` when there is none), 添加用户 is refused (409 `single_user`), and a profile's page shows no name badge (`data-multi="false"`); on, the user selector as before. The page calls this screen just 设置 (Settings), as the tray does; each profile's page has its own 设置 tab.
 
 The shell's own loading line and its line for browsers without JavaScript stand there in both languages; `<html lang>` shows one of them.
 

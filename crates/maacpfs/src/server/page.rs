@@ -124,6 +124,12 @@ pub fn machine_ui(data: &Path) -> (Option<&'static str>, &'static str) {
     (lang, theme)
 }
 
+/// 多用户模式 (`multi_user` in server.json, off by default): off, there is one user and `/` opens its 一键长草 at once;
+/// on, `/` lists the users and more can be added. Read at each request, so that a change applies at once.
+pub fn multi_user(data: &Path) -> bool {
+    super::doc::read_json(&data.join("server.json")).is_ok_and(|stored| stored["multi_user"] == true)
+}
+
 fn color_scheme(theme: &str) -> String {
     if theme == "system" { "light dark".into() } else { theme.into() }
 }
@@ -193,10 +199,12 @@ pub fn profile(app: &App, slug: &str, view: &str, query: &BTreeMap<String, Strin
     let lang = asked_lang(query).unwrap_or(if config["ui"]["lang"] == "en" { "en" } else { "zh" });
     let theme = config["ui"]["theme"].as_str().filter(|theme| ["system", "light", "dark"].contains(theme)).unwrap_or("system");
     let scheme = if theme == "system" { "light dark" } else { theme };
-    let title = if name.is_empty() { "MaaCPFS".to_owned() } else { format!("{name} · MaaCPFS") };
+    // Without 多用户模式 the one user's name is no news: the title is the program's.
+    let multi = multi_user(&app.data);
+    let title = if name.is_empty() || !multi { "MaaCPFS".to_owned() } else { format!("{name} · MaaCPFS") };
     html(fill(
         &String::from_utf8_lossy(&shell),
-        &[("HTML_LANG", html_lang(lang)), ("THEME", theme.into()), ("COLOR_SCHEME", scheme.into()), ("TITLE", title), ("LANG", lang.into()), ("VIEW", view.into()), ("NAME", name.into()), ("PREFIX", format!("/{slug}")), ("VERSION", env!("CARGO_PKG_VERSION").into())],
+        &[("HTML_LANG", html_lang(lang)), ("THEME", theme.into()), ("COLOR_SCHEME", scheme.into()), ("TITLE", title), ("LANG", lang.into()), ("VIEW", view.into()), ("NAME", name.into()), ("PREFIX", format!("/{slug}")), ("VERSION", env!("CARGO_PKG_VERSION").into()), ("MULTI", multi.to_string())],
     ))
 }
 

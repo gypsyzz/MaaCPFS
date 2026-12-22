@@ -41,7 +41,7 @@ MaaCPFS（MAA Cross-Platform Full Stack）是围绕 [MaaCore](https://github.com
 - 同一应用的 `.deb`，用于 Debian 和 Ubuntu；由包管理器更新。
 - `maacpfs-<版本>-linux-<架构>.tar.gz`：不含应用的服务，用于没有屏幕的机器。`./install.sh` 把它装进 `~/.local/bin` 并启动 systemd 用户单元 `maacpfs.service`（`--uninstall` 移除两者，数据保留）。同样可在网页中自行更新。
 
-首次启动时其他东西都还没有安装：在 设置 → 软件更新 中更新，即可安装 MaaCore（本系统的 MAA 安装包和我们的补丁库）及资源。应用的托盘菜单可打开本机设置：允许其他设备打开网页、为它们设置的密码、端口、用户。没有应用时，同样的设置可用 `maacpfs config show`、`maacpfs config set <键> <值>` 和 `maacpfs config password` 修改。
+首次启动时其他东西都还没有安装：在 设置 → 软件更新 中更新，即可安装 MaaCore（本系统的 MAA 安装包和我们的补丁库）及资源。应用的托盘菜单可打开设置：语言和主题、允许其他设备打开网页、为它们设置的密码、端口、多用户模式和用户。没有应用时，同样的设置可用 `maacpfs config show`、`maacpfs config set <键> <值>` 和 `maacpfs config password` 修改。
 
 ## 编译和测试
 

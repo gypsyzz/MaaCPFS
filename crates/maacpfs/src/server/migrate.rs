@@ -200,6 +200,8 @@ pub fn migrate(checkout: &Path, data: &Path, adopt_core: Option<&Path>) -> anyho
     let allowed: Vec<String> = gateway.get("MAA_WEBUI_GATEWAY_ALLOWED_HOSTS").map(|hosts| hosts.split(',').map(str::trim).filter(|host| !host.is_empty()).map(str::to_owned).collect()).unwrap_or_default();
     settings.insert("allowed_hosts".into(), json!(allowed));
     settings.insert("main".into(), json!(found[0].slug));
+    // Several instances: 多用户模式, the selector at `/` as maa-webui's gateway.
+    settings.insert("multi_user".into(), json!(found.len() > 1));
     for (env, key) in [("MAA_WEBUI_ACTIVITY_URL", "activity_url"), ("MAA_WEBUI_COPILOT_URL", "copilot_url"), ("MAA_WEBUI_DOCKER_BIN", "docker")] {
         if let Some(value) = main_env.get(env).filter(|value| !value.is_empty()) {
             settings.insert(key.into(), json!(value));

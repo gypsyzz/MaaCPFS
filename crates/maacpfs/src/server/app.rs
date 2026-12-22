@@ -222,6 +222,23 @@ impl App {
 
     /// Adds a profile named `name` (maa-webui's 添加用户): its slug from the name, its folder, the default list.
     pub async fn add_profile(&self, name: &str) -> ApiResult<(String, String)> {
+        self.add_profile_as(name, None).await
+    }
+
+    /// Without 多用户模式 there is always one user: made here when there is none, named 默认 (Default in English),
+    /// at `/default`. The one `/` opens: the main profile, else the first listed.
+    pub async fn single_profile(&self) -> Option<String> {
+        if self.listed().is_empty() {
+            let name = if super::page::machine_ui(&self.data).0 == Some("en") { "Default" } else { "默认" };
+            if let Err(error) = self.add_profile_as(name, Some("default")).await {
+                eprintln!("the one user could not be made: {}", error.message);
+            }
+        }
+        let listed = self.listed();
+        listed.iter().find(|profile| self.settings.main.as_deref() == Some(profile.slug.as_str())).or(listed.first()).map(|profile| profile.slug.clone())
+    }
+
+    async fn add_profile_as(&self, name: &str, slug: Option<&str>) -> ApiResult<(String, String)> {
         let _one_at_a_time = self.adding.lock().await;
         let listed = self.listed();
         let folded = name.to_lowercase();
@@ -237,7 +254,10 @@ impl App {
         let folder = self.data.join("profiles");
         let mut taken: Vec<String> = listed.iter().map(|profile| profile.slug.clone()).collect();
         taken.extend(std::fs::read_dir(&folder).into_iter().flatten().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()));
-        let slug = names::choose_slug(name, &taken, listed.len());
+        let slug = match slug {
+            Some(slug) if !taken.iter().any(|other| other == slug) => slug.to_owned(),
+            _ => names::choose_slug(name, &taken, listed.len()),
+        };
         let path = folder.join(&slug);
         if let Err(error) = Profile::create(&path, name) {
             let _ = std::fs::remove_dir_all(&path);
@@ -345,6 +365,9 @@ async fn instances(State(app): State<Arc<App>>) -> Response {
 }
 
 async fn add_instance(State(app): State<Arc<App>>, bytes: Bytes) -> ApiResult<Response> {
+    if !page::multi_user(&app.data) {
+        return Err(ApiError::conflict("adding users needs 多用户模式 (multi-user mode) in the settings").code("single_user"));
+    }
     let body = body(&bytes)?;
     exact(&body, &["name"])?;
     let text = body["name"].as_str().ok_or_else(|| ApiError::invalid("name must be a string", "name"))?;
@@ -1130,6 +1153,14 @@ async fn not_found() -> ApiError {
 // Pages -----------------------------------------------------------------------------------------------------------
 
 async fn selector_page(State(app): State<Arc<App>>, RawQuery(raw): RawQuery, Query(query): Query<BTreeMap<String, String>>, headers: HeaderMap) -> Response {
+    // Without 多用户模式: the one user's 一键长草, made first when there is none.
+    if !page::multi_user(&app.data) {
+        let kept = raw.map(|raw| format!("?{raw}")).unwrap_or_default();
+        return match app.single_profile().await {
+            Some(slug) => page::redirect(&format!("/{slug}/farm{kept}")),
+            None => ApiError::new(500, "the user could not be made").into_response(),
+        };
+    }
     let listed = app.listed();
     if listed.len() == 1 && !query.contains_key("list") {
         let kept = raw.map(|raw| format!("?{raw}")).unwrap_or_default();

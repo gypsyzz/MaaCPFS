@@ -10,6 +10,9 @@ export function cleanPrefix(value: unknown): string {
 
 export const PREFIX = typeof document === "undefined" || !document.body ? "" : cleanPrefix(document.body.dataset.prefix);
 
+// 多用户模式 (data-multi): off, there is one user, and the page shows no name and no way back to the user selector.
+export const MULTI = typeof document === "undefined" || !document.body ? true : document.body.dataset.multi !== "false";
+
 // An absolute path of this profile (`/api/state`, `/farm`) as the browser has to ask for it.
 export function at(path: string, prefix = PREFIX): string {
   return prefix + path;

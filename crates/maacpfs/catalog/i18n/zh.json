@@ -435,7 +435,7 @@
   "selector.welcome.lang": "语言",
   "selector.welcome.text": "先添加一个用户：每个用户有自己的设备、任务列表和定时。",
   "selector.welcome.core": "添加之后，在该用户的 设置 → 软件更新 中安装 MaaCore。",
-  "local.title": "本机设置",
+  "local.title": "设置",
   "local.loading": "正在加载……",
   "local.retry": "重试",
   "local.cancel": "取消",
@@ -445,7 +445,7 @@
   "local.saved": "已保存",
   "local.failed": "保存失败",
   "local.no_token.title": "需要本机的令牌",
-  "local.no_token.text": "请从 MaaCPFS 托盘图标的菜单中选择“本机设置…”打开此页面。",
+  "local.no_token.text": "请从 MaaCPFS 托盘图标的菜单中选择“设置…”打开此页面。",
   "local.no_token.file": "没有应用时：在此地址后加上 #token= 和数据文件夹中 local-token 文件的内容。",
   "local.no_token.bad": "令牌不正确。",
   "local.remote.title": "远程访问",
@@ -518,10 +518,12 @@
   "local.foot.version": "版本",
   "local.commands.container_bad": "容器名为 2 到 128 个字母、数字或 _ . -，以字母或数字开头。",
   "local.ui.title": "界面",
-  "local.ui.help": "用于本机自己的画面：选择用户、登录、本机设置和托盘菜单。每个用户的页面在其 设置 → 界面设置 中设定。",
+  "local.ui.help": "用于选择用户、登录、此设置页和托盘菜单。每个用户的页面在该用户的 设置 → 界面设置 中设定。",
   "local.ui.lang": "语言",
   "local.ui.theme": "主题",
   "local.ui.auto": "跟随系统",
   "local.ui.light": "浅色",
-  "local.ui.dark": "深色"
+  "local.ui.dark": "深色",
+  "local.profiles.multi": "多用户模式",
+  "local.profiles.multi_help": "关闭时只有一个用户：打开 MaaCPFS 直接进入一键长草。开启后可以添加多个用户，打开时先选择用户。"
 }

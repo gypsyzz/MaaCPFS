@@ -53,6 +53,8 @@ fn start_custom(activity_url: &str, copilot_url: &str, change: impl FnOnce(&mut 
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     listener.set_nonblocking(true).unwrap();
+    // 多用户模式, so that the tests add users (`without_multi_user_mode` switches it off).
+    std::fs::write(data.path().join("server.json"), r#"{"multi_user": true}"#).unwrap();
     let mut settings = ServerSettings { host: "127.0.0.1".into(), port, activity_url: activity_url.into(), copilot_url: copilot_url.into(), stage_table_urls: vec![format!("{copilot_url}/stage_table.json")], ..ServerSettings::default() };
     // Never the real servers: a test that updates gives its stand-in.
     settings.update_sources = maacpfs::server::update::Sources { maa_api: "http://127.0.0.1:9/maa-api".into(), github_api: "http://127.0.0.1:9/github".into(), resource_zip: "http://127.0.0.1:9/main.zip".into(), resource_version: "http://127.0.0.1:9/version.json".into(), ..Default::default() };
@@ -60,7 +62,11 @@ fn start_custom(activity_url: &str, copilot_url: &str, change: impl FnOnce(&mut 
     // Small shells of the page, so the tests do not depend on a build of web/.
     let web = data.path().join("web");
     std::fs::create_dir_all(web.join("static")).unwrap();
-    std::fs::write(web.join("index.html"), r#"<html lang="__MAACPFS_HTML_LANG__" data-theme="__MAACPFS_THEME__"><title>__MAACPFS_TITLE__</title><body data-view="__MAACPFS_VIEW__" data-name="__MAACPFS_NAME__" data-prefix="__MAACPFS_PREFIX__" data-version="__MAACPFS_VERSION__">"#).unwrap();
+    std::fs::write(
+        web.join("index.html"),
+        r#"<html lang="__MAACPFS_HTML_LANG__" data-theme="__MAACPFS_THEME__"><title>__MAACPFS_TITLE__</title><body data-view="__MAACPFS_VIEW__" data-name="__MAACPFS_NAME__" data-prefix="__MAACPFS_PREFIX__" data-version="__MAACPFS_VERSION__" data-multi="__MAACPFS_MULTI__">"#,
+    )
+    .unwrap();
     std::fs::write(web.join("selector.html"), r#"<html lang="__MAACPFS_HTML_LANG__" data-theme="__MAACPFS_THEME__"><title>__MAACPFS_TITLE__</title><body data-instances="__MAACPFS_INSTANCES__" data-can-add="__MAACPFS_CAN_ADD__">"#).unwrap();
     std::fs::write(web.join("static/index-abc123.js"), "export {};").unwrap();
     let app = App::open_with(data.path(), settings, Some(web), env!("CARGO_BIN_EXE_maacpfs").into());
@@ -154,7 +160,7 @@ fn guards_and_headers() {
     assert!(page.header("content-security-policy").unwrap().starts_with("default-src 'self'"));
     assert_eq!(page.header("cache-control"), Some("no-cache"));
     let version = env!("CARGO_PKG_VERSION");
-    assert_eq!(page.body, json!(format!(r#"<html lang="en" data-theme="system"><title>李四 · MaaCPFS</title><body data-view="settings" data-name="李四" data-prefix="/lisi" data-version="{version}">"#)));
+    assert_eq!(page.body, json!(format!(r#"<html lang="en" data-theme="system"><title>李四 · MaaCPFS</title><body data-view="settings" data-name="李四" data-prefix="/lisi" data-version="{version}" data-multi="true">"#)));
     assert_eq!(server.get("/lisi/other").status, 404);
     let root = server.get("/lisi/?lang=en");
     assert_eq!((root.status, root.header("location")), (302, Some("/lisi/farm?lang=en")));
@@ -163,8 +169,8 @@ fn guards_and_headers() {
     let listed = server.get("/?list");
     assert_eq!(listed.status, 200);
     assert_eq!(listed.body, json!(r#"<html lang="zh-CN" data-theme="system"><title>选择实例 · MaaCPFS</title><body data-instances="[{&quot;slug&quot;:&quot;lisi&quot;,&quot;name&quot;:&quot;李四&quot;,&quot;main&quot;:false}]" data-can-add="true">"#));
-    // 本机设置 → 界面: the machine's language and theme, at once, under a ?lang= of the address.
-    std::fs::write(server.data.path().join("server.json"), r#"{"lang": "en", "theme": "dark"}"#).unwrap();
+    // 设置 → 界面: the machine's language and theme, at once, under a ?lang= of the address.
+    std::fs::write(server.data.path().join("server.json"), r#"{"lang": "en", "theme": "dark", "multi_user": true}"#).unwrap();
     let english = server.get("/?list").body;
     assert!(english.as_str().unwrap().starts_with(r#"<html lang="en" data-theme="dark"><title>Choose an instance · MaaCPFS</title>"#), "{english}");
     assert!(server.get("/?list&lang=zh").body.as_str().unwrap().starts_with(r#"<html lang="zh-CN" data-theme="dark">"#));
@@ -1276,7 +1282,7 @@ fn a_maa_webui_checkout_becomes_profiles() {
     assert_eq!(std::fs::read_dir(profile.join("logs")).unwrap().count(), 3, "the last three days");
     assert!(profile.join("files/infrast/243.json").is_file() && profile.join("copilot/123.json").is_file());
     let server = doc_json(&data.path().join("server.json"));
-    assert_eq!(server, json!({"host": "0.0.0.0", "port": 6001, "allowed_hosts": ["example.lan:6001", "192.0.2.4:6001"], "main": "main", "activity_url": "http://127.0.0.1:9/a.json", "containers": {"main": "android-1"}}));
+    assert_eq!(server, json!({"host": "0.0.0.0", "port": 6001, "allowed_hosts": ["example.lan:6001", "192.0.2.4:6001"], "main": "main", "multi_user": true, "activity_url": "http://127.0.0.1:9/a.json", "containers": {"main": "android-1"}}));
     assert!(maacpfs::server::migrate::migrate(root, data.path(), None).is_err(), "a data folder in use is refused");
     assert!(root.join("data/state.json").is_file() && doc_json(&root.join("data/state.json"))["timers_enabled"] == true, "the checkout is not changed");
 
@@ -1305,6 +1311,7 @@ fn doc_json(path: &std::path::Path) -> Value {
 #[test]
 fn the_server_stops_with_an_open_event_stream() {
     let data = tempfile::tempdir().unwrap();
+    std::fs::write(data.path().join("server.json"), r#"{"multi_user": true}"#).unwrap();
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     let mut server = std::process::Command::new(env!("CARGO_BIN_EXE_maacpfs")).args(["serve", "--data"]).arg(data.path()).args(["--port", &port.to_string()]).stderr(std::process::Stdio::null()).spawn().unwrap();
     let base = format!("http://127.0.0.1:{port}");
@@ -1507,7 +1514,7 @@ fn the_program_updates_itself() {
     });
     let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
     std::fs::create_dir_all(&data).unwrap();
-    let settings = json!({"port": port, "update_sources": {"github_api": format!("{base}/github"), "own_repo": "own/repo", "maa_api": "http://127.0.0.1:9"}, "activity_url": "http://127.0.0.1:9/a.json"});
+    let settings = json!({"port": port, "multi_user": true, "update_sources": {"github_api": format!("{base}/github"), "own_repo": "own/repo", "maa_api": "http://127.0.0.1:9"}, "activity_url": "http://127.0.0.1:9/a.json"});
     std::fs::File::create(data.join("server.json")).unwrap().write_all(settings.to_string().as_bytes()).unwrap();
     let mut server = std::process::Command::new(bin.join("maacpfs")).args(["serve", "--data"]).arg(&data).stderr(std::process::Stdio::null()).spawn().unwrap();
     let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
@@ -1562,4 +1569,24 @@ fn every_address_accepts_the_lan_names() {
     };
     assert_eq!(with_host(&format!("{address}:{port}")), 200);
     assert_eq!(with_host(&format!("attacker.example:{port}")), 421);
+}
+
+/// Without 多用户模式 (the default): one user, made when there is none; `/` opens its 一键长草; no adding.
+#[test]
+fn without_multi_user_mode() {
+    let server = start();
+    std::fs::write(server.data.path().join("server.json"), "{}").unwrap();
+    let root = server.get("/");
+    assert_eq!((root.status, root.header("location")), (302, Some("/default/farm")));
+    assert_eq!(server.get("/api/instances").body.as_array().unwrap().len(), 1);
+    assert_eq!(server.get("/api/instances").body[0]["name"], "默认");
+    assert_eq!(server.get("/?list&lang=en").header("location"), Some("/default/farm?list&lang=en"), "no selector");
+    assert_eq!(server.send("POST", "/api/instances", json!({"name": "李四"})).body["code"], "single_user");
+    let page = server.get("/default/farm").body;
+    assert!(page.as_str().unwrap().contains(r#"data-multi="false""#), "{page}");
+    // Switched on: the selector, and users are added.
+    std::fs::write(server.data.path().join("server.json"), r#"{"multi_user": true}"#).unwrap();
+    assert_eq!(server.get("/?list").status, 200);
+    assert_eq!(server.send("POST", "/api/instances", json!({"name": "李四"})).status, 201);
+    assert_eq!(server.get("/").status, 200, "two users: the selector");
 }

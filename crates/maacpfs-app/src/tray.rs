@@ -142,7 +142,7 @@ type Shown = (Option<Vec<Line>>, bool, bool, Option<&'static str>);
 pub fn watch(app: AppHandle) {
     let mut shown: Option<Shown> = None;
     loop {
-        // The language of 本机设置 first: the profiles' lines are worded in it.
+        // The language of 设置 → 界面 first: the profiles' lines are worded in it.
         let lang = maacpfs::server::page::machine_ui(&app.state::<Server>().data).0;
         crate::texts::choose(lang);
         let base = app.state::<Server>().base();

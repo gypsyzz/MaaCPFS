@@ -5,7 +5,7 @@
   import {errorText} from "../lib/api";
   import {initI18n, onLangChange, t} from "../lib/i18n.svelte";
   import {LogStore} from "../lib/log";
-  import {PREFIX} from "../lib/prefix";
+  import {MULTI, PREFIX} from "../lib/prefix";
   import {hasSideColumn, isView, viewHref, viewOfPath, VIEWS, type View} from "../lib/router";
   import {goneTypes} from "../lib/shared";
   import {UPDATE_HASH, needsReload} from "../lib/webui";
@@ -44,9 +44,10 @@
   let mainLog: LogPanel | undefined = $state();
 
   const logStore = new LogStore((run) => runState.setRun(run));
-  const pageTitle = (name: View) => [t(TITLES[name]), INSTANCE, "MaaCPFS"].filter(Boolean).join(" · ");
-  // Under its prefix the name badge links to the user selector at `/?list` (DESIGN 12.3, 12.5).
-  const badge = $derived(PREFIX ? INSTANCE || t("selector.main") : INSTANCE);
+  const pageTitle = (name: View) => [t(TITLES[name]), MULTI ? INSTANCE : "", "MaaCPFS"].filter(Boolean).join(" · ");
+  // Under its prefix the name badge links to the user selector at `/?list` (DESIGN 12.3, 12.5); without 多用户模式 there
+  // is no badge: one user, nothing to choose.
+  const badge = $derived(!MULTI ? "" : PREFIX ? INSTANCE || t("selector.main") : INSTANCE);
 
   // Router -------------------------------------------------------------------------------------------------------------
 
