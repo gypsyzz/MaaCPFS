@@ -127,14 +127,15 @@ jobs:
           name: MaaCore-${{ env.TAG }}-maacpfs-win-${{ matrix.arch }}
           path: out/
 
-  # As MAA builds it: each architecture for itself on its runner for macOS, then both in one file.
+  # As MAA builds it: each architecture for itself, then both in one file. On the Intel machine of MAA's image: it has the
+  # same Xcode and builds for both, and GitHub often has no Apple Silicon one free (2026-12-22: none within 15 minutes).
   macos-part:
     if: inputs.systems == 'all' || inputs.systems == 'macos'
     strategy:
       fail-fast: false
       matrix:
         arch: [arm64, x64]
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
@@ -171,7 +172,7 @@ jobs:
 
   macos:
     needs: macos-part
-    runs-on: macos-26
+    runs-on: macos-26-intel
     timeout-minutes: 20
     steps:
       - uses: actions/download-artifact@v7
