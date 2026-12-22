@@ -274,11 +274,14 @@ pub fn game_window_title(client_type: &str) -> &'static str {
     }
 }
 
-/// The methods the GUI offers for the window, by MaaCore's numbers, its default first: PrintWindow, FramePool,
-/// ScreenDC, DesktopDup of the window; PostMessage with the window's or the cursor's position, Seize, AnchoredTouch;
-/// SendMessage, PostMessage, Seize.
-pub const SCREENCAP_METHODS: &[u64] = &[16, 2, 32, 8];
-pub const MOUSE_METHODS: &[u64] = &[256, 64, 1, 1024];
+/// The methods the GUI offers for the window, by MaaCore's numbers, our default first: ScreenDC, PrintWindow, FramePool,
+/// DesktopDup of the window; AnchoredTouch, PostMessage with the cursor's position, Seize, PostMessage with the window's
+/// position; SendMessage, PostMessage, Seize. The GUI's own defaults (PrintWindow, PostMessage with the window's
+/// position) do not work on the game's client as it is: it ignores those clicks, and its announcement is another
+/// window, which PrintWindow does not see. ScreenDC with AnchoredTouch works and leaves the pointer alone (tried on a
+/// real PC, 2026-12-22).
+pub const SCREENCAP_METHODS: &[u64] = &[32, 16, 2, 8];
+pub const MOUSE_METHODS: &[u64] = &[1024, 64, 1, 256];
 pub const KEYBOARD_METHODS: &[u64] = &[2, 4, 1];
 
 /// The methods a run attaches with: the profile's `window` settings; with the window's position for the mouse the
@@ -726,7 +729,7 @@ mod tests {
     fn the_game_window_and_its_methods() {
         assert_eq!(game_window_title("YoStarJP"), "アークナイツ");
         assert_eq!(game_window_title("Bilibili"), "明日方舟");
-        assert_eq!(window_methods(&json!({})), (16, 256, 2), "the GUI's defaults");
+        assert_eq!(window_methods(&json!({})), (32, 1024, 2), "the modes that work");
         assert_eq!(window_methods(&json!({"window": {"screencap": 2, "mouse": 256, "keyboard": 4}})), (16, 256, 4), "PrintWindow with the window's position");
         assert_eq!(window_methods(&json!({"window": {"screencap": 2, "mouse": 64, "keyboard": 9}})), (2, 64, 2), "an unknown method: the default");
         if !cfg!(windows) {

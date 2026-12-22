@@ -324,6 +324,10 @@ pub fn plan(config: &Value, library: PathBuf, installation: &Installation, folde
         .into_iter()
         .map(|mut task| {
             prepare::complete(&mut task, &client_type, &folders.files);
+            // MaaCore cannot start the game's Windows client: asked to, 开始唤醒 fails at once (seen 2026-12-22).
+            if connection["preset"] == "PC" && task.kind == "StartUp" {
+                task.params.insert("start_game_enabled".into(), json!(false));
+            }
             task
         })
         .collect();
@@ -425,6 +429,17 @@ mod tests {
         let mut config = default_config();
         config["static_options"]["gpu_ocr"] = json!(0);
         let task = Task { id: "a".into(), kind: "Fight".into(), name: String::new(), params: Map::new() };
+        // The game's Windows client: attached by its window, never started by 开始唤醒.
+        let start = |config: &Value| {
+            let task = Task { id: "s".into(), kind: "StartUp".into(), name: String::new(), params: json!({"start_game_enabled": true}).as_object().unwrap().clone() };
+            plan(config, "lib".into(), &installation, &folders, vec![task], None)
+        };
+        assert_eq!(start(&config).tasks[0].params["start_game_enabled"], true);
+        let mut pc = config.clone();
+        pc["connection"]["preset"] = json!("PC");
+        let attached = start(&pc);
+        assert_eq!(attached.tasks[0].params["start_game_enabled"], false);
+        assert!(matches!(attached.connection, Connection::Window { window: 0, screencap: 32, mouse: 1024, keyboard: 2 }));
         let plan = plan(&config, "lib".into(), &installation, &folders, vec![task], None);
         assert_eq!(plan.gpu_ocr.as_deref(), Some("0"));
         assert_eq!(plan.options.touch_mode.as_deref(), Some("maatouch"));

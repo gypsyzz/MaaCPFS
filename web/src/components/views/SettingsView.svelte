@@ -532,7 +532,8 @@
     const offs = [
       config.on("reload", rebuild),
       config.on("saved", (sent) => {
-        if (sent.timers || sent.updates || sent.container) runState.refresh().catch(() => {});
+        // The state has what follows from these: the next timer, what the device is and whether it can be stopped.
+        if (sent.timers || sent.updates || sent.container || sent.connection || sent.emulator) runState.refresh().catch(() => {});
         clearErrors();
       }),
       config.on("failed", (error) => showError(error)),

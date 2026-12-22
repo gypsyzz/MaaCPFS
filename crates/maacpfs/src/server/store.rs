@@ -80,9 +80,9 @@ pub fn default_config() -> Value {
         // Windows: the screenshot extras of MuMu and LDPlayer (SPEC 5.2), `ld_index` null: from the address; the program
         // that starts the emulator, its arguments and the longest wait for Android (5.3).
         "emulator": {"mumu_extras": false, "mumu_path": "", "mumu_bridge": false, "mumu_index": 0, "ld_extras": false, "ld_path": "", "ld_index": null, "program": "", "args": "", "wait_seconds": 120},
-        // The game's Windows client (preset PC): MaaCore's methods, the GUI's defaults (PrintWindow, PostMessage with the
-        // window's position, SendMessage).
-        "window": {"screencap": 16, "mouse": 256, "keyboard": 2},
+        // The game's Windows client (preset PC): MaaCore's methods, by default those that work on it (ScreenDC,
+        // AnchoredTouch, SendMessage).
+        "window": {"screencap": 32, "mouse": 1024, "keyboard": 2},
         "ui": {"lang": "zh", "theme": "system", "hide_closed_stages": true},
     })
 }
@@ -202,6 +202,11 @@ pub fn fill_config(raw: &Value) -> Value {
         {
             map.remove(*key);
         }
+    }
+    // 0.1.2 stored its defaults for the game's Windows client in every config, and they do not work: whoever does not
+    // use that client yet gets the ones that do.
+    if filled.get("window") == Some(&json!({"screencap": 16, "mouse": 256, "keyboard": 2})) && raw["connection"]["preset"] != "PC" {
+        filled.remove("window");
     }
     let defaults = default_config();
     for (key, default) in defaults.as_object().into_iter().flatten() {
@@ -595,6 +600,18 @@ mod tests {
 
     fn no_defaults(_: &str) -> Value {
         json!({})
+    }
+
+    #[test]
+    fn the_modes_of_0_1_2_for_the_pc_client_are_replaced_until_it_is_used() {
+        let mut old = default_config();
+        old["window"] = json!({"screencap": 16, "mouse": 256, "keyboard": 2});
+        assert_eq!(fill_config(&old)["window"], default_config()["window"]);
+        old["connection"]["preset"] = json!("PC");
+        assert_eq!(fill_config(&old)["window"], old["window"], "chosen by somebody who uses it");
+        old["connection"]["preset"] = json!("ADB");
+        old["window"]["keyboard"] = json!(4);
+        assert_eq!(fill_config(&old)["window"], old["window"], "not those defaults");
     }
 
     #[test]

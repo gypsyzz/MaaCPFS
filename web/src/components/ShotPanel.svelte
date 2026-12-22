@@ -162,6 +162,7 @@
     busy = true;
     shotAt = Date.now();
     try {
+      if (runState.deviceKind === "window") throw Object.assign(new Error(), {code: "no_panel"}); // not asked for in vain
       await config.flush(); // the server reads the saved connection settings
       const response = await fetch(at(`/api/screenshot.png?ts=${Date.now()}`), {cache: "no-store"});
       if (!response.ok) {
