@@ -134,7 +134,7 @@ async fn put_settings(State(app): State<Arc<App>>, bytes: Bytes) -> ApiResult<Re
     let mut stored = doc::read_json(&path).ok().filter(Value::is_object).unwrap_or_else(|| json!({}));
     let before = stored.clone();
     for (key, value) in changes.as_object().expect("an object") {
-        check(key, value, &app)?;
+        check(key, value, &|slug| app.profile(slug).is_ok())?;
         if value.is_null() {
             stored.as_object_mut().expect("an object").remove(key);
         } else {
@@ -156,8 +156,13 @@ fn text(value: &Value, key: &str) -> ApiResult<String> {
     value.as_str().map(str::to_owned).ok_or_else(|| ApiError::invalid(format!("{key} must be text"), key))
 }
 
-/// What each local setting may hold.
-fn check(key: &str, value: &Value, app: &App) -> ApiResult<()> {
+/// What each local setting may hold; `profile` says whether a slug is a profile's.
+pub fn check(key: &str, value: &Value, profile: &dyn Fn(&str) -> bool) -> ApiResult<()> {
+    const KEYS: [&str; 12] = ["host", "port", "allowed_hosts", "stage_table_urls", "touch", "main", "docker", "waydroid", "systemd_run", "activity_url", "copilot_url", "containers"];
+    // null takes a setting away: back to its default.
+    if value.is_null() && KEYS.contains(&key) {
+        return Ok(());
+    }
     match key {
         "host" => {
             let host = text(value, key)?;
@@ -184,7 +189,7 @@ fn check(key: &str, value: &Value, app: &App) -> ApiResult<()> {
             }
         }
         "main" => {
-            if !(value.is_null() || value.as_str().is_some_and(|slug| app.profile(slug).is_ok())) {
+            if !(value.is_null() || value.as_str().is_some_and(profile)) {
                 return Err(ApiError::invalid("main must be a profile's slug or null", key));
             }
         }

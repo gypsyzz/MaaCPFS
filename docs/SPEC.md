@@ -228,7 +228,7 @@ The rule that the game is never started by itself stays: an emulator or containe
 - **First run:** language; download MaaCore (the size is shown first); find or download adb; first profile: kind, find it for me, connection test with a picture of the screen.
 - **Local settings** (through `/local/api`): profiles, device start and stop, emulator folders, adb, remote access, whether the page may touch the device (today's `MAA_WEBUI_TOUCH`, off by default), updates of the program.
 - **macOS:** asks for the screen recording permission when the screen-capture mode is chosen. To confirm on a Mac: that the permission given to the app also covers the worker it starts.
-- **Without the app** (headless Linux): the same settings by `maacpfs config …` or by editing `server.json`; a systemd user unit as today.
+- **Without the app** (headless Linux): the same settings by `maacpfs config …` or by editing `server.json`; a systemd user unit as today. `maacpfs config show`, `config set <key> <value>` (JSON when the value parses as JSON, else text; `null` takes the key away) and `config password` (one line from the standard input, or `--remove`): through the running server's `/local/api` when it answers (the password applies at once), else into `server.json` with the same checks.
 
 ## 7. Remote web UI
 

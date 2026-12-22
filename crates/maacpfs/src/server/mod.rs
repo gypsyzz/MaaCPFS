@@ -4,6 +4,7 @@
 pub mod app;
 pub mod auth;
 pub mod catalog;
+pub mod config_cli;
 pub mod container;
 pub mod copilot;
 pub mod device;

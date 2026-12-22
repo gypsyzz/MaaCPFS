@@ -65,6 +65,14 @@ enum Command {
         #[arg(long)]
         maa_data: Option<PathBuf>,
     },
+    /// The local settings without the app (server.json): through the running server when there is one.
+    Config {
+        /// The data folder; default: the system's place for it.
+        #[arg(long, global = true)]
+        data: Option<PathBuf>,
+        #[command(subcommand)]
+        action: Option<ConfigAction>,
+    },
     /// The server: every profile's page and API, the user selector at `/`.
     Serve {
         /// The data folder (profiles, settings, logs); default: the system's place for it.
@@ -79,6 +87,20 @@ enum Command {
         /// The page's built files (`web/dist`).
         #[arg(long)]
         web: Option<PathBuf>,
+    },
+}
+
+#[derive(Subcommand)]
+enum ConfigAction {
+    /// The settings, the LAN addresses and whether a password is set.
+    Show,
+    /// One setting: host, port, allowed_hosts, main, touch, docker, waydroid, systemd_run, containers, activity_url,
+    /// copilot_url or stage_table_urls. The value is JSON when it parses as JSON, else text; `null` removes it.
+    Set { key: String, value: String },
+    /// The page's password, read as one line from the standard input; `--remove` takes it away.
+    Password {
+        #[arg(long)]
+        remove: bool,
     },
 }
 
@@ -101,6 +123,17 @@ fn main() -> Result<ExitCode> {
             for line in maacpfs::server::migrate::migrate(&checkout, &std::path::absolute(&data)?, adopt_core.then_some(maa_data.as_path()))? {
                 println!("{line}");
             }
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Config { data, action } => {
+            use maacpfs::server::config_cli;
+            let data = data.unwrap_or_else(maacpfs::server::default_data);
+            let said = match action.unwrap_or(ConfigAction::Show) {
+                ConfigAction::Show => config_cli::show(&data)?,
+                ConfigAction::Set { key, value } => config_cli::set(&data, &key, config_cli::parse_value(&value))?,
+                ConfigAction::Password { remove } => config_cli::password(&data, remove)?,
+            };
+            println!("{said}");
             Ok(ExitCode::SUCCESS)
         }
         Command::Serve { data, host, port, web } => {
