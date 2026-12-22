@@ -96,6 +96,7 @@ pub async fn tick(app: &Arc<App>, now: &ZonedDateTime) {
     for profile in app.listed() {
         tick_deferred(app, &profile, now).await;
         tick_timer(app, &profile, now).await;
+        super::container::tick(app, &profile, now).await;
     }
 }
 

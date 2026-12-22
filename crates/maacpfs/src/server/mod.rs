@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod catalog;
+pub mod container;
 pub mod copilot;
 pub mod device;
 pub mod doc;
@@ -53,6 +54,11 @@ pub async fn serve(data: &Path, host: Option<String>, port: Option<u16>, web: Op
     }
     let address = format!("{}:{}", settings.host, settings.port);
     let app = app::App::open(data, settings, web);
+    // A planned stop of a device's container that came due while the server was down: one delay from now.
+    for profile in app.listed() {
+        let config = profile.store.lock().await.config().clone();
+        container::after_restart(&profile, &config);
+    }
     let listener = tokio::net::TcpListener::bind(&address).await?;
     tokio::spawn(scheduler::run(app.clone()));
     eprintln!("MaaCPFS serves {} profiles on http://{address}/", app.profiles.read().expect("profiles lock").len());

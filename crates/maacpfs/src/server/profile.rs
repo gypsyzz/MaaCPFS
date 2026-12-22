@@ -134,6 +134,8 @@ pub struct Profile {
     pub permits: StdMutex<super::facts::Permits>,
     /// The 作业 files (`copilot/`) and prts.plus.
     pub copilots: Arc<super::copilot::Copilots>,
+    /// The device container's start and stop never overlap.
+    pub container_lock: Mutex<()>,
     /// The screenshot panel's pictures and input.
     pub shots: Mutex<super::device::Shots>,
     /// A timer waiting for an update: its time and until when it waits.
@@ -170,6 +172,7 @@ impl Profile {
             permits: StdMutex::new(permits),
             deferred: StdMutex::new(None),
             shots: Mutex::new(super::device::Shots::default()),
+            container_lock: Mutex::new(()),
             copilots: Arc::new(super::copilot::Copilots::new(folder.join("copilot"), copilot_url.to_owned())),
             active: StdMutex::new(None),
             events,

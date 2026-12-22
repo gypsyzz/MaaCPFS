@@ -38,7 +38,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
     ("timers", &["force", "items"]),
     ("niuza", &["selected", "selected_battle", "options"]),
     ("updates", &["auto", "interval_hours"]),
-    ("container", &["start", "stop", "stop_delay_minutes"]),
+    ("container", &["name", "start", "stop", "stop_delay_minutes"]),
     ("ui", &["lang", "theme", "hide_closed_stages"]),
 ];
 /// Keys older versions stored: dropped on load instead of failing validation; the API still rejects them.
@@ -62,7 +62,8 @@ pub fn default_config() -> Value {
         "timers": {"force": false, "items": timers},
         "niuza": {"selected": "SS@Store@Begin", "selected_battle": "Copilot", "options": {}},
         "updates": {"auto": false, "interval_hours": 24},
-        "container": {"start": false, "stop": false, "stop_delay_minutes": 6},
+        // `name`: the device's container (DESIGN 9.2); null: the default of server.json, "": none.
+        "container": {"name": null, "start": false, "stop": false, "stop_delay_minutes": 6},
         "ui": {"lang": "zh", "theme": "system", "hide_closed_stages": true},
     })
 }
@@ -128,6 +129,11 @@ pub fn validate_config(config: &Value) -> ApiResult<()> {
         return Err(ApiError::invalid(format!("updates.interval_hours must be a whole number of hours from {low} to {high}"), "updates.interval_hours"));
     }
     let container = &top["container"];
+    // Only the shape: that a name is one docker lists is checked when the page changes it (DESIGN 9.2).
+    let name = &container["name"];
+    if !(name.is_null() || name.as_str().is_some_and(|name| name.is_empty() || super::container::is_name(name))) {
+        return Err(ApiError::invalid(format!("container.name must be null, empty or a Docker container name (letters, digits, _ . -, starting with a letter or digit, at most {})", super::container::NAME_MAX), "container.name"));
+    }
     doc::boolean(&container["start"], "container.start")?;
     doc::boolean(&container["stop"], "container.stop")?;
     if !in_range(&container["stop_delay_minutes"], CONTAINER_STOP_DELAY_MINUTES) {

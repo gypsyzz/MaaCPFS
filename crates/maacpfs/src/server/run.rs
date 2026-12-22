@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::{
     app::{App, end_setup_hint},
+    container,
     error::{ApiError, ApiResult},
     facts::{Move, PermitWatch, RunFacts, base_shift, next_plan},
     generated,
@@ -117,8 +118,29 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, start: Star
     let object = profile.run_object();
     let context = Context { kind: start.kind, installation: installed.installation, client_type: config["client_type"].as_str().unwrap_or("Official").to_owned(), files: folders.files.clone(), facts, table: None, permits: permits.then(PermitWatch::default) };
     let (app, profile, config, library) = (app.clone(), profile.clone(), config.clone(), installed.library);
+    // A run that uses the device cancels a planned stop of its container and plans its own when it ends.
+    let container = if DEVICE_KINDS.contains(&start.kind) { container::effective_name(&config, app.settings.containers.get(&profile.slug).map(String::as_str)) } else { String::new() };
+    if !container.is_empty() {
+        container::cancel_stop(&profile, "a run has started");
+    }
     tokio::spawn(async move {
-        // Our task files first, from the resource as it is now: the plan loads their folder only when it exists.
+        // The device's container first (DESIGN 9.2): started and waited for while the run shows as starting.
+        if !container.is_empty() && config["container"]["start"] == true {
+            match container::prepare(&app, &profile, &config, &container).await {
+                Ok(_) => {}
+                Err(container::Failure::Cancelled) => {
+                    profile.say(Level::Warn, "run stopped while waiting for the device's container; MaaCore was not started");
+                    finish(&app, &profile, start.kind, None).await;
+                    return;
+                }
+                Err(container::Failure::Failed(reason)) => {
+                    profile.say(Level::Error, &format!("container: {reason}; MaaCore was not started"));
+                    finish(&app, &profile, start.kind, None).await;
+                    return;
+                }
+            }
+        }
+        // Our task files next, from the resource as it is now: the plan loads their folder only when it exists.
         let (installation, client_type, layer) = (context.installation.clone(), context.client_type.clone(), folders.resource.clone());
         let written = tokio::task::spawn_blocking(move || generated::write(&layer, &installation, &client_type, permits)).await;
         let (reading, warning) = written.unwrap_or((false, None));
@@ -213,14 +235,14 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
     let kind = context.kind;
     if let Err(error) = std::fs::create_dir_all(&plan.user_dir) {
         profile.say(Level::Error, &format!("cannot make MaaCore's folder {}: {error}", plan.user_dir.display()));
-        finish(app, profile, kind, None);
+        finish(app, profile, kind, None).await;
         return;
     }
     let (run, mut events) = match engine::start(plan, options).await {
         Ok(started) => started,
         Err(error) => {
             profile.say(Level::Error, &format!("cannot start the worker: {error}"));
-            finish(app, profile, kind, None);
+            finish(app, profile, kind, None).await;
             return;
         }
     };
@@ -256,12 +278,12 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
                     if let Some(watch) = &context.permits {
                         take_permits(profile, watch, true);
                     }
-                    finish(app, profile, kind, ended.code);
+                    finish(app, profile, kind, ended.code).await;
                     return;
                 }
                 Some(_) => {}
                 None => {
-                    finish(app, profile, kind, None);
+                    finish(app, profile, kind, None).await;
                     return;
                 }
             },
@@ -276,16 +298,29 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
     }
 }
 
-fn finish(_app: &Arc<App>, profile: &Arc<Profile>, kind: &'static str, code: Option<i32>) {
-    profile.active.lock().expect("active lock").take();
+async fn finish(app: &Arc<App>, profile: &Arc<Profile>, kind: &'static str, code: Option<i32>) {
+    let stopped = profile.active.lock().expect("active lock").take().is_some_and(|active| active.stop_requested);
     profile.set_state(|info| {
         info.state = "idle";
         info.exit_code = code;
         info.ended_at = Some(now_iso());
     });
-    if DEVICE_KINDS.contains(&kind) && code == Some(0) {
+    if !DEVICE_KINDS.contains(&kind) {
+        return;
+    }
+    if code == Some(0) {
         // A run that ended well has reached the device.
         end_setup_hint(profile);
+    }
+    let config = profile.store.lock().await.config().clone();
+    if container::effective_name(&config, app.settings.containers.get(&profile.slug).map(String::as_str)).is_empty() {
+        return;
+    }
+    if kind == "queue" && config["post_action"] == "exit_container" && code.is_some() && !stopped {
+        // 任务完成后: 退出容器: MaaCore ended by itself, whatever its exit code; never after 停止 or a forced timer.
+        container::plan_stop(profile, &config, true);
+    } else if config["container"]["stop"] == true {
+        container::plan_stop(profile, &config, false);
     }
 }
 

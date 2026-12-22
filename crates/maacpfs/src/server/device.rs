@@ -26,6 +26,7 @@ pub struct Output {
     pub stdout: Vec<u8>,
     pub stderr: String,
     pub error: Option<String>,
+    pub timed_out: bool,
 }
 
 impl Output {
@@ -59,12 +60,17 @@ pub fn resolve(name: &str) -> Option<PathBuf> {
 }
 
 pub async fn run(program: &std::path::Path, args: &[&str]) -> Output {
+    run_for(program, args, COMMAND_TIMEOUT).await
+}
+
+/// A program with its arguments (never a shell), killed after `timeout` or when the future is dropped.
+pub async fn run_for(program: &std::path::Path, args: &[&str], timeout: Duration) -> Output {
     let mut command = Command::new(program);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
-    match tokio::time::timeout(COMMAND_TIMEOUT, command.output()).await {
-        Ok(Ok(output)) => Output { ok: output.status.success(), stdout: output.stdout, stderr: String::from_utf8_lossy(&output.stderr).into_owned(), error: None },
-        Ok(Err(error)) => Output { ok: false, stdout: Vec::new(), stderr: String::new(), error: Some(error.to_string()) },
-        Err(_) => Output { ok: false, stdout: Vec::new(), stderr: String::new(), error: Some(format!("no answer within {} s", COMMAND_TIMEOUT.as_secs())) },
+    match tokio::time::timeout(timeout, command.output()).await {
+        Ok(Ok(output)) => Output { ok: output.status.success(), stdout: output.stdout, stderr: String::from_utf8_lossy(&output.stderr).into_owned(), error: None, timed_out: false },
+        Ok(Err(error)) => Output { ok: false, stdout: Vec::new(), stderr: String::new(), error: Some(error.to_string()), timed_out: false },
+        Err(_) => Output { ok: false, stdout: Vec::new(), stderr: String::new(), error: Some(format!("no answer within {} s", timeout.as_secs())), timed_out: true },
     }
 }
 

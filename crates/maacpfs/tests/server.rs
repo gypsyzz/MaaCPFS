@@ -49,11 +49,17 @@ fn start_with(touch: bool) -> Server {
 
 /// With the addresses of MAA's activity list and of prts.plus (by default nothing answers there).
 fn start_full(touch: bool, activity_url: &str, copilot_url: &str) -> Server {
+    start_custom(touch, activity_url, copilot_url, |_| {})
+}
+
+/// With the settings changed by `change` too.
+fn start_custom(touch: bool, activity_url: &str, copilot_url: &str, change: impl FnOnce(&mut ServerSettings)) -> Server {
     let data = tempfile::tempdir().unwrap();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     listener.set_nonblocking(true).unwrap();
-    let settings = ServerSettings { host: "127.0.0.1".into(), port, touch, activity_url: activity_url.into(), copilot_url: copilot_url.into(), stage_table_urls: vec![format!("{copilot_url}/stage_table.json")], ..ServerSettings::default() };
+    let mut settings = ServerSettings { host: "127.0.0.1".into(), port, touch, activity_url: activity_url.into(), copilot_url: copilot_url.into(), stage_table_urls: vec![format!("{copilot_url}/stage_table.json")], ..ServerSettings::default() };
+    change(&mut settings);
     // Small shells of the page, so the tests do not depend on a build of web/.
     let web = data.path().join("web");
     std::fs::create_dir_all(web.join("static")).unwrap();
@@ -786,4 +792,101 @@ fn option_sources() {
     };
     assert_eq!(filled["options"][0]["table_drops"], json!(["30012"]), "{filled}");
     assert!(server.data.path().join("cache/stage_drops.json").is_file());
+}
+
+/// A stand-in docker with one Android container (`android-1`, stopped until `start`) and one that is not one.
+#[cfg(unix)]
+fn fake_docker(folder: &std::path::Path) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let script = format!(
+        r#"#!/bin/sh
+cd '{}'
+echo "$@" >> docker.log
+case "$1" in
+  ps) echo 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef;;
+  inspect)
+    r=false; [ -f running ] && r=true
+    if [ "$2" = --format ]; then
+      if [ "$4" = android-1 ]; then echo $r; else echo "Error: No such object: $4" >&2; exit 1; fi
+    else
+      echo "[{{\"Name\": \"/android-1\", \"Config\": {{\"Image\": \"redroid/redroid:13.0.0\"}}, \"State\": {{\"Running\": $r}}, \"HostConfig\": {{\"PortBindings\": {{\"5555/tcp\": [{{\"HostIp\": \"\", \"HostPort\": \"5556\"}}]}}}}}}, {{\"Name\": \"/web\", \"Config\": {{\"Image\": \"nginx\"}}, \"State\": {{\"Running\": true}}, \"HostConfig\": {{}}}}]"
+    fi;;
+  start) touch running; echo "$2";;
+  stop) rm -f running; echo "$2";;
+esac
+"#,
+        folder.display()
+    );
+    let docker = folder.join("docker");
+    std::fs::write(&docker, script).unwrap();
+    std::fs::set_permissions(&docker, std::fs::Permissions::from_mode(0o755)).unwrap();
+    docker
+}
+
+#[cfg(unix)]
+#[test]
+fn the_device_container() {
+    let folder = tempfile::tempdir().unwrap();
+    let (docker, adb) = (fake_docker(folder.path()), fake_adb(folder.path()));
+    let server = start_custom(false, "http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.docker = docker.display().to_string());
+    let slug = server.add("张三");
+    server.install_fake();
+    let listed = server.get(&format!("/{slug}/api/containers")).body;
+    assert_eq!(listed, json!({"current": "", "containers": [{"name": "android-1", "running": false, "address": "127.0.0.1:5556"}], "problem": null}));
+    assert_eq!(server.get(&format!("/{slug}/api/state")).body["container"], json!({"configured": false, "available": true, "stop_at": null}));
+
+    // Only a container docker lists as an Android device can be chosen.
+    let config = server.get(&format!("/{slug}/api/config")).body;
+    let refused = server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"container": {"name": "web"}}, "rev": config["rev"]}));
+    assert_eq!((refused.status, refused.body["field"].clone()), (400, json!("container.name")), "{}", refused.body);
+    let shape = server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"container": {"name": "-x"}}, "rev": config["rev"]}));
+    assert_eq!((shape.status, shape.body["field"].clone()), (400, json!("container.name")));
+    let saved = server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"container": {"name": "android-1", "start": true, "stop": true}, "connection": {"adb_path": adb, "address": "127.0.0.1:5556"}}, "rev": config["rev"]}));
+    assert_eq!(saved.status, 200, "{}", saved.body);
+    assert!(server.log_texts(&slug).contains(&"info container: the container setting was changed; now a container from the list".to_owned()));
+    assert_eq!(server.get(&format!("/{slug}/api/state")).body["container"]["configured"], true);
+
+    // A run starts the container and waits for Android; 停止 during that wait ends the run before MaaCore starts.
+    server.set_list(&slug, json!([{"type": "Custom", "name": "等一下", "params": {"task_names": ["Wait"], "sleep_ms": 200}}]));
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !server.log_texts(&slug).iter().any(|line| line.contains("booted; waiting another 10 s")) {
+        assert!(Instant::now() < deadline, "{:?}", server.log_texts(&slug));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(server.get(&format!("/{slug}/api/state")).body["run"]["state"], "starting");
+    server.send("POST", &format!("/{slug}/api/stop"), json!({}));
+    let ended = server.wait_for(&slug, "idle");
+    assert_eq!(ended["exit_code"], Value::Null);
+    let lines = server.log_texts(&slug);
+    for expected in ["info container: not running; starting it", "info container: waiting for Android to boot (at most 180 s)", "warn run stopped while waiting for the device's container; MaaCore was not started"] {
+        assert!(lines.contains(&expected.to_owned()), "{expected}: {lines:?}");
+    }
+    assert!(lines.iter().any(|line| line.starts_with("info container: stopping it at ") && line.ends_with("(6 min after this run) unless a run starts before")), "{lines:?}");
+    assert!(server.get(&format!("/{slug}/api/state")).body["container"]["stop_at"].is_string());
+
+    // Running and booted: MaaCore starts at once; the run cancels the planned stop and plans its own.
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
+    let ended = server.wait_for(&slug, "idle");
+    assert_eq!(ended["exit_code"], 0, "{:?}", server.log_texts(&slug));
+    let lines = server.log_texts(&slug);
+    assert!(lines.contains(&"info container: running and booted".to_owned()) && lines.contains(&"info container: planned stop cancelled, a run has started".to_owned()), "{lines:?}");
+
+    // When it is due and no run is active: adb disconnect, docker stop.
+    let later = jiff::ZonedDateTime::now().checked_add(jiff::SignedDuration::from_mins(7)).unwrap();
+    server.tick(&later);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !server.log_texts(&slug).contains(&"info container: stopped (adb disconnect, docker stop)".to_owned()) {
+        assert!(Instant::now() < deadline, "{:?}", server.log_texts(&slug));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(std::fs::read_to_string(folder.path().join("docker.log")).unwrap().lines().any(|line| line == "stop android-1"));
+    assert_eq!(server.get(&format!("/{slug}/api/state")).body["container"]["stop_at"], Value::Null);
+    assert!(!server.log_texts(&slug).iter().any(|line| line.contains("android-1")), "the log never names the container");
+
+    // Off: the screenshot says why instead of adb's message.
+    let config = server.get(&format!("/{slug}/api/config")).body;
+    server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"connection": {"adb_path": folder.path().join("missing-adb")}}, "rev": config["rev"]}));
+    let shot = server.get(&format!("/{slug}/api/screenshot.png"));
+    assert_eq!((shot.status, shot.body["code"].clone()), (503, json!("container_off")), "{}", shot.body);
 }

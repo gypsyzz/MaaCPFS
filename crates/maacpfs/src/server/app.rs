@@ -24,7 +24,7 @@ use tokio_stream::{Stream, StreamExt, wrappers::BroadcastStream};
 
 use super::{
     catalog::Catalog,
-    copilot, device, doc,
+    container, copilot, device, doc,
     error::{ApiError, ApiResult},
     guards::{self, Guard},
     install::{self, InstallLock},
@@ -55,11 +55,26 @@ pub struct ServerSettings {
     pub copilot_url: String,
     /// The game's stage table, for the normal drops of event stages (none: off).
     pub stage_table_urls: Vec<String>,
+    /// docker, for the device's container (DESIGN 9.2).
+    pub docker: String,
+    /// A profile's container while its `container.name` is null (maa-webui's `MAA_WEBUI_CONTAINER`).
+    pub containers: BTreeMap<String, String>,
 }
 
 impl Default for ServerSettings {
     fn default() -> Self {
-        Self { host: "127.0.0.1".into(), port: 6001, allowed_hosts: Vec::new(), main: None, touch: false, activity_url: niuza::DEFAULT_ACTIVITY_URL.into(), copilot_url: copilot::DEFAULT_URL.into(), stage_table_urls: stagedrops::DEFAULT_URLS.iter().map(|url| (*url).to_owned()).collect() }
+        Self {
+            host: "127.0.0.1".into(),
+            port: 6001,
+            allowed_hosts: Vec::new(),
+            main: None,
+            touch: false,
+            activity_url: niuza::DEFAULT_ACTIVITY_URL.into(),
+            copilot_url: copilot::DEFAULT_URL.into(),
+            stage_table_urls: stagedrops::DEFAULT_URLS.iter().map(|url| (*url).to_owned()).collect(),
+            docker: "docker".into(),
+            containers: BTreeMap::new(),
+        }
     }
 }
 
@@ -79,6 +94,10 @@ impl ServerSettings {
             if let Some(url) = stored["activity_url"].as_str() {
                 settings.activity_url = url.to_owned();
             }
+            if let Some(docker) = stored["docker"].as_str().filter(|docker| !docker.is_empty()) {
+                settings.docker = docker.to_owned();
+            }
+            settings.containers = stored["containers"].as_object().into_iter().flatten().filter_map(|(slug, name)| name.as_str().filter(|name| container::is_name(name)).map(|name| (slug.clone(), name.to_owned()))).collect();
             if let Some(urls) = stored["stage_table_urls"].as_array() {
                 settings.stage_table_urls = urls.iter().filter_map(|url| url.as_str().map(str::to_owned)).collect();
             }
@@ -104,6 +123,8 @@ pub struct App {
     pub install: Arc<InstallLock>,
     pub activity: Arc<niuza::ActivitySource>,
     pub stage_drops: Arc<stagedrops::StageDrops>,
+    /// The Android containers docker lists, shared for 3 s.
+    pub containers: tokio::sync::Mutex<Option<(std::time::Instant, container::Listing)>>,
     adding: tokio::sync::Mutex<()>,
 }
 
@@ -133,7 +154,7 @@ impl App {
                 profiles.insert(slug.clone(), Profile::open(&slug, &entry.path(), catalog, &settings.copilot_url));
             }
         }
-        Arc::new(App { data: data.to_owned(), boot: random_id(), settings, catalog, profiles: RwLock::new(profiles), web, program, install: Arc::new(InstallLock::default()), activity, stage_drops, adding: tokio::sync::Mutex::new(()) })
+        Arc::new(App { data: data.to_owned(), boot: random_id(), settings, catalog, profiles: RwLock::new(profiles), web, program, install: Arc::new(InstallLock::default()), activity, stage_drops, containers: tokio::sync::Mutex::new(None), adding: tokio::sync::Mutex::new(()) })
     }
 
     pub fn profile(&self, slug: &str) -> ApiResult<Arc<Profile>> {
@@ -179,6 +200,10 @@ impl App {
 
     pub async fn state_of(&self, profile: &Profile) -> Value {
         let next_timer = scheduler::next_of(profile).await;
+        let config = profile.store.lock().await.config().clone();
+        let configured = !container::effective_name(&config, self.settings.containers.get(&profile.slug).map(String::as_str)).is_empty();
+        let stop_at = container::planned_stop(profile).filter(|_| configured).map(|at| at.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string());
+        let container = json!({"configured": configured, "available": device::resolve(&self.settings.docker).is_some(), "stop_at": stop_at});
         let state = profile.state.lock().expect("state lock");
         json!({
             "boot": self.boot,
@@ -189,7 +214,7 @@ impl App {
             "last_auto_update": state.get("last_auto_update"),
             "maa_update_failed": false,
             "webui_latest": null,
-            "container": {"configured": false, "stop_at": null},
+            "container": container,
             "touch": self.settings.touch,
             "enabled": state.timers_enabled(),
             "setup_hint": state.setup_hint(),
@@ -379,9 +404,27 @@ async fn put_config(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>,
     let profile = app.profile(&slug)?;
     let body = body(&bytes)?;
     doc::object(&body, "", Some(&["config", "rev"]), &["config"])?;
+    let rev = body.get("rev").unwrap_or(&Value::Null);
+    // A change of the container is checked against docker first, and only then (DESIGN 9.2).
+    let (current, current_rev) = {
+        let store = profile.store.lock().await;
+        (store.config().clone(), store.config_rev())
+    };
+    let name = if rev.as_str() == Some(current_rev.as_str()) { store::merge_config(&current, &body["config"]).ok().map(|merged| merged["container"]["name"].clone()) } else { None };
+    let renamed = name.filter(|name| *name != current["container"]["name"]);
+    if let Some(name) = &renamed {
+        container::check_change(&app, &profile, name).await?;
+    }
     let mut store = profile.store.lock().await;
-    store.update_config(&body["config"], body.get("rev").unwrap_or(&Value::Null), true)?;
-    Ok(axum::Json(store.config_doc()).into_response())
+    let change = store.update_config(&body["config"], rev, true)?;
+    let answer = store.config_doc();
+    drop(store);
+    if let Some(change) = change
+        && change.old["container"]["name"] != change.new["container"]["name"]
+    {
+        container::changed(&profile, &change.new["container"]["name"]);
+    }
+    Ok(axum::Json(answer).into_response())
 }
 
 async fn get_queue(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
@@ -485,9 +528,9 @@ pub async fn start_queue_with(app: &Arc<App>, profile: &Arc<Profile>, restart_ga
     }
     let installed = install::installed(&app.data).ok_or_else(install::not_installed)?;
     let (tasks, mut warnings) = prepare_stock(plan.run.clone(), &installed, false)?;
-    let device_stops = false;
+    let device_stops = !container::effective_name(&config, app.settings.containers.get(&profile.slug).map(String::as_str)).is_empty();
     if config["post_action"] == "exit_container" && !device_stops {
-        warnings.push("任务完成后: 退出容器: nothing stops this device (no start and stop is set for it, and the preset is not Waydroid); the game is closed instead".to_owned());
+        warnings.push("任务完成后: 退出容器: there is no container to stop (none is chosen under 设置 → 容器); the game is closed instead".to_owned());
     }
     let mut table = None;
     let mut crafting = |task: &Value, notes: &mut Vec<String>| stock::render(task, table.get_or_insert_with(|| resource::item_table(&installed.installation, &client_type)), notes);
@@ -673,6 +716,11 @@ async fn options(State(app): State<Arc<App>>, UrlPath((slug, source)): UrlPath<(
     Ok(axum::Json(answer).into_response())
 }
 
+async fn containers(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    Ok(axum::Json(container::containers(&app, &profile).await).into_response())
+}
+
 async fn stop_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     Ok(axum::Json(run::stop(&profile)).into_response())
@@ -693,9 +741,13 @@ async fn pause_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<Strin
 async fn connection_test(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     let config = profile.store.lock().await.config().clone();
-    let result = device::test(&config).await;
+    let mut result = device::test(&config).await;
     if result["ok"] == true {
         end_setup_hint(&profile);
+    } else if let Some(note) = container::not_running_note(&app, &profile, &config).await
+        && let Some(steps) = result["steps"].as_array_mut()
+    {
+        steps.push(json!({"name": "container", "ok": false, "detail": note}));
     }
     Ok(axum::Json(result).into_response())
 }
@@ -703,7 +755,16 @@ async fn connection_test(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<Str
 async fn screenshot(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     let config = profile.store.lock().await.config().clone();
-    let png = profile.shots.lock().await.capture(&config).await?;
+    let shot = profile.shots.lock().await.capture(&config).await;
+    let png = match shot {
+        Ok(png) => png,
+        Err(error) if error.status == 503 => match container::not_running_note(&app, &profile, &config).await {
+            // The page shows a black screen with a short text for it instead of the message.
+            Some(note) => return Err(ApiError::new(503, note).code("container_off")),
+            None => return Err(error),
+        },
+        Err(error) => return Err(error),
+    };
     let mut response = png.into_response();
     response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
     response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -791,6 +852,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/{slug}/api/niuza/refresh", post(niuza_refresh))
         .route("/{slug}/api/copilot/load", post(copilot_load))
         .route("/{slug}/api/copilot/summary", get(copilot_summary))
+        .route("/{slug}/api/containers", get(containers))
         .route("/{slug}/api/connection/test", post(connection_test))
         .route("/{slug}/api/screenshot.png", get(screenshot))
         .route("/{slug}/api/touch", post(touch))
