@@ -7,9 +7,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tauri::{
     AppHandle, Manager,
-    image::Image,
     menu::{CheckMenuItem, IsMenuItem, Menu, MenuEvent, MenuItem, PredefinedMenuItem},
-    tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
+    tray::{MouseButton, MouseButtonState, TrayIconEvent},
 };
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_opener::OpenerExt as _;
@@ -88,20 +87,20 @@ fn menu(app: &AppHandle, lines: Option<&[Line]>, running: bool) -> tauri::Result
     Menu::with_items(app, &references)
 }
 
-pub fn build(app: &AppHandle) -> tauri::Result<TrayIcon> {
-    let icon = Image::from_bytes(include_bytes!("../icons/tray.png"))?;
-    TrayIconBuilder::with_id(ID)
-        .icon(icon)
-        .tooltip("MaaCPFS")
-        .menu(&menu(app, None, false)?)
-        .show_menu_on_left_click(false)
-        .on_menu_event(on_menu)
-        .on_tray_icon_event(|tray, event| {
-            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                crate::show(tray.app_handle());
-            }
-        })
-        .build(app)
+/// The tray icon is made by Tauri from `tauri.conf.json` (`app.trayIcon`), which is also how its bundler knows to put
+/// the tray's library into the AppImage; here it gets its menu and what a click does.
+pub fn build(app: &AppHandle) -> tauri::Result<()> {
+    let Some(tray) = app.tray_by_id(ID) else {
+        return Ok(());
+    };
+    tray.set_menu(Some(menu(app, None, false)?))?;
+    tray.on_menu_event(on_menu);
+    tray.on_tray_icon_event(|tray, event| {
+        if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+            crate::show(tray.app_handle());
+        }
+    });
+    Ok(())
 }
 
 fn on_menu(app: &AppHandle, event: MenuEvent) {

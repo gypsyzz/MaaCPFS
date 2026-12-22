@@ -8,6 +8,12 @@
   },
   "app": {
     "windows": [],
+    "trayIcon": {
+      "id": "maacpfs",
+      "iconPath": "icons/tray.png",
+      "tooltip": "MaaCPFS",
+      "showMenuOnLeftClick": false
+    },
     "withGlobalTauri": false,
     "security": {
       "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'"
@@ -36,9 +42,6 @@
       },
       "deb": {
         "section": "utils",
-        "depends": [
-          "libayatana-appindicator3-1"
-        ],
         "desktopTemplate": "maacpfs.desktop"
       }
     },
