@@ -35,12 +35,16 @@ All three systems are built and tested on GitHub Actions from the start, with a 
 
 ## Build and test
 
-Needs Rust 1.88 or later.
+Needs Rust 1.88 or later, and Node.js to build the page, which then goes into the program (without it the program builds too, and its pages say the page is missing).
 
 ```sh
+(cd web && npm ci && npm run build)
 cargo build --release
 cargo test --workspace
+(cd web && npm test && npm run check)
 ```
+
+`maacpfs serve` (under way, M3) serves every profile at `http://127.0.0.1:6001/`; its data folder is `~/.local/share/maacpfs` (`--data` for another).
 
 What can be run today is a task list as maa-webui writes it, without maa-cli:
 

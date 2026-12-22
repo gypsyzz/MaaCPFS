@@ -10,6 +10,7 @@ pub mod guards;
 pub mod install;
 pub mod log;
 pub mod names;
+pub mod page;
 pub mod profile;
 pub mod render;
 pub mod resource;

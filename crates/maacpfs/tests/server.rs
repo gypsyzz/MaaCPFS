@@ -42,7 +42,13 @@ fn start() -> Server {
     let port = listener.local_addr().unwrap().port();
     listener.set_nonblocking(true).unwrap();
     let settings = ServerSettings { host: "127.0.0.1".into(), port, ..ServerSettings::default() };
-    let app = App::open_with(data.path(), settings, None, env!("CARGO_BIN_EXE_maacpfs").into());
+    // Small shells of the page, so the tests do not depend on a build of web/.
+    let web = data.path().join("web");
+    std::fs::create_dir_all(web.join("static")).unwrap();
+    std::fs::write(web.join("index.html"), r#"<html lang="__MAACPFS_HTML_LANG__" data-theme="__MAACPFS_THEME__"><title>__MAACPFS_TITLE__</title><body data-view="__MAACPFS_VIEW__" data-name="__MAACPFS_NAME__" data-prefix="__MAACPFS_PREFIX__" data-version="__MAACPFS_VERSION__">"#).unwrap();
+    std::fs::write(web.join("selector.html"), r#"<html lang="__MAACPFS_HTML_LANG__"><title>__MAACPFS_TITLE__</title><body data-instances="__MAACPFS_INSTANCES__" data-can-add="__MAACPFS_CAN_ADD__">"#).unwrap();
+    std::fs::write(web.join("static/index-abc123.js"), "export {};").unwrap();
+    let app = App::open_with(data.path(), settings, Some(web), env!("CARGO_BIN_EXE_maacpfs").into());
     let (ready, started) = mpsc::channel();
     let served = app.clone();
     std::thread::spawn(move || {
@@ -128,13 +134,24 @@ fn guards_and_headers() {
     }
     assert_eq!(server.get("/nobody/api/state").status, 404);
     assert_eq!(server.get("/lisi/api/nothing").status, 404);
-    let page = server.get("/lisi/farm");
+    let page = server.get("/lisi/settings?lang=en");
     assert_eq!(page.status, 200);
     assert!(page.header("content-security-policy").unwrap().starts_with("default-src 'self'"));
+    assert_eq!(page.header("cache-control"), Some("no-cache"));
+    let version = env!("CARGO_PKG_VERSION");
+    assert_eq!(page.body, json!(format!(r#"<html lang="en" data-theme="system"><title>李四 · MAA WebUI</title><body data-view="settings" data-name="李四" data-prefix="/lisi" data-version="{version}">"#)));
     assert_eq!(server.get("/lisi/other").status, 404);
+    let root = server.get("/lisi/?lang=en");
+    assert_eq!((root.status, root.header("location")), (302, Some("/lisi/farm?lang=en")));
     let selector = server.get("/");
     assert_eq!((selector.status, selector.header("location")), (302, Some("/lisi/farm")), "one profile: straight to it");
-    assert_eq!(server.get("/?list").status, 200);
+    let listed = server.get("/?list");
+    assert_eq!(listed.status, 200);
+    assert_eq!(listed.body, json!(r#"<html lang="zh-CN"><title>选择实例 · MAA WebUI</title><body data-instances="[{&quot;slug&quot;:&quot;lisi&quot;,&quot;name&quot;:&quot;李四&quot;,&quot;main&quot;:false}]" data-can-add="true">"#));
+    let script = server.get("/static/index-abc123.js");
+    assert_eq!((script.status, script.header("cache-control")), (200, Some("public, max-age=31536000, immutable")));
+    assert_eq!(script.header("content-type"), Some("text/javascript; charset=utf-8"));
+    assert_eq!(server.get("/static/../index.html").status, 404);
 }
 
 #[test]

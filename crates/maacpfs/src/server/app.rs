@@ -11,10 +11,10 @@ use std::{
 use axum::{
     Router,
     body::Bytes,
-    extract::{DefaultBodyLimit, Path as UrlPath, Query, State},
+    extract::{DefaultBodyLimit, Path as UrlPath, Query, RawQuery, State},
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{
-        Html, IntoResponse, Response,
+        IntoResponse, Response,
         sse::{Event as SseEvent, KeepAlive, Sse},
     },
     routing::{get, post},
@@ -29,7 +29,7 @@ use super::{
     guards::{self, Guard},
     install::{self, InstallLock},
     log::Level,
-    names,
+    names, page,
     profile::Profile,
     render, resource,
     run::{self, Start},
@@ -531,44 +531,43 @@ async fn not_found() -> ApiError {
 
 // Pages -----------------------------------------------------------------------------------------------------------
 
-fn shell(app: &App, file: &str) -> Response {
-    let html = app.web.as_ref().and_then(|web| std::fs::read_to_string(web.join(file)).ok()).unwrap_or_else(|| "<!doctype html><meta charset=utf-8><title>MaaCPFS</title><p>The page is not built yet: <code>npm run build</code> in <code>web/</code>.".to_owned());
-    let mut response = Html(html).into_response();
-    response.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(guards::PAGE_CSP));
-    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
-    response
-}
-
-async fn selector_page(State(app): State<Arc<App>>, Query(query): Query<BTreeMap<String, String>>) -> Response {
+async fn selector_page(State(app): State<Arc<App>>, RawQuery(raw): RawQuery, Query(query): Query<BTreeMap<String, String>>, headers: HeaderMap) -> Response {
     let listed = app.listed();
     if listed.len() == 1 && !query.contains_key("list") {
-        let mut response = StatusCode::FOUND.into_response();
-        if let Ok(location) = HeaderValue::from_str(&format!("/{}/farm", listed[0].slug)) {
-            response.headers_mut().insert(header::LOCATION, location);
-        }
-        return response;
+        let kept = raw.map(|raw| format!("?{raw}")).unwrap_or_default();
+        return page::redirect(&format!("/{}/farm{kept}", listed[0].slug));
     }
-    shell(&app, "selector.html")
+    page::selector(&app, &query, &headers)
 }
 
-async fn profile_page(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> Response {
+/// `/<slug>` and `/<slug>/`: to its 一键长草, the query kept.
+async fn profile_root(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, RawQuery(raw): RawQuery) -> Response {
     if app.profile(&slug).is_err() {
         return ApiError::not_found("no such profile").into_response();
     }
-    shell(&app, "index.html")
+    page::redirect(&format!("/{slug}/farm{}", raw.map(|raw| format!("?{raw}")).unwrap_or_default()))
 }
 
-async fn profile_tab(State(app): State<Arc<App>>, UrlPath((slug, tab)): UrlPath<(String, String)>) -> Response {
-    if app.profile(&slug).is_err() || !["farm", "battle", "niuza", "settings"].contains(&tab.as_str()) {
+async fn profile_view(State(app): State<Arc<App>>, UrlPath((slug, view)): UrlPath<(String, String)>, Query(query): Query<BTreeMap<String, String>>) -> Response {
+    let Ok(profile) = app.profile(&slug) else {
+        return ApiError::not_found("no such profile").into_response();
+    };
+    if !["farm", "battle", "niuza", "settings"].contains(&view.as_str()) {
         return ApiError::not_found("not found").into_response();
     }
-    shell(&app, "index.html")
+    let config = profile.store.lock().await.config().clone();
+    page::profile(&app, &slug, &view, &query, &config, &profile.name())
+}
+
+async fn static_file(State(app): State<Arc<App>>, UrlPath(path): UrlPath<String>) -> Response {
+    page::asset(&app, &path)
 }
 
 pub fn router(app: Arc<App>) -> Router {
     let guard = Arc::new(Guard::new(guards::accepted_hosts(&app.settings.host, app.settings.port, &app.settings.allowed_hosts), "allowed_hosts in server.json"));
     Router::new()
         .route("/", get(selector_page))
+        .route("/static/{*path}", get(static_file))
         .route("/api/instances", get(instances).post(add_instance))
         .route("/api/instances/enabled", post(instance_enabled))
         .route("/{slug}/api/state", get(state))
@@ -584,9 +583,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/{slug}/api/stop", post(stop_request))
         .route("/{slug}/api/pause", post(pause_request))
         .route("/{slug}/api/{*rest}", axum::routing::any(not_found))
-        .route("/{slug}", get(profile_page))
-        .route("/{slug}/", get(profile_page))
-        .route("/{slug}/{tab}", get(profile_tab))
+        .route("/{slug}", get(profile_root))
+        .route("/{slug}/", get(profile_root))
+        .route("/{slug}/{view}", get(profile_view))
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(guards::MAX_BODY))
         .layer(axum::middleware::from_fn_with_state(guard, guards::guard))

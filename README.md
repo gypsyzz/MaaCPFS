@@ -35,12 +35,16 @@ MaaCPFS（MAA Cross-Platform Full Stack）是围绕 [MaaCore](https://github.com
 
 ## 编译和测试
 
-需要 Rust 1.88 或更新的版本。
+需要 Rust 1.88 或更新的版本；编译网页需要 Node.js，编译好的网页会打包进程序（没有它程序也能编译，只是网页会提示尚未编译）。
 
 ```sh
+(cd web && npm ci && npm run build)
 cargo build --release
 cargo test --workspace
+(cd web && npm test && npm run check)
 ```
+
+`maacpfs serve`（M3 进行中）在 `http://127.0.0.1:6001/` 提供所有用户的网页；数据目录为 `~/.local/share/maacpfs`（可用 `--data` 指定）。
 
 目前可以直接运行 maa-webui 生成的任务列表（不经过 maa-cli）：
 
