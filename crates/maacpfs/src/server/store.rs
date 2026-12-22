@@ -49,6 +49,17 @@ const LEGACY_KEYS: &[(&str, &[&str])] = &[("static_options", &["cpu_ocr"]), ("ni
 /// Values older versions offered (macOS only): the default instead, on load.
 const LEGACY_VALUES: &[(&str, &str, &[&str])] = &[("connection", "preset", &["PlayCover", "MuMuPro"]), ("instance_options", "touch_mode", &["MacPlayTools"])];
 
+/// Settings that name programs, their arguments or folders programs are loaded from: only this machine may change them
+/// (SPEC 4.3: commands and paths are never settable from the remote page). `connection.adb_path` could be typed in the
+/// page from the start and still can on Linux and macOS (SPEC 15).
+const OWNER_SETTINGS: &[(&str, &str)] = &[("emulator", "program"), ("emulator", "args"), ("emulator", "mumu_path"), ("emulator", "ld_path")];
+
+/// The first of those settings two configs differ in, as `section.key`.
+pub fn owner_change(before: &Value, after: &Value, windows: bool) -> Option<String> {
+    let adb: &[(&str, &str)] = if windows { &[("connection", "adb_path")] } else { &[] };
+    OWNER_SETTINGS.iter().chain(adb).find(|(section, key)| before[*section][*key] != after[*section][*key]).map(|(section, key)| format!("{section}.{key}"))
+}
+
 pub fn is_task_type(kind: &str) -> bool {
     TASK_TYPES.contains(&kind) || OWN_TASK_TYPES.contains(&kind)
 }

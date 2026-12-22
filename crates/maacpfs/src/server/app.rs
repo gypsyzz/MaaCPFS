@@ -509,7 +509,7 @@ async fn get_config(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>)
     Ok(axum::Json(profile.store.lock().await.config_doc()).into_response())
 }
 
-async fn put_config(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {
+async fn put_config(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, peer: Option<axum::Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>, headers: HeaderMap, bytes: Bytes) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     let body = body(&bytes)?;
     doc::object(&body, "", Some(&["config", "rev"]), &["config"])?;
@@ -525,6 +525,13 @@ async fn put_config(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>,
         container::check_change(&app, &profile, name).await?;
     }
     let mut store = profile.store.lock().await;
+    // Programs and their folders only from this machine, whoever is logged in (SPEC 4.3).
+    if !auth::is_local(peer.map(|peer| peer.0.0), host_of(&headers))
+        && let Ok(merged) = store::merge_config(store.config(), &body["config"])
+        && let Some(path) = store::owner_change(store.config(), &merged, cfg!(windows))
+    {
+        return Err(ApiError::new(403, format!("{path} can only be changed on the computer MaaCPFS runs on")).code("local_only").field(path));
+    }
     let change = store.update_config(&body["config"], rev, true)?;
     let answer = store.config_doc();
     drop(store);
@@ -1028,7 +1035,8 @@ async fn emulators(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) 
     let mut listed = Vec::new();
     for one in found {
         let ready = match &one.adb {
-            Some(adb) => emulator::adb_devices(&device::run(adb, &["devices"]).await.text()),
+            // adb lists every device it knows: a phone on USB is not this emulator.
+            Some(adb) => emulator::adb_devices(&device::run(adb, &["devices"]).await.text()).into_iter().filter(|address| emulator::is_emulator_address(address)).collect(),
             None => Vec::new(),
         };
         let adb_listed = !ready.is_empty();

@@ -7,7 +7,7 @@
   // config is taken (a `reload`), never while the reader types.
   import {onMount, tick, untrack} from "svelte";
   import {errorText, get, post} from "../../lib/api";
-  import {WINDOW_METHODS, addressPlaceholderKey, connectionConfigs, emulatorPatch, extrasKind, presetChoices, presetHelpKey} from "../../lib/device";
+  import {WINDOW_METHODS, addressPlaceholderKey, connectionConfigs, emulatorPatch, extrasKind, onThisMachine, presetChoices, presetHelpKey} from "../../lib/device";
   import {formatTime, lang, setLang, t} from "../../lib/i18n.svelte";
   import {nextId} from "../../lib/ids";
   import type {LogStore} from "../../lib/log";
@@ -101,6 +101,10 @@
     preset = "ADB";
     configName = found.config;
   }
+
+  // Programs and folders are changed on the computer itself only (SPEC 4.3).
+  const owner = onThisMachine(location.hostname);
+  const LOCAL_ONLY = "settings.local_only";
 
   // 设置 → 模拟器: its switches need its program.
   const emulatorSet = $derived(String(value("emulator.program") ?? "").trim() !== "");
@@ -578,8 +582,8 @@
   </select>
 {/snippet}
 
-{#snippet text(path: string, id: string, placeholderKey?: string)}
-  <input type="text" class="input" {id} value={value(path) ?? ""} autocomplete="off" spellcheck="false" placeholder={placeholderKey ? t(placeholderKey) : undefined} oninput={(event) => set(path, event.currentTarget.value)} />
+{#snippet text(path: string, id: string, placeholderKey?: string, disabled: boolean = false)}
+  <input type="text" class="input" {id} {disabled} value={value(path) ?? ""} autocomplete="off" spellcheck="false" placeholder={placeholderKey ? t(placeholderKey) : undefined} oninput={(event) => set(path, event.currentTarget.value)} />
 {/snippet}
 
 {#snippet releaseNotes(release: any)}
@@ -663,8 +667,8 @@
           <Row path="connection.address" labelKey="settings.connection.address" error={errors["connection.address"]}>
             {#snippet children(id)}{@render text("connection.address", id, addressPlaceholderKey(preset))}{/snippet}
           </Row>
-          <Row path="connection.adb_path" labelKey="settings.connection.adb_path" error={errors["connection.adb_path"]}>
-            {#snippet children(id)}{@render text("connection.adb_path", id)}{/snippet}
+          <Row path="connection.adb_path" labelKey="settings.connection.adb_path" helpKey={runState.system === "windows" && !owner ? LOCAL_ONLY : undefined} error={errors["connection.adb_path"]}>
+            {#snippet children(id)}{@render text("connection.adb_path", id, undefined, runState.system === "windows" && !owner)}{/snippet}
           </Row>
           <Row path="connection.config" labelKey="settings.connection.config" helpKey="settings.connection.config_help" error={errors["connection.config"]}>
             {#snippet children(id)}{@render select("connection.config", [{value: "", key: "settings.connection.config_auto"}, ...connectionConfigs(runState.system, configName).map((option: string) => ({value: option, text: option}))], id, (next) => (configName = next))}{/snippet}
@@ -672,8 +676,8 @@
           {#if extrasKind(runState.system, configName) === "mumu"}
             <Check path="emulator.mumu_extras" labelKey="settings.emulator.mumu_extras" helpKey="settings.emulator.mumu_extras_help" checked={value("emulator.mumu_extras") === true} error={errors["emulator.mumu_extras"]} onchange={(checked) => set("emulator.mumu_extras", checked)} />
             {#if value("emulator.mumu_extras") === true}
-              <Row path="emulator.mumu_path" labelKey="settings.emulator.mumu_path" error={errors["emulator.mumu_path"]}>
-                {#snippet children(id)}{@render text("emulator.mumu_path", id, "settings.emulator.path_placeholder")}{/snippet}
+              <Row path="emulator.mumu_path" labelKey="settings.emulator.mumu_path" helpKey={owner ? undefined : LOCAL_ONLY} error={errors["emulator.mumu_path"]}>
+                {#snippet children(id)}{@render text("emulator.mumu_path", id, "settings.emulator.path_placeholder", !owner)}{/snippet}
               </Row>
               <Check path="emulator.mumu_bridge" labelKey="settings.emulator.mumu_bridge" helpKey="settings.emulator.mumu_bridge_help" checked={value("emulator.mumu_bridge") === true} error={errors["emulator.mumu_bridge"]} onchange={(checked) => set("emulator.mumu_bridge", checked)} />
               {#if value("emulator.mumu_bridge") === true}
@@ -685,8 +689,8 @@
           {:else if extrasKind(runState.system, configName) === "ld"}
             <Check path="emulator.ld_extras" labelKey="settings.emulator.ld_extras" helpKey="settings.emulator.ld_extras_help" checked={value("emulator.ld_extras") === true} error={errors["emulator.ld_extras"]} onchange={(checked) => set("emulator.ld_extras", checked)} />
             {#if value("emulator.ld_extras") === true}
-              <Row path="emulator.ld_path" labelKey="settings.emulator.ld_path" error={errors["emulator.ld_path"]}>
-                {#snippet children(id)}{@render text("emulator.ld_path", id, "settings.emulator.path_placeholder")}{/snippet}
+              <Row path="emulator.ld_path" labelKey="settings.emulator.ld_path" helpKey={owner ? undefined : LOCAL_ONLY} error={errors["emulator.ld_path"]}>
+                {#snippet children(id)}{@render text("emulator.ld_path", id, "settings.emulator.path_placeholder", !owner)}{/snippet}
               </Row>
               <Row path="emulator.ld_index" labelKey="settings.emulator.index" error={errors["emulator.ld_index"]}>
                 {#snippet children(id)}<input type="number" class="input input-number" {id} min="0" max="1023" step="1" value={value("emulator.ld_index") === null || value("emulator.ld_index") === undefined ? "" : String(value("emulator.ld_index"))} placeholder={t("settings.emulator.ld_index_placeholder")} inputmode="numeric" oninput={ldIndexInput} />{/snippet}
@@ -702,7 +706,7 @@
           {/if}
           <div class="section-actions">
             <button type="button" class="btn" disabled={testing} onclick={testConnection}><Icon name="check" size={14} /><span>{t("btn.test_connection")}</span></button>
-            {#if runState.system === "windows" && preset !== "PC"}<button type="button" class="btn" disabled={finding} onclick={findEmulators}><Icon name="search" size={14} /><span>{t(finding ? "settings.connection.finding" : "btn.find_emulators")}</span></button>{/if}
+            {#if runState.system === "windows" && owner && preset !== "PC"}<button type="button" class="btn" disabled={finding} onclick={findEmulators}><Icon name="search" size={14} /><span>{t(finding ? "settings.connection.finding" : "btn.find_emulators")}</span></button>{/if}
           </div>
           {#if emulators}
             <div class="found-emulators" aria-live="polite">
@@ -743,11 +747,11 @@
         {#if runState.system === "windows"}
           <!-- 设置 → 模拟器 (SPEC 5.3, the GUI's 启动设置): its program, started before a run and closed after, by the same switches as a container. -->
           <Section key="emulator">
-            <Row path="emulator.program" labelKey="settings.emulator.program" helpKey="settings.emulator.program_help" error={errors["emulator.program"]}>
-              {#snippet children(id)}{@render text("emulator.program", id, "settings.emulator.program_placeholder")}{/snippet}
+            <Row path="emulator.program" labelKey="settings.emulator.program" helpKey={owner ? "settings.emulator.program_help" : LOCAL_ONLY} error={errors["emulator.program"]}>
+              {#snippet children(id)}{@render text("emulator.program", id, "settings.emulator.program_placeholder", !owner)}{/snippet}
             </Row>
             <Row path="emulator.args" labelKey="settings.emulator.args" error={errors["emulator.args"]}>
-              {#snippet children(id)}{@render text("emulator.args", id, "settings.emulator.args_placeholder")}{/snippet}
+              {#snippet children(id)}{@render text("emulator.args", id, "settings.emulator.args_placeholder", !owner)}{/snippet}
             </Row>
             <Row path="emulator.wait_seconds" labelKey="settings.emulator.wait" error={errors["emulator.wait_seconds"]}>
               {#snippet children(id)}<input type="number" class="input input-number" {id} min="10" max="900" step="1" value={String(value("emulator.wait_seconds") ?? 120)} inputmode="numeric" oninput={wholeInput("emulator.wait_seconds", 10, 900)} />{/snippet}

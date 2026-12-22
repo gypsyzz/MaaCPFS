@@ -1658,3 +1658,33 @@ fn the_windows_packages_update_themselves() {
     let progress = selfupdate::progress(&data);
     assert_eq!((progress["status"].clone(), progress["step"].clone()), (json!("running"), json!("restart")), "{progress}");
 }
+
+/// SPEC 4.3: programs, their arguments and folders are set on the computer itself, never from another device.
+#[test]
+fn programs_are_set_on_this_machine_only() {
+    let server = start_custom("http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| {
+        let port = settings.port;
+        settings.allowed_hosts.push(format!("maa.example:{port}"));
+    });
+    let port: u16 = server.base.rsplit(':').next().unwrap().parse().unwrap();
+    let slug = server.add("张三");
+    let path = format!("/{slug}/api/config");
+    let remote = |config: Value| {
+        let rev = server.get(&path).body["rev"].clone();
+        let (status, _, body) = from_another_device(port, "PUT", &path, None, Some(&json!({"config": config, "rev": rev}).to_string()));
+        (status, serde_json::from_str::<Value>(&body).unwrap_or(Value::Null))
+    };
+    for key in ["program", "args", "mumu_path", "ld_path"] {
+        let (status, body) = remote(json!({"emulator": {key: "\\\\elsewhere\\share\\x.exe"}}));
+        assert_eq!((status, body["code"].clone(), body["field"].clone()), (403, json!("local_only"), json!(format!("emulator.{key}"))), "{body}");
+    }
+    // Together with an allowed change nothing is saved.
+    assert_eq!(remote(json!({"emulator": {"program": "x.exe"}, "ui": {"theme": "dark"}})).0, 403);
+    let stored = server.get(&path).body["config"].clone();
+    assert_eq!((stored["emulator"]["program"].clone(), stored["ui"]["theme"].clone()), (json!(""), json!("system")));
+
+    // On this machine; afterwards another device changes the rest, with the program sent back as it is.
+    assert_eq!(server.send("PUT", &path, json!({"config": {"emulator": {"program": "C:\\MuMu\\MuMuNxMain.exe"}}, "rev": server.get(&path).body["rev"]})).status, 200);
+    let (status, body) = remote(json!({"emulator": {"program": "C:\\MuMu\\MuMuNxMain.exe", "wait_seconds": 90}, "ui": {"theme": "dark"}}));
+    assert_eq!((status, body["config"]["emulator"]["wait_seconds"].clone()), (200, json!(90)), "{body}");
+}

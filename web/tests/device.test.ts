@@ -4,7 +4,7 @@
 import assert from "./assert";
 import {test} from "vitest";
 
-import {CONTAINER_PROBLEMS, addressPlaceholderKey, connectionConfigs, containerChoices, emulatorPatch, extrasKind, postActions, presetChoices, presetHelpKey} from "../src/lib/device";
+import {CONTAINER_PROBLEMS, addressPlaceholderKey, connectionConfigs, containerChoices, emulatorPatch, extrasKind, onThisMachine, postActions, presetChoices, presetHelpKey} from "../src/lib/device";
 
 test("with the preset Waydroid the page says that the address may stay empty", () => {
   assert.equal(addressPlaceholderKey("ADB"), "settings.connection.address_placeholder");
@@ -91,4 +91,9 @@ test("the presets per system: Waydroid on Linux, the game's Windows client on Wi
   assert.deepEqual(presetChoices("windows", "ADB"), ["ADB", "PC"]);
   assert.deepEqual(presetChoices("windows", "Waydroid"), ["ADB", "PC", "Waydroid"]);
   assert.equal(presetHelpKey("PC"), "settings.connection.preset_help_pc");
+});
+
+test("programs and folders are settable on the computer itself only", () => {
+  for (const name of ["localhost", "127.0.0.1", "127.0.1.1", "[::1]"]) assert.equal(onThisMachine(name), true, name);
+  for (const name of ["192.168.1.121", "maa.example", "127.0.0.1.example.com"]) assert.equal(onThisMachine(name), false, name);
 });

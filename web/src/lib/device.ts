@@ -8,6 +8,12 @@ export function addressPlaceholderKey(preset) {
   return preset === "Waydroid" ? "settings.connection.address_placeholder_waydroid" : "settings.connection.address_placeholder";
 }
 
+// Whether the page is open on the computer the server runs on. Programs and folders are settable only there; the server
+// refuses them from elsewhere (SPEC 4.3), this only greys the fields.
+export function onThisMachine(hostname: string) {
+  return hostname === "localhost" || hostname === "[::1]" || /^127(\.\d+){3}$/.test(hostname);
+}
+
 // The preset's help line.
 export function presetHelpKey(preset) {
   if (preset === "PC") return "settings.connection.preset_help_pc";

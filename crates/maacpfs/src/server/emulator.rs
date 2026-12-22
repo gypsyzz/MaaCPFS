@@ -171,6 +171,21 @@ pub fn adb_devices(output: &str) -> Vec<String> {
     output.lines().skip_while(|line| !line.starts_with("List of devices")).skip(1).filter_map(|line| line.split_once('\t')).filter(|(_, state)| state.trim() == "device").map(|(serial, _)| serial.trim().to_owned()).collect()
 }
 
+/// Whether a device adb lists can be an emulator of this machine: a phone on USB or an address elsewhere is not.
+pub fn is_emulator_address(address: &str) -> bool {
+    local_port(address).is_some()
+}
+
+/// The adb port on this machine an address stands for: of a loopback address, or of `emulator-<console port>`, whose
+/// adb port is the next one.
+pub fn local_port(address: &str) -> Option<u16> {
+    if let Some(console) = address.strip_prefix("emulator-") {
+        return console.parse::<u16>().ok()?.checked_add(1);
+    }
+    let (host, port) = address.rsplit_once(':')?;
+    matches!(host, "127.0.0.1" | "localhost").then(|| port.parse().ok()).flatten()
+}
+
 /// The process that listens on a local port, from `netstat -ano -p TCP`.
 pub fn listening_pid(netstat: &str, port: u16) -> Option<u32> {
     netstat.lines().map(str::split_whitespace).find_map(|mut words| {
@@ -293,33 +308,6 @@ pub fn window_test(config: &Value) -> Value {
     json!({"ok": elevated && !found.is_empty() && cfg!(windows), "steps": steps})
 }
 
-/// The words of the emulator's extra arguments: split at spaces, a quoted part kept whole.
-pub fn arguments(text: &str) -> Vec<String> {
-    let (mut words, mut word, mut quoted, mut any) = (Vec::new(), String::new(), false, false);
-    for character in text.chars() {
-        match character {
-            '"' => {
-                quoted = !quoted;
-                any = true;
-            }
-            ' ' | '\t' if !quoted => {
-                if any {
-                    words.push(std::mem::take(&mut word));
-                    any = false;
-                }
-            }
-            other => {
-                word.push(other);
-                any = true;
-            }
-        }
-    }
-    if any {
-        words.push(word);
-    }
-    words
-}
-
 /// The emulator a profile's settings name: by its connection config, else by its program's file name.
 pub fn emulator_of(config: &Value) -> Option<Emulator> {
     Emulator::from_config(config["connection"]["config"].as_str().unwrap_or_default()).or_else(|| {
@@ -347,9 +335,12 @@ pub async fn prepare(profile: &super::profile::Profile, config: &Value) -> Resul
     if program.is_empty() {
         return Err(Failure::Failed("the emulator's program is not set".into()));
     }
-    let extra = arguments(config["emulator"]["args"].as_str().unwrap_or_default());
+    let extra = config["emulator"]["args"].as_str().unwrap_or_default().trim().to_owned();
     profile.say(Level::Info, &format!("emulator: not answering; starting {program}"));
-    system::start(Path::new(&program), &extra).map_err(|error| Failure::Failed(format!("cannot start {program}: {error}")))?;
+    // Off the async threads: Windows may ask for administrator rights first.
+    let starting = program.clone();
+    let started = until(profile, tokio::task::spawn_blocking(move || system::start(Path::new(&starting), &extra))).await?;
+    started.map_err(std::io::Error::other).and_then(|started| started).map_err(|error| Failure::Failed(format!("cannot start {program}: {error}")))?;
     let wait = config["emulator"]["wait_seconds"].as_u64().unwrap_or(120);
     profile.say(Level::Info, &format!("emulator: waiting for Android to boot (at most {wait} s)"));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(wait);
@@ -388,12 +379,15 @@ pub async fn stop(config: &Value) -> Result<Option<String>, String> {
             }
         }
     }
-    let title = game_window_title(config["client_type"].as_str().unwrap_or("Official"));
-    let mumu_title = format!("{title} - MuMu模拟器");
-    if let Some(pid) = system::close_window_of(&[&mumu_title, "BlueStacks App Player", "BlueStacks"]) {
+    // Only this emulator's window: another one may be running for somebody else.
+    if emulator == Some(Emulator::BlueStacks)
+        && let Some(pid) = system::close_window_of(&["BlueStacks App Player", "BlueStacks"])
+    {
         return Ok(Some(format!("its window was asked to close (process {pid})")));
     }
-    let port = address.rsplit_once(':').and_then(|(_, port)| port.parse::<u16>().ok()).unwrap_or(5555);
+    let Some(port) = local_port(&address) else {
+        return Err(format!("the emulator could not be stopped: {address} is not an address of this machine"));
+    };
     let netstat = super::device::run(Path::new("netstat"), &["-ano", "-p", "TCP"]).await;
     match listening_pid(&netstat.text(), port) {
         Some(pid) if system::kill(pid) => Ok(Some(format!("the process listening on port {port} ({pid}) was ended"))),
@@ -555,13 +549,17 @@ mod system {
         }
     }
 
-    /// Starts a program or a shortcut (`.lnk`) apart from this one, as Explorer would, through `cmd /C start`.
-    pub fn start(program: &std::path::Path, arguments: &[String]) -> std::io::Result<()> {
-        use std::os::windows::process::CommandExt;
-        let mut command = std::process::Command::new("cmd");
-        command.args(["/C", "start", "\"\""]).arg(program).args(arguments).creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
-        command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
-        command.spawn().map(drop)
+    /// Opens a program or a shortcut (`.lnk`) with its arguments as typed, as Explorer does (MAA's GUI too): no command
+    /// line of `cmd`, whose quoting and special characters are its own.
+    pub fn start(program: &std::path::Path, arguments: &str) -> std::io::Result<()> {
+        use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+        let file: Vec<u16> = program.as_os_str().encode_wide().chain([0]).collect();
+        let words: Vec<u16> = arguments.encode_utf16().chain([0]).collect();
+        let folder: Vec<u16> = program.parent().unwrap_or(program).as_os_str().encode_wide().chain([0]).collect();
+        // Above 32: started; else an error number of its own.
+        let answer = unsafe { ShellExecuteW(std::ptr::null_mut(), std::ptr::null(), file.as_ptr(), words.as_ptr(), folder.as_ptr(), SW_SHOWNORMAL) } as usize;
+        if answer > 32 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
     }
 
     pub fn kill(pid: u32) -> bool {
@@ -597,7 +595,7 @@ mod system {
         Vec::new()
     }
 
-    pub fn start(_program: &std::path::Path, _arguments: &[String]) -> std::io::Result<()> {
+    pub fn start(_program: &std::path::Path, _arguments: &str) -> std::io::Result<()> {
         Err(std::io::Error::other("emulators are started on Windows only"))
     }
 
@@ -660,6 +658,8 @@ mod tests {
         let netstat = "\nActive Connections\n\n  Proto  Local Address          Foreign Address        State           PID\n  TCP    0.0.0.0:135            0.0.0.0:0              LISTENING       1072\n  TCP    127.0.0.1:16384        0.0.0.0:0              LISTENING       9120\n  TCP    127.0.0.1:16384        127.0.0.1:50212        ESTABLISHED     9120\n";
         assert_eq!(listening_pid(netstat, 16384), Some(9120));
         assert_eq!(listening_pid(netstat, 5555), None);
+        assert_eq!((local_port("127.0.0.1:16384"), local_port("emulator-5554")), (Some(16384), Some(5555)));
+        assert_eq!((local_port("192.168.1.20:5555"), local_port("NX809J0123")), (None, None), "a device elsewhere, a phone on USB");
         assert_eq!(ldplayer_pid("0,LDPlayer,0,0,0,-1,-1\n1,LDPlayer-1,1312,2080,1,6788,7012,960,540,240\n", 1), Some(6788));
         let conf = "bst.installed_images=\"Rvc64,Pie64\"\nbst.instance.Rvc64.status.adb_port=\"5625\"\nbst.instance.Pie64.status.adb_port=\"5635\"\n";
         assert_eq!(bluestacks_address(conf, None), Some("127.0.0.1:5625".into()));
@@ -667,10 +667,7 @@ mod tests {
     }
 
     #[test]
-    fn the_emulator_program_and_its_arguments() {
-        assert_eq!(arguments(r#"-v 1 --title "My MuMu"  x"#), ["-v", "1", "--title", "My MuMu", "x"]);
-        assert_eq!(arguments("\"\""), [""], "a quoted empty word");
-        assert!(arguments("   ").is_empty());
+    fn the_emulator_of_the_settings() {
         assert_eq!(emulator_of(&json!({"connection": {"config": "General"}, "emulator": {"program": "D:\\LDPlayer9\\dnplayer.exe"}})), Some(Emulator::LDPlayer));
         assert_eq!(emulator_of(&json!({"connection": {"config": "Nox"}, "emulator": {"program": ""}})), Some(Emulator::Nox));
         assert_eq!(emulator_of(&json!({"connection": {"config": "General"}, "emulator": {"program": "C:\\x\\game.lnk"}})), None);

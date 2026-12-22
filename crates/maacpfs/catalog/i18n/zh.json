@@ -574,5 +574,6 @@
   "settings.emulator.start_help": "一键长草、单项运行和牛杂开始前，如果设备没有响应就启动模拟器，并等待 Android 启动完成。更新不会启动模拟器。",
   "settings.emulator.stop": "运行结束后关闭模拟器",
   "settings.emulator.stop_help": "运行结束后等待设定的分钟数；期间没有新的运行，就用模拟器自己的控制台关闭这个实例（蓝叠等关闭其窗口）。定时任务即将开始时保持运行。",
-  "post_action.exit_emulator": "退出模拟器"
+  "post_action.exit_emulator": "退出模拟器",
+  "settings.local_only": "只能在运行 MaaCPFS 的电脑上修改。"
 }
