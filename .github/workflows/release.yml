@@ -133,8 +133,9 @@ jobs:
           name: windows-${{ matrix.arch }}
           path: packages/*
 
+  # On the Intel machine, which builds for both: GitHub often has no Apple Silicon one free.
   macos:
-    runs-on: macos-15
+    runs-on: macos-15-intel
     timeout-minutes: 90
     env:
       TARGET: target/universal-apple-darwin/release
@@ -194,7 +195,26 @@ jobs:
       - uses: actions/upload-artifact@v7
         if: always()
         with:
-          name: check-macos
+          name: check-macos-intel
+          path: check/
+
+  # The same check on Apple Silicon. The release does not wait for it: it may find no machine.
+  macos-arm64-check:
+    needs: macos
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: macos-universal
+          path: packages
+      - name: It runs, installs MaaCore and loads it
+        run: packaging/macos/check.sh packages/*.dmg
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: check-macos-arm64
           path: check/
 
   release:
