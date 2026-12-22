@@ -39,11 +39,16 @@ impl Answer {
 }
 
 fn start() -> Server {
+    start_with(false)
+}
+
+/// `touch`: the screenshot panel's input allowed (server.json).
+fn start_with(touch: bool) -> Server {
     let data = tempfile::tempdir().unwrap();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     listener.set_nonblocking(true).unwrap();
-    let settings = ServerSettings { host: "127.0.0.1".into(), port, ..ServerSettings::default() };
+    let settings = ServerSettings { host: "127.0.0.1".into(), port, touch, ..ServerSettings::default() };
     // Small shells of the page, so the tests do not depend on a build of web/.
     let web = data.path().join("web");
     std::fs::create_dir_all(web.join("static")).unwrap();
@@ -597,4 +602,56 @@ fn timers_start_the_list() {
     server.tick(&minute(6));
     assert_eq!(lines(&format!("info timer {}: the update has ended; starting the task queue", hhmm(&sixth))), 1, "{:?}", server.log_texts(&slug));
     assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0);
+}
+
+/// A stand-in for adb: a device at any address, a 1280x720 picture, input written to `input.log` beside it.
+#[cfg(unix)]
+fn fake_adb(folder: &std::path::Path) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    png.extend(1280u32.to_be_bytes());
+    png.extend(720u32.to_be_bytes());
+    std::fs::write(folder.join("shot.png"), png).unwrap();
+    let script =
+        format!("#!/bin/sh\ncd '{}'\n[ \"$1\" = -s ] && shift 2\ncase \"$1\" in\n  connect) echo \"connected to $2\";;\n  get-state) echo device;;\n  exec-out) cat shot.png;;\n  shell) shift; if [ \"$1\" = getprop ]; then echo 1; else echo \"$@\" >> input.log; fi;;\nesac\n", folder.display());
+    let adb = folder.join("adb");
+    std::fs::write(&adb, script).unwrap();
+    std::fs::set_permissions(&adb, std::fs::Permissions::from_mode(0o755)).unwrap();
+    adb
+}
+
+#[cfg(unix)]
+#[test]
+fn the_device_through_adb() {
+    for touch in [false, true] {
+        let server = start_with(touch);
+        let slug = server.add("张三");
+        let folder = tempfile::tempdir().unwrap();
+        let adb = fake_adb(folder.path());
+        let config = server.get(&format!("/{slug}/api/config")).body;
+        server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"connection": {"adb_path": adb, "address": "127.0.0.1:16384"}}, "rev": config["rev"]}));
+        let tap = json!({"action": "tap", "x": 100, "y": 200});
+        if !touch {
+            let refused = server.send("POST", &format!("/{slug}/api/touch"), tap.clone());
+            assert_eq!(refused.status, 403);
+            assert_eq!(server.get(&format!("/{slug}/api/state")).body["touch"], false);
+            continue;
+        }
+        let tested = server.send("POST", &format!("/{slug}/api/connection/test"), json!({}));
+        assert_eq!(tested.body["ok"], true, "{}", tested.body);
+        let names: Vec<&str> = tested.body["steps"].as_array().unwrap().iter().map(|step| step["name"].as_str().unwrap()).collect();
+        assert_eq!(names, ["adb", "connect", "device", "boot_completed"]);
+        assert_eq!(server.get(&format!("/{slug}/api/state")).body["setup_hint"], false, "a test that succeeds ends the hint");
+        assert_eq!(server.send("POST", &format!("/{slug}/api/touch"), tap.clone()).status, 409, "no picture yet");
+        let shot = server.get(&format!("/{slug}/api/screenshot.png"));
+        assert_eq!((shot.status, shot.header("content-type"), shot.header("cache-control")), (200, Some("image/png"), Some("no-store")));
+        assert_eq!(server.send("POST", &format!("/{slug}/api/touch"), tap).body, json!({"ok": true}));
+        assert_eq!(server.send("POST", &format!("/{slug}/api/touch"), json!({"action": "tap", "x": 1280, "y": 0})).body["field"], "x");
+        assert_eq!(server.send("POST", &format!("/{slug}/api/touch"), json!({"action": "key", "key": "back"})).status, 200);
+        assert_eq!(std::fs::read_to_string(folder.path().join("input.log")).unwrap(), "input tap 100 200\ninput keyevent 4\n");
+        let config = server.get(&format!("/{slug}/api/config")).body;
+        server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"connection": {"adb_path": "/nowhere/adb"}}, "rev": config["rev"]}));
+        let missing = server.send("POST", &format!("/{slug}/api/connection/test"), json!({}));
+        assert_eq!(missing.body, json!({"ok": false, "steps": [{"name": "adb", "ok": false, "detail": "/nowhere/adb not found"}]}));
+    }
 }

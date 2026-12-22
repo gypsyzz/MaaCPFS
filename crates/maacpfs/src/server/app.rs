@@ -24,7 +24,7 @@ use tokio_stream::{Stream, StreamExt, wrappers::BroadcastStream};
 
 use super::{
     catalog::Catalog,
-    doc,
+    device, doc,
     error::{ApiError, ApiResult},
     guards::{self, Guard},
     install::{self, InstallLock},
@@ -47,11 +47,13 @@ pub struct ServerSettings {
     pub allowed_hosts: Vec<String>,
     /// The profile listed first (maa-webui's main instance, after `migrate`).
     pub main: Option<String>,
+    /// Taps, swipes and the back key from the screenshot panel (maa-webui's `MAA_WEBUI_TOUCH`), for every profile.
+    pub touch: bool,
 }
 
 impl Default for ServerSettings {
     fn default() -> Self {
-        Self { host: "127.0.0.1".into(), port: 6001, allowed_hosts: Vec::new(), main: None }
+        Self { host: "127.0.0.1".into(), port: 6001, allowed_hosts: Vec::new(), main: None, touch: false }
     }
 }
 
@@ -67,6 +69,7 @@ impl ServerSettings {
             }
             settings.allowed_hosts = stored["allowed_hosts"].as_array().into_iter().flatten().filter_map(|host| host.as_str().map(str::to_owned)).collect();
             settings.main = stored["main"].as_str().map(str::to_owned);
+            settings.touch = stored["touch"] == true;
         }
         settings
     }
@@ -168,7 +171,7 @@ impl App {
             "maa_update_failed": false,
             "webui_latest": null,
             "container": {"configured": false, "stop_at": null},
-            "touch": false,
+            "touch": self.settings.touch,
             "enabled": state.timers_enabled(),
             "setup_hint": state.setup_hint(),
         })
@@ -527,6 +530,46 @@ async fn pause_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<Strin
     Ok(axum::Json(run::pause(&profile, paused).await?).into_response())
 }
 
+// The device ----------------------------------------------------------------------------------------------------
+
+async fn connection_test(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    let config = profile.store.lock().await.config().clone();
+    let result = device::test(&config).await;
+    if result["ok"] == true {
+        end_setup_hint(&profile);
+    }
+    Ok(axum::Json(result).into_response())
+}
+
+async fn screenshot(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    let config = profile.store.lock().await.config().clone();
+    let png = profile.shots.lock().await.capture(&config).await?;
+    let mut response = png.into_response();
+    response.headers_mut().insert(header::CONTENT_TYPE, HeaderValue::from_static("image/png"));
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(response)
+}
+
+/// 9.3: a tap, a swipe or the back key, never while a task runs unless it is paused.
+async fn touch(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    if !app.settings.touch {
+        return Err(ApiError::new(403, "touch input is off; set \"touch\": true in server.json to allow it"));
+    }
+    let run = profile.run_object();
+    if run["state"] != "idle" && run["kind"] != "update" && run["paused"] != true {
+        return Err(ApiError::conflict("a task is running; touch input is possible again when it has ended or is paused"));
+    }
+    let body = body(&bytes)?;
+    let config = profile.store.lock().await.config().clone();
+    let mut shots = profile.shots.lock().await;
+    let words = device::input_words(&body, shots.size)?;
+    shots.input(&config, &words).await?;
+    Ok(axum::Json(json!({"ok": true})).into_response())
+}
+
 async fn not_found() -> ApiError {
     ApiError::not_found("not found")
 }
@@ -585,6 +628,9 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/{slug}/api/run", post(run_request))
         .route("/{slug}/api/stop", post(stop_request))
         .route("/{slug}/api/pause", post(pause_request))
+        .route("/{slug}/api/connection/test", post(connection_test))
+        .route("/{slug}/api/screenshot.png", get(screenshot))
+        .route("/{slug}/api/touch", post(touch))
         .route("/{slug}/api/{*rest}", axum::routing::any(not_found))
         .route("/{slug}", get(profile_root))
         .route("/{slug}/", get(profile_root))

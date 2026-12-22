@@ -132,6 +132,8 @@ pub struct Profile {
     pub depot: StdMutex<super::facts::Depot>,
     /// The recruitment permits (`permits.json`).
     pub permits: StdMutex<super::facts::Permits>,
+    /// The screenshot panel's pictures and input.
+    pub shots: Mutex<super::device::Shots>,
     /// A timer waiting for an update: its time and until when it waits.
     pub deferred: StdMutex<Option<(String, jiff::ZonedDateTime)>>,
     /// The run while one is active (`run.rs`).
@@ -165,6 +167,7 @@ impl Profile {
             depot: StdMutex::new(depot),
             permits: StdMutex::new(permits),
             deferred: StdMutex::new(None),
+            shots: Mutex::new(super::device::Shots::default()),
             active: StdMutex::new(None),
             events,
         });

@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod catalog;
+pub mod device;
 pub mod doc;
 pub mod error;
 pub mod facts;
