@@ -1,0 +1,45 @@
+{
+  "type": "ParadoxCopilot",
+  "label": {
+    "zh": "悖论模拟",
+    "en": "Paradox Simulation"
+  },
+  "help": {
+    "zh": "这个功能已移到「自动战斗」页 →「悖论模拟」。这个任务照旧运行，但不能再在这里修改；不需要时从列表中删除。",
+    "en": "This now lives in the Auto battle tab → Paradox Simulation. This task still runs, but can no longer be edited here; remove it from the list when it is not needed."
+  },
+  "addable": false,
+  "defaults": {},
+  "fields": [
+    {
+      "key": "filename",
+      "kind": "string",
+      "label": {
+        "zh": "作业文件",
+        "en": "Job file"
+      },
+      "help": {
+        "zh": "作业 JSON 文件路径，绝对、相对路径均可；相对路径相对于 maa-cli 配置目录下的 paradoxcopilot 子目录。\n与 ｢作业列表｣ 二选一。",
+        "en": "Path of the job JSON file, absolute or relative; a relative path is resolved against the paradoxcopilot folder in the maa-cli config directory.\nUse either this or the job list."
+      },
+      "tab": "general",
+      "default": "",
+      "omit": "empty"
+    },
+    {
+      "key": "list",
+      "kind": "readonly",
+      "label": {
+        "zh": "作业列表",
+        "en": "Job List"
+      },
+      "help": {
+        "zh": "作业列表，与 ｢作业文件｣ 二选一：每项为一个作业文件。",
+        "en": "Job list, used instead of the job file: one job file each."
+      },
+      "tab": "general",
+      "default": null,
+      "omit": "empty"
+    }
+  ]
+}

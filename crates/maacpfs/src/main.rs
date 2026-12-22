@@ -50,6 +50,21 @@ enum Command {
     },
     /// The version of a MaaCore library and the number of our patch in it.
     Core { library: PathBuf },
+    /// The server: every profile's page and API, the user selector at `/`.
+    Serve {
+        /// The data folder (profiles, settings, logs); default: the system's place for it.
+        #[arg(long)]
+        data: Option<PathBuf>,
+        /// The address to listen on, instead of the one in `server.json` (default 127.0.0.1).
+        #[arg(long)]
+        host: Option<String>,
+        /// The port, instead of the one in `server.json` (default 6001).
+        #[arg(long)]
+        port: Option<u16>,
+        /// The page's built files (`web/dist`).
+        #[arg(long)]
+        web: Option<PathBuf>,
+    },
 }
 
 fn main() -> Result<ExitCode> {
@@ -59,6 +74,11 @@ fn main() -> Result<ExitCode> {
         Command::Core { library } => {
             let library = unsafe { maacpfs_core::Library::load(&library) }?;
             println!("MaaCore {}, patch {}", library.version(), library.patch());
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Serve { data, host, port, web } => {
+            let data = data.unwrap_or_else(maacpfs::server::default_data);
+            tokio::runtime::Runtime::new()?.block_on(maacpfs::server::serve(&data, host, port, web))?;
             Ok(ExitCode::SUCCESS)
         }
         Command::Run { maa_config, maa_data, maa_cache, state, only, record } => {

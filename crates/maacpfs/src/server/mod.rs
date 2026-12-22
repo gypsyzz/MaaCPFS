@@ -1,0 +1,50 @@
+//! The server (SPEC section 4): one long-running process for all profiles, with maa-webui's HTTP API under
+//! `/<slug>/api/...` for each profile, the user selector at `/`, and the page's files.
+
+pub mod app;
+pub mod catalog;
+pub mod doc;
+pub mod error;
+pub mod guards;
+pub mod log;
+pub mod names;
+pub mod profile;
+pub mod store;
+
+use std::path::{Path, PathBuf};
+
+/// The data folder when none is given: `$XDG_DATA_HOME/maacpfs` or `~/.local/share/maacpfs` on Linux, the system's
+/// local application data elsewhere (SPEC 4.2).
+pub fn default_data() -> PathBuf {
+    if let Some(folder) = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|folder| folder.is_absolute()) {
+        return folder.join("maacpfs");
+    }
+    #[cfg(windows)]
+    if let Some(folder) = std::env::var_os("LOCALAPPDATA") {
+        return PathBuf::from(folder).join("MaaCPFS");
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
+    if cfg!(target_os = "macos") { home.join("Library/Application Support/MaaCPFS") } else { home.join(".local/share/maacpfs") }
+}
+
+/// Runs the server until it is stopped. `host` and `port`, when given, take the place of `server.json`'s.
+pub async fn serve(data: &Path, host: Option<String>, port: Option<u16>, web: Option<PathBuf>) -> anyhow::Result<()> {
+    std::fs::create_dir_all(data)?;
+    let mut settings = app::ServerSettings::load(&data.join("server.json"));
+    if let Some(host) = host {
+        settings.host = host;
+    }
+    if let Some(port) = port {
+        settings.port = port;
+    }
+    let address = format!("{}:{}", settings.host, settings.port);
+    let app = app::App::open(data, settings, web);
+    let listener = tokio::net::TcpListener::bind(&address).await?;
+    eprintln!("MaaCPFS serves {} profiles on http://{address}/", app.profiles.read().expect("profiles lock").len());
+    axum::serve(listener, app::router(app))
+        .with_graceful_shutdown(async {
+            let _ = tokio::signal::ctrl_c().await;
+        })
+        .await?;
+    Ok(())
+}

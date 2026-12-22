@@ -1,0 +1,186 @@
+{
+  "type": "StockCraft",
+  "label": {
+    "zh": "库存合成",
+    "en": "Stock Crafting"
+  },
+  "addable": true,
+  "help": {
+    "zh": "先识别仓库，再在加工站合成；缺少的下级材料顺带合成。金色先做（会用掉紫色），卷3先于卷2。没有满心情的加工站干员时停止。",
+    "en": "Scans the depot first, then crafts in the workshop; missing ingredients are crafted on the way. Gold goes first (it uses up purple), Skill Summary 3 before 2. Stops when no workshop operator with full morale is left."
+  },
+  "defaults": {
+    "gold": false,
+    "gold_target": 10,
+    "purple": false,
+    "purple_target": 10,
+    "skill3": false,
+    "skill3_target": 10,
+    "skill2": false,
+    "skill2_target": 10,
+    "dual_chip": false,
+    "dual_chip_target": 4
+  },
+  "fields": [
+    {
+      "key": "gold",
+      "kind": "bool",
+      "label": {
+        "zh": "全部金色",
+        "en": "All gold"
+      },
+      "tab": "general",
+      "default": false
+    },
+    {
+      "key": "gold_target",
+      "kind": "int",
+      "label": {
+        "zh": "目标数量",
+        "en": "Target"
+      },
+      "help": {
+        "zh": "每种材料合成到指定数量；已达到的跳过。",
+        "en": "Craft each material to the designated number; skip if already fulfilled."
+      },
+      "tab": "general",
+      "default": 10,
+      "min": 1,
+      "max": 9999,
+      "step": 1,
+      "show_if": {
+        "key": "gold",
+        "eq": true
+      },
+      "beside": "gold"
+    },
+    {
+      "key": "purple",
+      "kind": "bool",
+      "label": {
+        "zh": "全部紫色",
+        "en": "All purple"
+      },
+      "tab": "general",
+      "default": false
+    },
+    {
+      "key": "purple_target",
+      "kind": "int",
+      "label": {
+        "zh": "目标数量",
+        "en": "Target"
+      },
+      "help": {
+        "zh": "每种材料合成到指定数量；已达到的跳过。",
+        "en": "Craft each material to the designated number; skip if already fulfilled."
+      },
+      "tab": "general",
+      "default": 10,
+      "min": 1,
+      "max": 9999,
+      "step": 1,
+      "show_if": {
+        "key": "purple",
+        "eq": true
+      },
+      "beside": "purple"
+    },
+    {
+      "key": "skill3",
+      "kind": "bool",
+      "label": {
+        "zh": "技巧概要·卷3",
+        "en": "Skill Summary 3"
+      },
+      "tab": "general",
+      "default": false
+    },
+    {
+      "key": "skill3_target",
+      "kind": "int",
+      "label": {
+        "zh": "目标数量",
+        "en": "Target"
+      },
+      "help": {
+        "zh": "每种材料合成到指定数量；已达到的跳过。",
+        "en": "Craft each material to the designated number; skip if already fulfilled."
+      },
+      "tab": "general",
+      "default": 10,
+      "min": 1,
+      "max": 9999,
+      "step": 1,
+      "show_if": {
+        "key": "skill3",
+        "eq": true
+      },
+      "beside": "skill3"
+    },
+    {
+      "key": "skill2",
+      "kind": "bool",
+      "label": {
+        "zh": "技巧概要·卷2",
+        "en": "Skill Summary 2"
+      },
+      "tab": "general",
+      "default": false
+    },
+    {
+      "key": "skill2_target",
+      "kind": "int",
+      "label": {
+        "zh": "目标数量",
+        "en": "Target"
+      },
+      "help": {
+        "zh": "每种材料合成到指定数量；已达到的跳过。",
+        "en": "Craft each material to the designated number; skip if already fulfilled."
+      },
+      "tab": "general",
+      "default": 10,
+      "min": 1,
+      "max": 9999,
+      "step": 1,
+      "show_if": {
+        "key": "skill2",
+        "eq": true
+      },
+      "beside": "skill2"
+    },
+    {
+      "key": "dual_chip",
+      "kind": "bool",
+      "label": {
+        "zh": "双芯片",
+        "en": "Dual chips"
+      },
+      "tab": "general",
+      "default": false
+    },
+    {
+      "key": "dual_chip_target",
+      "kind": "int",
+      "label": {
+        "zh": "目标数量",
+        "en": "Target"
+      },
+      "help": {
+        "zh": "每种材料合成到指定数量；已达到的跳过。",
+        "en": "Craft each material to the designated number; skip if already fulfilled."
+      },
+      "tab": "general",
+      "default": 4,
+      "min": 1,
+      "max": 9999,
+      "step": 1,
+      "show_if": {
+        "key": "dual_chip",
+        "eq": true
+      },
+      "beside": "dual_chip"
+    }
+  ]
+}

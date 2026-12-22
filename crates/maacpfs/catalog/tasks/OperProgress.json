@@ -1,0 +1,29 @@
+{
+  "type": "OperProgress",
+  "label": {
+    "zh": "干员培养",
+    "en": "Operator Progression"
+  },
+  "addable": true,
+  "defaults": {
+    "plans": []
+  },
+  "fields": [
+    {
+      "key": "plans",
+      "kind": "oper_plans",
+      "label": {
+        "zh": "培养计划",
+        "en": "Plans"
+      },
+      "help": {
+        "zh": "按列表顺序逐个培养，顺序可拖动。--- 为不设定该目标。",
+        "en": "Operators are trained in list order; drag to reorder. --- leaves a goal unset."
+      },
+      "tab": "general",
+      "default": [],
+      "omit": "never",
+      "options_from": "operators"
+    }
+  ]
+}

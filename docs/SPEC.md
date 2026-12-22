@@ -118,6 +118,8 @@ Exit codes: 0 all tasks completed; 1 a task ended with an error; 2 no connection
 
 One server holds every profile (today: one process per instance plus a gateway). The addresses stay as the gateway has them: `/` lists the profiles, `/<slug>/` is one. Each profile keeps what an instance has today: `config.json`, `queue.json`, `state.json`, `depot.json`, `permits.json`, logs, 作业, its own timers and timer switch, one run at a time. Profiles run side by side, each with its own worker. The installation lock becomes a lock inside the server: runs share it, an update of MaaCore or the resources takes it alone. Two profiles on one device stay possible and unguarded, as today.
 
+**Adding a profile** works as maa-webui's 添加用户 on the gateway's page (its DESIGN 12.5): the selector sends a display name alone (1 to 40 printable characters, none shown already in any letter case), and the server picks the folder name: the name with its Chinese characters as pinyin without tones (`ü` as `v`), in lower case with `-` for spaces, at most 32 characters; when that is taken, the smallest number from 2 that makes it free; when nothing is left (kana, emoji), `user<N>`. At most 32 profiles. maa-webui ran pypinyin, which knows phrases; MaaCPFS uses the `pinyin` crate, which reads each character alone, so a character with several readings takes its first (重庆 gives `zhongqing`, pypinyin `chongqing`). That only names a folder, and migrated profiles keep theirs. The new profile has the default settings and list; its device is set in its own 设置. Renaming and removing are local (4.3). The selector lists the main profile first, then the others in the order they were added, as the gateway did by port.
+
 ### 4.2 Folders
 
 | | Data folder |
@@ -127,8 +129,8 @@ One server holds every profile (today: one process per instance plus a gateway).
 | macOS | `~/Library/Application Support/MaaCPFS` |
 
 ```text
-server.json            local-only settings: address and port, remote access, password hash, per profile the device's start and stop
-profiles/<slug>/       as an instance's data/ today; state/ is MaaCore's user folder, resource/ the generated task files
+server.json            local-only settings: host, port, allowed_hosts, main (the profile listed first), remote access, password hash, per profile the device's start and stop
+profiles/<slug>/       as an instance's data/ today, plus profile.json (display name, when added); state/ is MaaCore's user folder, resource/ the generated task files
 core/<version>/        MaaCore and its resource, as unpacked from MAA's release, and beside MAA's library our patched one; core/current names the one in use
 hot/                   MaaResource
 cache/                 activity list, stage table, changed tasks, release checks
@@ -146,10 +148,10 @@ adb/                   Google's platform tools, only when downloaded on request
 Everything in DESIGN section 8 stays, path by path, under `/<slug>/api/…`. Additions:
 
 - `GET /api/state` gains `capabilities` (5.5).
-- `GET /api/instances` (the gateway's list) is answered by the server itself.
-- `/local/api/…`: profiles (add, rename, remove), each profile's device start and stop, adb location, emulator folders, remote access, password, quit. Accepted only from the loopback address and with the app's token (a random value in a file only the user can read). Nothing under it is reachable from the remote page. This keeps the standing rule that commands, container names and paths are never settable through the page.
+- `GET /api/instances` (the gateway's list), `POST /api/instances` (添加用户, 4.1) and `POST /api/instances/enabled` are answered by the server itself, with the gateway's bodies, codes and errors.
+- `/local/api/…`: profiles (rename, remove), each profile's device start and stop, adb location, emulator folders, remote access, password, quit. Accepted only from the loopback address and with the app's token (a random value in a file only the user can read). Nothing under it is reachable from the remote page. This keeps the standing rule that commands, container names and paths are never settable through the page.
 
-The request guards of today (Host, Origin, the own header, now `X-MaaCPFS`, `Sec-Fetch-Site`) stay.
+The request guards of today (Host, Origin, the own header `X-MAA-WebUI: 1`, JSON bodies, `Sec-Fetch-Site`) and the security headers stay as they are, the header's name included: the same page and the same requests then work against both servers, which the comparison test needs. Accepted hosts: the bound address with its port, the loopback names, and `allowed_hosts` in `server.json`.
 
 ### 4.4 Updates of MaaCore and the resources
 

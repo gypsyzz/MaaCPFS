@@ -1,0 +1,454 @@
+//! The HTTP side: the user selector and its API at `/`, each profile's page and maa-webui's API under `/<slug>`.
+
+use std::{
+    collections::BTreeMap,
+    convert::Infallible,
+    path::{Path, PathBuf},
+    sync::{Arc, RwLock},
+    time::Duration,
+};
+
+use axum::{
+    Router,
+    body::Bytes,
+    extract::{DefaultBodyLimit, Path as UrlPath, Query, State},
+    http::{HeaderMap, HeaderValue, StatusCode, header},
+    response::{
+        Html, IntoResponse, Response,
+        sse::{Event as SseEvent, KeepAlive, Sse},
+    },
+    routing::{get, post},
+};
+use serde_json::{Value, json};
+use tokio_stream::{Stream, StreamExt, wrappers::BroadcastStream};
+
+use super::{
+    catalog::Catalog,
+    doc,
+    error::{ApiError, ApiResult},
+    guards::{self, Guard},
+    log::Level,
+    names,
+    profile::Profile,
+    store::{self, TASK_TYPES},
+};
+
+pub const MAX_PROFILES: usize = 32;
+
+/// `server.json`: settings of this machine only, never changed through the page.
+#[derive(Clone, Debug)]
+pub struct ServerSettings {
+    pub host: String,
+    pub port: u16,
+    pub allowed_hosts: Vec<String>,
+    /// The profile listed first (maa-webui's main instance, after `migrate`).
+    pub main: Option<String>,
+}
+
+impl Default for ServerSettings {
+    fn default() -> Self {
+        Self { host: "127.0.0.1".into(), port: 6001, allowed_hosts: Vec::new(), main: None }
+    }
+}
+
+impl ServerSettings {
+    pub fn load(path: &Path) -> Self {
+        let mut settings = Self::default();
+        if let Ok(stored) = doc::read_json(path) {
+            if let Some(host) = stored["host"].as_str() {
+                settings.host = host.to_owned();
+            }
+            if let Some(port) = stored["port"].as_u64().and_then(|port| u16::try_from(port).ok()) {
+                settings.port = port;
+            }
+            settings.allowed_hosts = stored["allowed_hosts"].as_array().into_iter().flatten().filter_map(|host| host.as_str().map(str::to_owned)).collect();
+            settings.main = stored["main"].as_str().map(str::to_owned);
+        }
+        settings
+    }
+}
+
+pub struct App {
+    pub data: PathBuf,
+    pub boot: String,
+    pub settings: ServerSettings,
+    pub catalog: &'static Catalog,
+    pub profiles: RwLock<BTreeMap<String, Arc<Profile>>>,
+    /// The page's built files (`web/dist`), when there are any.
+    pub web: Option<PathBuf>,
+    adding: tokio::sync::Mutex<()>,
+}
+
+fn random_id() -> String {
+    let mut bytes = [0u8; 8];
+    getrandom::fill(&mut bytes).expect("the system has random numbers");
+    bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
+impl App {
+    /// Opens the data folder and every profile in `profiles/`.
+    pub fn open(data: &Path, settings: ServerSettings, web: Option<PathBuf>) -> Arc<App> {
+        let catalog = Catalog::get();
+        let mut profiles = BTreeMap::new();
+        let folder = data.join("profiles");
+        let _ = std::fs::create_dir_all(&folder);
+        for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let slug = entry.file_name().to_string_lossy().into_owned();
+            if entry.path().is_dir() && names::is_slug(&slug) && !names::RESERVED.contains(&slug.as_str()) {
+                profiles.insert(slug.clone(), Profile::open(&slug, &entry.path(), catalog));
+            }
+        }
+        Arc::new(App { data: data.to_owned(), boot: random_id(), settings, catalog, profiles: RwLock::new(profiles), web, adding: tokio::sync::Mutex::new(()) })
+    }
+
+    pub fn profile(&self, slug: &str) -> ApiResult<Arc<Profile>> {
+        self.profiles.read().expect("profiles lock").get(slug).cloned().ok_or_else(|| ApiError::not_found("no such profile"))
+    }
+
+    /// The profiles in the selector's order: the main one first, then in the order they were added.
+    pub fn listed(&self) -> Vec<Arc<Profile>> {
+        let mut list: Vec<Arc<Profile>> = self.profiles.read().expect("profiles lock").values().cloned().collect();
+        let main = self.settings.main.clone();
+        list.sort_by(|a, b| (Some(&a.slug) != main.as_ref(), &a.added, &a.slug).cmp(&(Some(&b.slug) != main.as_ref(), &b.added, &b.slug)));
+        list
+    }
+
+    /// Adds a profile named `name` (maa-webui's 添加用户): its slug from the name, its folder, the default list.
+    pub async fn add_profile(&self, name: &str) -> ApiResult<(String, String)> {
+        let _one_at_a_time = self.adding.lock().await;
+        let listed = self.listed();
+        let folded = name.to_lowercase();
+        if listed.iter().any(|profile| {
+            let shown = profile.name();
+            (if shown.is_empty() { profile.slug.clone() } else { shown }).to_lowercase() == folded
+        }) {
+            return Err(ApiError::conflict("an instance has this name already").field("name").code("name_taken"));
+        }
+        if listed.len() >= MAX_PROFILES {
+            return Err(ApiError::conflict(format!("there are {MAX_PROFILES} instances, the most there can be")).code("too_many"));
+        }
+        let folder = self.data.join("profiles");
+        let mut taken: Vec<String> = listed.iter().map(|profile| profile.slug.clone()).collect();
+        taken.extend(std::fs::read_dir(&folder).into_iter().flatten().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()));
+        let slug = names::choose_slug(name, &taken, listed.len());
+        let path = folder.join(&slug);
+        if let Err(error) = Profile::create(&path, name) {
+            let _ = std::fs::remove_dir_all(&path);
+            eprintln!("adding the profile {slug} failed: {error}");
+            return Err(ApiError::new(500, "the user could not be added").code("add_failed"));
+        }
+        let profile = Profile::open(&slug, &path, self.catalog);
+        self.profiles.write().expect("profiles lock").insert(slug.clone(), profile);
+        Ok((slug, name.to_owned()))
+    }
+
+    pub fn state_of(&self, profile: &Profile) -> Value {
+        let state = profile.state.lock().expect("state lock");
+        json!({
+            "boot": self.boot,
+            "version": env!("CARGO_PKG_VERSION"),
+            "run": profile.run_info().to_json(),
+            "next_timer": null,
+            "next_update": null,
+            "last_auto_update": state.get("last_auto_update"),
+            "maa_update_failed": false,
+            "webui_latest": null,
+            "container": {"configured": false, "stop_at": null},
+            "touch": false,
+            "enabled": state.timers_enabled(),
+            "setup_hint": state.setup_hint(),
+        })
+    }
+}
+
+// Bodies ----------------------------------------------------------------------------------------------------------
+
+/// The JSON object of a request body (`{}` when it is empty); 400 for anything else.
+fn body(bytes: &Bytes) -> ApiResult<Value> {
+    if bytes.iter().all(u8::is_ascii_whitespace) {
+        return Ok(json!({}));
+    }
+    match serde_json::from_slice::<Value>(bytes) {
+        Ok(value @ Value::Object(_)) => Ok(value),
+        Ok(_) => Err(ApiError::new(400, "the request body must be a JSON object")),
+        Err(error) => Err(ApiError::new(400, format!("the request body is not valid JSON: {error}"))),
+    }
+}
+
+/// Exactly these fields, no more and no fewer (400 naming the field otherwise).
+fn exact(body: &Value, fields: &[&str]) -> ApiResult<()> {
+    doc::object(body, "", Some(fields), fields).map(|_| ())
+}
+
+fn json_answer(status: u16, value: Value) -> Response {
+    (StatusCode::from_u16(status).unwrap_or(StatusCode::OK), axum::Json(value)).into_response()
+}
+
+// Selector --------------------------------------------------------------------------------------------------------
+
+async fn instances(State(app): State<Arc<App>>) -> Response {
+    let list: Vec<Value> = app
+        .listed()
+        .iter()
+        .map(|profile| {
+            let run = profile.run_info();
+            let enabled = profile.state.lock().expect("state lock").timers_enabled();
+            json!({
+                "slug": profile.slug, "name": profile.name(), "main": app.settings.main.as_deref() == Some(profile.slug.as_str()),
+                "state": run.state, "label": if run.state == "idle" { String::new() } else { run.label }, "next_timer": null, "enabled": enabled,
+            })
+        })
+        .collect();
+    axum::Json(Value::Array(list)).into_response()
+}
+
+async fn add_instance(State(app): State<Arc<App>>, bytes: Bytes) -> ApiResult<Response> {
+    let body = body(&bytes)?;
+    exact(&body, &["name"])?;
+    let text = body["name"].as_str().ok_or_else(|| ApiError::invalid("name must be a string", "name"))?;
+    let name = names::display_name(text).ok_or_else(|| ApiError::invalid(format!("a name has 1 to {} characters and no control characters", names::MAX_NAME), "name").code("name_bad"))?;
+    let (slug, name) = app.add_profile(&name).await?;
+    Ok(json_answer(201, json!({"slug": slug, "name": name})))
+}
+
+async fn instance_enabled(State(app): State<Arc<App>>, bytes: Bytes) -> ApiResult<Response> {
+    let body = body(&bytes)?;
+    exact(&body, &["slug", "enabled"])?;
+    let slug = doc::string(&body["slug"], "slug")?;
+    let enabled = doc::boolean(&body["enabled"], "enabled")?;
+    let profile = app.profile(slug).map_err(|error| error.field("slug"))?;
+    set_enabled(&profile, enabled);
+    Ok(axum::Json(json!({"slug": slug, "enabled": enabled})).into_response())
+}
+
+fn set_enabled(profile: &Profile, enabled: bool) {
+    let changed = {
+        let mut state = profile.state.lock().expect("state lock");
+        let changed = state.timers_enabled() != enabled;
+        state.set("timers_enabled", json!(enabled));
+        changed
+    };
+    if changed {
+        profile.emit("enabled", json!({"enabled": enabled}));
+    }
+}
+
+// A profile's API -------------------------------------------------------------------------------------------------
+
+async fn state(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    Ok(axum::Json(app.state_of(&profile)).into_response())
+}
+
+async fn enabled(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    let body = body(&bytes)?;
+    exact(&body, &["enabled"])?;
+    set_enabled(&profile, doc::boolean(&body["enabled"], "enabled")?);
+    Ok(axum::Json(app.state_of(&profile)).into_response())
+}
+
+async fn setup_hint(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    let body = body(&bytes)?;
+    if body != json!({"show": false}) {
+        return Err(ApiError::invalid("the body must be exactly {\"show\": false}", "show"));
+    }
+    end_setup_hint(&profile);
+    Ok(axum::Json(app.state_of(&profile)).into_response())
+}
+
+pub fn end_setup_hint(profile: &Profile) {
+    let ended = {
+        let mut state = profile.state.lock().expect("state lock");
+        let was = state.setup_hint();
+        state.set("setup_hint", json!(false));
+        was
+    };
+    if ended {
+        profile.emit("setup_hint", json!({"setup_hint": false}));
+    }
+}
+
+fn effective_after(app: &App, after: Option<&str>, boot: Option<&str>) -> ApiResult<u64> {
+    if boot.is_some_and(|boot| boot != app.boot) {
+        return Ok(0);
+    }
+    match after {
+        None | Some("") => Ok(0),
+        Some(text) => text.trim().parse::<u64>().map_err(|_| ApiError::invalid("after must be a whole number", "after")),
+    }
+}
+
+async fn log(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, Query(query): Query<BTreeMap<String, String>>) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    let after = effective_after(&app, query.get("after").map(String::as_str), query.get("boot").map(String::as_str))?;
+    let log = profile.log.lock().expect("log lock");
+    Ok(axum::Json(json!({"boot": app.boot, "lines": log.after(after), "last_seq": log.last_seq()})).into_response())
+}
+
+async fn log_stream(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, Query(query): Query<BTreeMap<String, String>>, headers: HeaderMap) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    let last_event = headers.get("last-event-id").and_then(|value| value.to_str().ok()).map(str::to_owned);
+    let after = effective_after(&app, last_event.as_deref().or(query.get("after").map(String::as_str)), query.get("boot").map(String::as_str))?;
+    // Subscribe before reading the backlog, so that nothing falls in between.
+    let live = BroadcastStream::new(profile.events.subscribe());
+    let (backlog, last_seq) = {
+        let log = profile.log.lock().expect("log lock");
+        (log.after(after), log.last_seq())
+    };
+    let mut first = vec![SseEvent::default().retry(Duration::from_secs(3)).comment(""), SseEvent::default().event("hello").data(json!({"boot": app.boot, "last_seq": last_seq}).to_string()), SseEvent::default().event("state").data(profile.run_info().to_json().to_string())];
+    let mut last = after;
+    for line in backlog {
+        let seq = line["seq"].as_u64().unwrap_or(0);
+        last = seq;
+        first.push(SseEvent::default().event("line").id(seq.to_string()).data(line.to_string()));
+    }
+    let live = live
+        .take_while(Result::is_ok)
+        .filter_map(move |event| {
+            let event = event.ok()?;
+            if let Some(seq) = event.id {
+                if seq <= last {
+                    return None;
+                }
+                last = seq;
+                return Some(SseEvent::default().event(event.name).id(seq.to_string()).data(event.data.to_string()));
+            }
+            Some(SseEvent::default().event(event.name).data(event.data.to_string()))
+        })
+        .map(Ok::<_, Infallible>);
+    let stream: std::pin::Pin<Box<dyn Stream<Item = Result<SseEvent, Infallible>> + Send>> = Box::pin(tokio_stream::iter(first.into_iter().map(Ok)).chain(live));
+    let mut response = Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)).text("keepalive")).into_response();
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    response.headers_mut().insert("x-accel-buffering", HeaderValue::from_static("no"));
+    Ok(response)
+}
+
+async fn catalog(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
+    app.profile(&slug)?;
+    let mut answer = app.catalog.to_api();
+    // The task types the installed MaaCore knows, and ours whose parts it knows. Until MaaCore's own list is read
+    // (step 2), every type of this version.
+    let mut types: Vec<&str> = TASK_TYPES.to_vec();
+    types.push("StockCraft");
+    answer["cli_types"] = json!(types);
+    Ok(axum::Json(answer).into_response())
+}
+
+async fn get_config(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    Ok(axum::Json(profile.store.lock().await.config_doc()).into_response())
+}
+
+async fn put_config(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    let body = body(&bytes)?;
+    doc::object(&body, "", Some(&["config", "rev"]), &["config"])?;
+    let mut store = profile.store.lock().await;
+    store.update_config(&body["config"], body.get("rev").unwrap_or(&Value::Null), true)?;
+    Ok(axum::Json(store.config_doc()).into_response())
+}
+
+async fn get_queue(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    Ok(axum::Json(profile.store.lock().await.queue_doc()).into_response())
+}
+
+async fn put_queue(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    let body = body(&bytes)?;
+    doc::object(&body, "", Some(&["tasks", "rev"]), &["tasks"])?;
+    let mut store = profile.store.lock().await;
+    store.set_tasks(&body["tasks"], body.get("rev").unwrap_or(&Value::Null), &app.catalog.shared_entries())?;
+    let answer = store.queue_doc();
+    drop(store);
+    profile.emit("queue", json!({"rev": answer["rev"]}));
+    Ok(axum::Json(answer).into_response())
+}
+
+async fn import_queue(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    let body = body(&bytes)?;
+    doc::object(&body, "", Some(&["text", "mode"]), &["text"])?;
+    let mode = match body.get("mode") {
+        None => "append",
+        Some(mode) => doc::choice(mode, "mode", &["append", "replace"])?,
+    };
+    let (tasks, warnings) = store::parse_task_file(&body["text"])?;
+    let mut store = profile.store.lock().await;
+    store.import_tasks(tasks, mode == "replace", &app.catalog.shared_entries())?;
+    let mut answer = store.queue_doc();
+    drop(store);
+    for warning in &warnings {
+        profile.say(Level::Warn, &format!("import: {warning}"));
+    }
+    answer["warnings"] = json!(warnings);
+    profile.emit("queue", json!({"rev": answer["rev"]}));
+    Ok(axum::Json(answer).into_response())
+}
+
+async fn not_found() -> ApiError {
+    ApiError::not_found("not found")
+}
+
+// Pages -----------------------------------------------------------------------------------------------------------
+
+fn shell(app: &App, file: &str) -> Response {
+    let html = app.web.as_ref().and_then(|web| std::fs::read_to_string(web.join(file)).ok()).unwrap_or_else(|| "<!doctype html><meta charset=utf-8><title>MaaCPFS</title><p>The page is not built yet: <code>npm run build</code> in <code>web/</code>.".to_owned());
+    let mut response = Html(html).into_response();
+    response.headers_mut().insert(header::CONTENT_SECURITY_POLICY, HeaderValue::from_static(guards::PAGE_CSP));
+    response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static("no-cache"));
+    response
+}
+
+async fn selector_page(State(app): State<Arc<App>>, Query(query): Query<BTreeMap<String, String>>) -> Response {
+    let listed = app.listed();
+    if listed.len() == 1 && !query.contains_key("list") {
+        let mut response = StatusCode::FOUND.into_response();
+        if let Ok(location) = HeaderValue::from_str(&format!("/{}/farm", listed[0].slug)) {
+            response.headers_mut().insert(header::LOCATION, location);
+        }
+        return response;
+    }
+    shell(&app, "selector.html")
+}
+
+async fn profile_page(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> Response {
+    if app.profile(&slug).is_err() {
+        return ApiError::not_found("no such profile").into_response();
+    }
+    shell(&app, "index.html")
+}
+
+async fn profile_tab(State(app): State<Arc<App>>, UrlPath((slug, tab)): UrlPath<(String, String)>) -> Response {
+    if app.profile(&slug).is_err() || !["farm", "battle", "niuza", "settings"].contains(&tab.as_str()) {
+        return ApiError::not_found("not found").into_response();
+    }
+    shell(&app, "index.html")
+}
+
+pub fn router(app: Arc<App>) -> Router {
+    let guard = Arc::new(Guard::new(guards::accepted_hosts(&app.settings.host, app.settings.port, &app.settings.allowed_hosts), "allowed_hosts in server.json"));
+    Router::new()
+        .route("/", get(selector_page))
+        .route("/api/instances", get(instances).post(add_instance))
+        .route("/api/instances/enabled", post(instance_enabled))
+        .route("/{slug}/api/state", get(state))
+        .route("/{slug}/api/enabled", post(enabled))
+        .route("/{slug}/api/setup-hint", post(setup_hint))
+        .route("/{slug}/api/log", get(log))
+        .route("/{slug}/api/log/stream", get(log_stream))
+        .route("/{slug}/api/catalog", get(catalog))
+        .route("/{slug}/api/config", get(get_config).put(put_config))
+        .route("/{slug}/api/queue", get(get_queue).put(put_queue))
+        .route("/{slug}/api/queue/import", post(import_queue))
+        .route("/{slug}/api/{*rest}", axum::routing::any(not_found))
+        .route("/{slug}", get(profile_page))
+        .route("/{slug}/", get(profile_page))
+        .route("/{slug}/{tab}", get(profile_tab))
+        .fallback(not_found)
+        .layer(DefaultBodyLimit::max(guards::MAX_BODY))
+        .layer(axum::middleware::from_fn_with_state(guard, guards::guard))
+        .with_state(app)
+}

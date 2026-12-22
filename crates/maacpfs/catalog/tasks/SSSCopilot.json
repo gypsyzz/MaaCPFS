@@ -1,0 +1,44 @@
+{
+  "type": "SSSCopilot",
+  "label": {
+    "zh": "保全派驻",
+    "en": "SSS"
+  },
+  "help": {
+    "zh": "这个功能已移到「自动战斗」页 →「保全派驻」。这个任务照旧运行，但不能再在这里修改；不需要时从列表中删除。",
+    "en": "This now lives in the Auto battle tab → SSS. This task still runs, but can no longer be edited here; remove it from the list when it is not needed."
+  },
+  "addable": false,
+  "defaults": {
+    "loop_times": 1
+  },
+  "fields": [
+    {
+      "key": "filename",
+      "kind": "string",
+      "label": {
+        "zh": "作业文件",
+        "en": "Job file"
+      },
+      "help": {
+        "zh": "作业 JSON 文件路径，绝对、相对路径均可；相对路径相对于 maa-cli 配置目录下的 ssscopilot 子目录。",
+        "en": "Path of the job JSON file, absolute or relative; a relative path is resolved against the ssscopilot folder in the maa-cli config directory."
+      },
+      "tab": "general",
+      "default": "",
+      "omit": "empty"
+    },
+    {
+      "key": "loop_times",
+      "kind": "int",
+      "label": {
+        "zh": "循环次数",
+        "en": "Loop Times"
+      },
+      "tab": "general",
+      "default": 1,
+      "omit": "never",
+      "min": 1
+    }
+  ]
+}

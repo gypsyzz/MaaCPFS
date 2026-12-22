@@ -7,5 +7,6 @@ pub mod platform;
 pub mod prepare;
 pub mod protocol;
 mod report;
+pub mod server;
 mod summary;
 pub mod worker;
