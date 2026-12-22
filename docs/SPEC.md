@@ -451,7 +451,7 @@ M5's plan (2026-12-22), in this order, each step checked on GitHub's Windows run
 4. **Emulators:** the connection configs and extras MAA's GUI offers, find it for me, start and stop per emulator (5.2, 5.3), with the page's connection form per kind.
 5. **The game's Windows client:** its window found and attached (`AsstAsyncAttachWindow`), the screenshot and input methods, tap-only touch from the page (5.4).
 
-The code is built and tested on all three systems from the start, with a stand-in for MaaCore (`crates/fake-maacore`). GitHub Actions runs this when started by hand, once a milestone is done, not on every push; in between, the tests, `cargo fmt` and clippy run on Linux before each commit. Windows and macOS with the real game need testers: a Windows PC with MuMu, LDPlayer, BlueStacks or the game's Windows client, and an Apple Silicon Mac with PlayCover.
+The code is built and tested on Linux and Windows, with a stand-in for MaaCore (`crates/fake-maacore`). macOS was a third until 0.1.1 and is left out until there is a Mac to test on (2026-12-22); its code may stop compiling meanwhile, to be put right at the start of M6. GitHub Actions runs this when started by hand, once a milestone is done, not on every push; in between, the tests, `cargo fmt` and clippy run on Linux before each commit. Windows and macOS with the real game need testers: a Windows PC with MuMu, LDPlayer, BlueStacks or the game's Windows client, and an Apple Silicon Mac with PlayCover.
 
 ## 15. Open questions
 
