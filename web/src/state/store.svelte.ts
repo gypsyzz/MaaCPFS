@@ -406,7 +406,9 @@ class ConfigStore extends Emitter {
         this.saver.networkFailure(error);
         return false;
       }
-      toast(error.status === 409 ? t("msg.conflict_reloaded") : `${t("msg.save_failed")}: ${errorText(error)}`, error.status === 409 ? "warn" : "error");
+      // A stale rev is a conflict; any other refusal (also a 409, such as a container change during a run) is shown as it is.
+      const conflict = error.status === 409 && (!error.field || error.field === "rev");
+      toast(conflict ? t("msg.conflict_reloaded") : `${t("msg.save_failed")}: ${errorText(error)}`, conflict ? "warn" : "error");
       this.saver.dirty = false;
       await this.load().catch(() => {});
       this.emit("failed", error);
@@ -484,8 +486,9 @@ class RunStore extends Emitter {
   lastAutoUpdate = $state.raw<{at: string; ok: boolean; log_seq: number | null} | null>(null);
   enabled = $state(true); // the timer switch (DESIGN 12.4)
   setupHint = $state(false); // the first-visit hint of 一键长草 (DESIGN 11)
-  // Whether this profile has a device container, and its planned stop (the API never names it).
-  container = $state.raw<{configured: boolean; stop_at: string | null} | null>(null);
+  // While there is a device container in effect (chosen under 设置 → 容器, else the server's default): its planned stop.
+  container = $state.raw<{configured: boolean; available?: boolean; stop_at: string | null} | null>(null);
+  containerAvailable = $state(false); // docker is there to choose one under 设置 → 容器 (DESIGN 9.2)
   touch = $state(false); // touch input from the screenshot panel is allowed (DESIGN 9.3)
   boot: string | null = null;
   streamConnected = false;
@@ -522,7 +525,9 @@ class RunStore extends Emitter {
     this.webuiLatest = typeof doc.webui_latest === "string" ? doc.webui_latest : null;
     this.maaUpdateFailed = doc.maa_update_failed === true;
     this.lastAutoUpdate = doc.last_auto_update && typeof doc.last_auto_update === "object" ? doc.last_auto_update : null;
+    // Whether this profile has a device container (chosen under 设置 → 容器, else the server's default), and docker to choose one.
     this.container = doc.container && doc.container.configured ? doc.container : null;
+    this.containerAvailable = Boolean(doc.container && doc.container.available);
     this.touch = doc.touch === true;
     this.setupHint = doc.setup_hint === true;
     if (!this.streamConnected) this.setRun(doc.run);

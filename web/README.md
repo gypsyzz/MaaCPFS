@@ -1,6 +1,6 @@
 # The page
 
-The page of MaaCPFS, written in Svelte 5 (runes) and TypeScript and built by Vite into static files that `maacpfs` carries inside itself. It is maa-webui's page written again: the same screens, fields, strings, look, keyboard and ARIA behaviour, against the same HTTP API (maa-webui's `docs/DESIGN.md`, section 8), plus the 添加用户 strip of the user selector. Node is needed to build it, never to run it.
+The page of MaaCPFS, written in Svelte 5 (runes) and TypeScript and built by Vite into static files that `maacpfs` carries inside itself. It is maa-webui's page written again: the same screens, fields, strings, look, keyboard and ARIA behaviour, against the same HTTP API (maa-webui's `docs/DESIGN.md`, section 8), plus the 添加用户 button of the user selector. Node is needed to build it, never to run it.
 
 ## Build and test
 
@@ -73,7 +73,7 @@ Each placeholder stands in an attribute value or in the text of `<title>`, never
 | `__MAACPFS_LANG__` | `<body data-lang>` | `zh` or `en` |
 | `__MAACPFS_INSTANCES__` | `<body data-instances>` | JSON array, the list in its order: `[{"slug", "name", "main"}]`, as `GET /api/instances` without the states; the boxes are drawn from it before the first answer |
 | `__MAACPFS_STRINGS__` | `<body data-strings>` | JSON object: the catalog's UI strings (`i18n/<lang>.json`) of that language whose keys start with `selector.` or `timers.`, plus `msg.network_error` |
-| `__MAACPFS_CAN_ADD__` | `<body data-can-add>` | `true` when users can be added from the page (the 添加用户 strip shows), else `false` |
+| `__MAACPFS_CAN_ADD__` | `<body data-can-add>` | `true` when users can be added from the page (the 添加用户 button shows at the right end of the top bar), else `false` |
 
 The shell's own loading line and its line for browsers without JavaScript stand there in both languages; `<html lang>` shows one of them.
 
@@ -84,6 +84,8 @@ The built output keeps to `default-src 'self'; img-src 'self' blob: data:; objec
 ## Requests
 
 Every request other than `GET` and `HEAD` carries `X-MAA-WebUI: 1`, and `Content-Type: application/json` when it has a body (DESIGN 8). The header's name is one constant, `OWN_HEADER` in `src/lib/api.ts`.
+
+A refused `PUT /api/config` with status 409 is a stale `rev` only when its `field` is absent or `rev`: the page then says the change was not applied. Any other 409 (`"field": "container.name"` during a run or a start or stop of the container) is shown as an error at that field. Either way the page takes the config again.
 
 Fields the page reads that DESIGN 8 does not list:
 
@@ -99,13 +101,13 @@ Fields the page reads that DESIGN 8 does not list:
 ```text
 index.html, selector.html   the shells
 src/main.ts, selector.ts    the two entries
-src/app.css                 maa-webui's stylesheet, with the add-user strip and the shells' two-language lines
+src/app.css                 maa-webui's stylesheet, with the shells' two-language lines
 src/lib/                    rules without the DOM (paths, prefix, schema, stages, weekdays, rebase, log, touch, copilot, …)
 src/state/                  the stores: catalog, queue, config, run state (store.svelte.ts), toasts and dialogs (ui.svelte.ts)
 src/components/             App, the top bar, log and screenshot panels, dialogs, the combobox
 src/components/form/        the generic form and one component per field kind
-src/components/views/       一键长草, 自动战斗 and 牛杂 (one component), 设置
-src/components/selector/    the user selector and its add-user strip
+src/components/views/       一键长草, 自动战斗 and 牛杂 (one component), 设置 (settings/: its rows and the 容器 section)
+src/components/selector/    the user selector and its 添加用户 button and panel
 tests/                      vitest, with the server's catalog (crates/maacpfs/catalog)
 ```
 
@@ -113,7 +115,7 @@ The documents (the task list, the config) are plain objects that the forms chang
 
 ## Differences from maa-webui's page
 
-- The user selector has the 添加用户 strip under its grid (DESIGN 12.3, 12.5 of the add-user change), and it lists the server's profiles.
+- The user selector lists the server's profiles, and its 添加用户 button in the top bar (DESIGN 12.3, 12.5) adds one.
 - The scripts and the stylesheet are at `/static/` for every profile, under hashed names, not under each profile's prefix.
 - The top bar is drawn by the script: before it runs, the shell shows only its loading line.
 - After a goal of a 干员培养 entry changes, or a row of an ordered list moves with its ↑ / ↓ buttons, the focus stays on that control; maa-webui rebuilt the row and lost it in the second case.

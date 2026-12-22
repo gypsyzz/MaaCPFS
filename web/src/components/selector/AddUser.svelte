@@ -1,7 +1,9 @@
 <script lang="ts">
-  // 添加用户 (DESIGN 12.3, 12.5): under the grid, as wide as it and not one of its boxes, a slim strip. At rest one
-  // button; clicked, a form in its place (名字, 添加, 取消) and one line under it for an error. Only the name is asked;
-  // the server chooses everything else, and the new user's device is then set in its own 设置.
+  // 添加用户 (DESIGN 12.3, 12.5) in the top bar: a button, and the panel it opens under the top bar (名字, 添加, 取消, one
+  // line for an error). The panel lies over the boxes. Escape closes it and gives the button the focus; 取消 or a click
+  // or tap outside closes it without that (a focus ring would look like a selection); nothing closes it while an add is
+  // under way. Only the name is asked; the server chooses everything else, and the new user's device is then set in its
+  // own 设置.
   import {tick} from "svelte";
   import {errorText, post} from "../../lib/api";
   import {t} from "../../lib/i18n.svelte";
@@ -16,30 +18,40 @@
   let error = $state("");
   let input: HTMLInputElement | undefined = $state();
   let button: HTMLButtonElement | undefined = $state();
+  let panel: HTMLFormElement | undefined = $state();
 
-  async function start() {
+  async function show() {
     open = true;
     busy = false;
     await tick();
     input?.focus();
   }
 
-  // Back to the button. It gets the focus only after Escape: after a click or a finished add, a focus ring on it would
-  // look like a selection.
-  async function rest(focus = false) {
+  // Closed and emptied; the button gets the focus only after Escape.
+  function close(focus = false) {
     open = false;
     name = "";
     error = "";
     busy = false;
-    if (!focus) return;
-    await tick();
-    button?.focus();
+    if (focus) button?.focus();
+  }
+
+  function toggle() {
+    if (busy) return;
+    if (open) close();
+    else show();
   }
 
   function keydown(event: KeyboardEvent) {
-    if (event.key !== "Escape" || busy) return;
+    if (event.key !== "Escape" || !open || busy) return;
     event.preventDefault();
-    rest(true);
+    close(true);
+  }
+
+  function pointerdown(event: PointerEvent) {
+    const target = event.target as Node | null;
+    if (!open || busy || panel?.contains(target) || button?.contains(target)) return;
+    close();
   }
 
   async function submit(event: SubmitEvent) {
@@ -56,16 +68,16 @@
       input?.focus();
       return;
     }
-    rest();
+    close();
     onAdded();
   }
 </script>
 
-<div class="selector-add">
-  <button type="button" class="selector-add-open" hidden={open} bind:this={button} onclick={start}><Icon name="plus" size={18} /><span>{t("selector.add")}</span></button>
-  <!-- Escape anywhere in the form returns to the button. -->
-  <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-  <form class="selector-add-form" hidden={!open} onkeydown={keydown} onsubmit={submit}>
+<svelte:document onkeydown={keydown} onpointerdown={pointerdown} />
+
+<button type="button" class="btn selector-add-open" aria-expanded={open} aria-controls="add-user-panel" bind:this={button} onclick={toggle}><Icon name="plus" size={14} /><span>{t("selector.add")}</span></button>
+<form class="selector-add-panel" id="add-user-panel" hidden={!open} aria-label={t("selector.add")} bind:this={panel} onsubmit={submit}>
+  <div class="selector-add-row">
     <input
       type="text"
       class="input selector-add-name"
@@ -81,7 +93,7 @@
       oninput={() => (error = "")}
     />
     <button type="submit" class="btn btn-primary" disabled={busy || !nameUsable(name)}>{t(busy ? "selector.add.busy" : "selector.add.submit")}</button>
-    <button type="button" class="btn" disabled={busy} onclick={() => rest()}>{t("selector.add.cancel")}</button>
-  </form>
+    <button type="button" class="btn" disabled={busy} onclick={() => close()}>{t("selector.add.cancel")}</button>
+  </div>
   <p class="selector-add-error" id="add-user-error" role="alert" hidden={!error}>{error}</p>
-</div>
+</form>

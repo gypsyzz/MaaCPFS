@@ -1,5 +1,5 @@
 <script lang="ts">
-  // 设置: 连接设置, 容器 (only when the server has a device container), 游戏设置, 定时执行, 性能设置, 界面设置, 关于, 软件更新.
+  // 设置: 连接设置, 容器 (with a device container, or docker to choose one), 游戏设置, 定时执行, 性能设置, 界面设置, 关于, 软件更新.
   // Every control saves its config path at once (debounced, see the store); the server's validation errors show next to
   // the control that owns the path. 软件更新 has three parts: what both share, MAA (versions and the update buttons) and
   // WebUI (its own releases, DESIGN 13). The controls are built from the config once, and again when the server's
@@ -18,6 +18,7 @@
   import Icon from "../Icon.svelte";
   import LogPanel from "../LogPanel.svelte";
   import Check from "./settings/Check.svelte";
+  import ContainerSection from "./settings/ContainerSection.svelte";
   import Part from "./settings/Part.svelte";
   import Row from "./settings/Row.svelte";
   import Section from "./settings/Section.svelte";
@@ -345,8 +346,9 @@
   let frame = 0;
   let resizer: ResizeObserver | null = null;
 
-  const navSections = $derived(SECTIONS.filter((section) => section !== "container" || runState.container));
-  const hasContainer = $derived(Boolean(runState.container));
+  // 容器 is shown with a device container, or with docker to choose one (DESIGN 9.2).
+  const hasContainerSection = $derived(Boolean(runState.container || runState.containerAvailable));
+  const navSections = $derived(SECTIONS.filter((section) => section !== "container" || hasContainerSection));
 
   // Where the sections are seen: the content's own box, or below the top bar when the window scrolls (narrow screens).
   function viewBox() {
@@ -440,7 +442,7 @@
   // After the content was built (again), or the container section came or went: watch the sections' sizes, mark one.
   $effect(() => {
     reloadKey;
-    hasContainer;
+    hasContainerSection;
     untrack(() => {
       observeSections();
       markSection();
@@ -635,18 +637,10 @@
             {/if}</div>
         </Section>
 
-        {#if runState.container}
-          <!-- The device's container: started before a run, stopped some minutes after (DESIGN 9.2). Which container is
-               set where the server is configured only; this page never sees its name. -->
-          <Section key="container">
-            <p class="help">{t("settings.container.help")}</p>
-            <Check path="container.start" labelKey="settings.container.start" helpKey="settings.container.start_help" checked={value("container.start") === true} error={errors["container.start"]} onchange={(checked) => set("container.start", checked)} />
-            <Check path="container.stop" labelKey="settings.container.stop" helpKey="settings.container.stop_help" checked={value("container.stop") === true} error={errors["container.stop"]} onchange={(checked) => set("container.stop", checked)} />
-            <Row path="container.stop_delay_minutes" labelKey="settings.container.delay" error={errors["container.stop_delay_minutes"]}>
-              {#snippet children(id)}<input type="number" class="input input-number" {id} min="1" max="120" step="1" value={String(value("container.stop_delay_minutes") ?? 6)} inputmode="numeric" oninput={wholeInput("container.stop_delay_minutes", 1, 120)} />{/snippet}
-            </Row>
-            <p class="next-timer" hidden={!runState.container.stop_at}>{runState.container.stop_at ? t("settings.container.stop_at", {time: formatTime(runState.container.stop_at)}) : ""}</p>
-          </Section>
+        {#if hasContainerSection}
+          <!-- The device's container: chosen among the Android containers docker finds, started before a run, stopped some
+               minutes after (DESIGN 9.2). -->
+          <ContainerSection {value} {errors} {set} delayInput={wholeInput("container.stop_delay_minutes", 1, 120)} />
         {/if}
 
         <Section key="game">

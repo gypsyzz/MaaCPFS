@@ -1,10 +1,10 @@
-// The device rules of the page (src/lib/device.ts): the address's placeholder and the help line with the preset Waydroid, and when
-// 任务完成后 offers 退出容器.
+// The device rules of the page (src/lib/device.ts): the address's placeholder and the help line with the preset Waydroid, when
+// 任务完成后 offers 退出容器, and the choices of 设置 → 容器.
 
 import assert from "./assert";
 import {test} from "vitest";
 
-import {addressPlaceholderKey, postActions, presetHelpKey} from "../src/lib/device";
+import {CONTAINER_PROBLEMS, addressPlaceholderKey, containerChoices, postActions, presetHelpKey} from "../src/lib/device";
 
 test("with the preset Waydroid the page says that the address may stay empty", () => {
   assert.equal(addressPlaceholderKey("ADB"), "settings.connection.address_placeholder");
@@ -23,4 +23,45 @@ test("退出容器 is offered when there is something to stop, in the order of t
 test("a stored 退出容器 stays visible when there is nothing to stop", () => {
   assert.deepEqual(postActions("exit_container", "ADB", null), ["none", "exit_game", "exit_container"]);
   assert.deepEqual(postActions("exit_game", "ADB", null), ["none", "exit_game"]);
+});
+
+const T = {"settings.container.none": "None", "settings.container.not_found": " (not found)"};
+const tr = (key) => T[key] || key;
+const ANSWER = {current: "android-1", containers: [{name: "android-2", running: false, address: "127.0.0.1:5556"}, {name: "android-1", running: true, address: ""}], problem: null};
+
+test("the container select: none, the containers found with their address, the one in effect selected", () => {
+  assert.deepEqual(containerChoices(ANSWER, null, tr), {
+    options: [
+      {value: "", label: "None"},
+      {value: "android-2", label: "android-2 · 127.0.0.1:5556"},
+      {value: "android-1", label: "android-1"},
+    ],
+    selected: "android-1",
+    known: true,
+    problem: null,
+  });
+  assert.equal(containerChoices(ANSWER, "android-2", tr).selected, "android-2", "the stored choice, also before the server's answer follows it");
+  assert.equal(containerChoices(ANSWER, "", tr).selected, "", "none, whatever the default is");
+  assert.equal(containerChoices({...ANSWER, current: ""}, null, tr).selected, "");
+});
+
+test("a container in effect that docker did not find stays, marked and selected", () => {
+  const choices = containerChoices({...ANSWER, current: "gone-one"}, null, tr);
+  assert.deepEqual(choices.options.at(-1), {value: "gone-one", label: "gone-one (not found)"});
+  assert.equal(choices.selected, "gone-one");
+  assert.equal(containerChoices(ANSWER, "gone-two", tr).options.at(-1)?.label, "gone-two (not found)");
+  assert.equal(containerChoices(ANSWER, "android-2", tr).options.length, 3, "a listed one is not added twice");
+});
+
+test("before the list has arrived, and when docker could not be asked", () => {
+  assert.deepEqual(containerChoices(null, null, tr), {options: [{value: "", label: "None"}], selected: "", known: false, problem: null}, "the default is not known yet");
+  assert.deepEqual(containerChoices(null, "android-2", tr).options, [{value: "", label: "None"}, {value: "android-2", label: "android-2"}], "not marked as not found before docker was asked");
+  assert.ok(containerChoices(null, "android-2", tr).known);
+  for (const problem of CONTAINER_PROBLEMS) {
+    const choices = containerChoices({current: "android-1", containers: [], problem}, null, tr);
+    assert.equal(choices.problem, `settings.container.problem.${problem}`);
+    assert.deepEqual(choices.options.at(-1), {value: "android-1", label: "android-1"}, "docker was not asked: not marked as not found");
+  }
+  assert.equal(containerChoices({...ANSWER, problem: "other"}, null, tr).problem, null);
+  assert.equal(containerChoices({current: "", containers: [{name: ""}, null, {address: "x"}], problem: null}, null, tr).options.length, 1, "entries without a name are left out");
 });

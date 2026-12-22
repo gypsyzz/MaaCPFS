@@ -6,7 +6,9 @@
   // Each box has the user's timer switch (DESIGN 12.4) in a strip at its foot. The strip is not part of the link, so a
   // click on the switch, or beside it, never opens the user's page.
   //
-  // Under the grid, when the server can add users, the strip 添加用户 (AddUser.svelte).
+  // At the right end of the top bar, when the server can add users, a button 添加用户 that opens a small panel under it
+  // with a form asking for a name (AddUser.svelte). When the top bar is short of room, the title gives way; the button
+  // keeps its text.
   import {onMount} from "svelte";
   import {errorText, get, post} from "../../lib/api";
   import {formatTime, initI18n, t} from "../../lib/i18n.svelte";
@@ -48,6 +50,8 @@
   let busy: Record<string, boolean> = $state({});
   let errors: Record<string, string> = $state({});
   let grid: HTMLElement;
+  let titleElement: HTMLElement;
+  let squeezed = $state(false);
   let asking = false;
   let askAgain = false; // a switch changed while a poll was under way: ask once more when it ends
   // slug -> {on, at}: a switch changed here. An answer asked for before that change does not undo it on the page.
@@ -109,7 +113,18 @@
     else poll();
   }
 
+  // The title gives way first: cut with its ellipsis, and hidden once there would be hardly more than the ellipsis left.
+  function squeezeTitle() {
+    if (typeof ResizeObserver === "undefined") return () => {};
+    const observer = new ResizeObserver(() => {
+      squeezed = titleElement.clientWidth < 2 * parseFloat(getComputedStyle(titleElement).fontSize);
+    });
+    observer.observe(titleElement);
+    return () => observer.disconnect();
+  }
+
   onMount(() => {
+    const unsqueeze = squeezeTitle();
     poll();
     const timer = setInterval(() => {
       if (document.visibilityState === "visible") poll();
@@ -119,6 +134,7 @@
     };
     document.addEventListener("visibilitychange", visibility);
     return () => {
+      unsqueeze();
       clearInterval(timer);
       document.removeEventListener("visibilitychange", visibility);
     };
@@ -127,7 +143,8 @@
 
 <header class="topbar">
   <div class="brand"><img src="/static/icon.svg" alt="" width="20" height="20" /><span>MAA WebUI</span></div>
-  <h1 class="selector-title">{title}</h1>
+  <h1 class={["selector-title", squeezed && "is-squeezed"]} bind:this={titleElement}>{title}</h1>
+  {#if canAdd}<AddUser onAdded={added} />{/if}
 </header>
 <main class="selector">
   <nav class="selector-grid" id="instances" aria-label={title} bind:this={grid}>
@@ -145,5 +162,4 @@
       </div>
     {/each}
   </nav>
-  {#if canAdd}<AddUser onAdded={added} />{/if}
 </main>
