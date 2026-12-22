@@ -372,3 +372,43 @@ fn what_cannot_start() {
     server.set_list(&slug, json!([]));
     assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).body["error"], "no task is enabled");
 }
+
+#[test]
+fn stock_crafting_needs_the_patch() {
+    let server = start();
+    let slug = server.add("张三");
+    server.install_fake();
+    let items = json!({
+        "3303": {"name": "技巧概要·卷3", "rarity": 3, "sortId": 80001, "formula": {"3302": 3}},
+        "3302": {"name": "技巧概要·卷2", "rarity": 2, "sortId": 80002, "formula": {"3301": 3}},
+        "3301": {"name": "技巧概要·卷1", "rarity": 1, "sortId": 80003},
+    });
+    std::fs::write(server.data.path().join("core/v0/resource/item_index.json"), items.to_string()).unwrap();
+    let list = server.set_list(&slug, json!([{"type": "StockCraft", "params": {"skill3": true, "skill3_target": 7}}, {"type": "Award"}]));
+    let stock_id = list["tasks"][0]["id"].clone();
+    let calls = || std::fs::read_to_string(server.data.path().join(format!("profiles/{slug}/state/calls.log"))).unwrap_or_default();
+
+    // MAA's own library: a list run leaves 库存合成 out, a single run of it is refused.
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
+    let run = server.wait_for(&slug, "idle");
+    assert_eq!(run["label"], "Award");
+    assert_eq!(run["exit_code"], 0);
+    let texts = server.log_texts(&slug);
+    assert!(texts.contains(&"warn 库存合成 is not available (MaaCore v0 has no MaaCPFS patch (its crafting functions)); left out of this run: 库存合成".to_owned()), "{texts:?}");
+    assert!(!calls().contains("maacpfs"));
+    let refused = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": stock_id}));
+    assert_eq!((refused.status, refused.body["field"].clone()), (400, json!("type")), "{}", refused.body);
+
+    // The patched library beside it: the crafting task reaches MaaCore with its plan.
+    std::fs::copy(common::fake_core(), server.data.path().join("core/v0").join(maacpfs::server::install::patched_file())).unwrap();
+    let started = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": stock_id}));
+    assert_eq!((started.status, started.body["label"].clone()), (200, json!("StockCraft")), "as maa-webui, the name, else the type: {}", started.body);
+    assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0, "{:?}", server.log_texts(&slug));
+    let calls = calls();
+    let appended = calls.lines().rev().find(|line| line.contains("MiniGame@MaterialSynthesis@Begin")).expect("the crafting task was appended");
+    assert!(appended.contains(r#""wants":[{"id":"3303","target":7}]"#), "{appended}");
+    assert!(appended.contains(r#""3301":{"kind":"other"}"#), "{appended}");
+    let unticked = server.set_list(&slug, json!([{"type": "StockCraft", "params": {}}]));
+    let none = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": unticked["tasks"][0]["id"]}));
+    assert_eq!((none.status, none.body["field"].clone()), (400, json!("params.gold")));
+}

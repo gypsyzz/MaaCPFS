@@ -27,12 +27,13 @@ use super::{
     doc,
     error::{ApiError, ApiResult},
     guards::{self, Guard},
-    install::InstallLock,
+    install::{self, InstallLock},
     log::Level,
     names,
     profile::Profile,
-    render,
+    render, resource,
     run::{self, Start},
+    stock,
     store::{self, TASK_TYPES},
 };
 
@@ -415,27 +416,62 @@ async fn run_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>
     Ok(axum::Json(object).into_response())
 }
 
+/// Why 库存合成 cannot run with this installation, or None.
+fn stock_unavailable(installed: &install::Installed) -> Option<String> {
+    (!installed.patched).then(|| format!("MaaCore {} has no MaaCPFS patch (its crafting functions)", installed.version))
+}
+
+/// The 库存合成 tasks of a run that can be used, and the lines for the others: a list run leaves them out, a single run
+/// of one is refused (400, with the field or the reason).
+fn prepare_stock(tasks: Vec<Value>, installed: &install::Installed, single: bool) -> ApiResult<(Vec<Value>, Vec<String>)> {
+    let mut warnings = Vec::new();
+    let mut usable: Vec<String> = Vec::new();
+    for task in tasks.iter().filter(|task| task["type"] == stock::TASK_TYPE) {
+        match stock::selection_error(&task["params"]) {
+            None => usable.push(task["id"].as_str().unwrap_or_default().to_owned()),
+            Some((problem, field)) if single => return Err(ApiError::invalid(format!("{} ({}): {problem}", stock::LABEL, stock::task_name(task)), field)),
+            Some((problem, _)) => warnings.push(format!("{} ({}): {problem}; left out of this run", stock::LABEL, stock::task_name(task))),
+        }
+    }
+    if !usable.is_empty()
+        && let Some(reason) = stock_unavailable(installed)
+    {
+        if single {
+            return Err(ApiError::invalid(format!("库存合成 (stock crafting) is not available: {reason}"), "type"));
+        }
+        let names: Vec<String> = tasks.iter().filter(|task| usable.iter().any(|id| task["id"] == id.as_str())).map(stock::task_name).collect();
+        warnings.push(format!("库存合成 is not available ({reason}); left out of this run: {}", names.join(", ")));
+        usable.clear();
+    }
+    let kept = tasks.into_iter().filter(|task| task["type"] != stock::TASK_TYPE || usable.iter().any(|id| task["id"] == id.as_str())).collect();
+    Ok((kept, warnings))
+}
+
 /// A list run: the enabled tasks of the game day (DESIGN 5).
 pub async fn start_queue(app: &Arc<App>, profile: &Arc<Profile>) -> ApiResult<Value> {
     let (config, tasks) = {
         let store = profile.store.lock().await;
         (store.config().clone(), store.tasks().to_vec())
     };
-    let plan = render::plan_queue(&tasks, config["client_type"].as_str().unwrap_or("Official"), jiff::Timestamp::now(), &app.catalog.weekly_types());
+    let client_type = config["client_type"].as_str().unwrap_or("Official").to_owned();
+    let plan = render::plan_queue(&tasks, &client_type, jiff::Timestamp::now(), &app.catalog.weekly_types());
     if let Some(refusal) = plan.refusal() {
         return Err(refusal);
     }
+    let installed = install::installed(&app.data).ok_or_else(install::not_installed)?;
+    let (tasks, mut warnings) = prepare_stock(plan.run.clone(), &installed, false)?;
     let device_stops = false;
-    let mut warnings = Vec::new();
     if config["post_action"] == "exit_container" && !device_stops {
         warnings.push("任务完成后: 退出容器: nothing stops this device (no start and stop is set for it, and the preset is not Waydroid); the game is closed instead".to_owned());
     }
+    let mut table = None;
+    let mut crafting = |task: &Value, notes: &mut Vec<String>| stock::render(task, table.get_or_insert_with(|| resource::item_table(&installed.installation, &client_type)), notes);
     let mut empty = Vec::new();
-    let entries = render::queue_tasks(&config, &plan.run, app.catalog, false, device_stops, &mut empty);
-    if plan.run.iter().all(|task| render::nothing_to_do(task).is_some()) {
+    let entries = render::queue_tasks(&config, &tasks, app.catalog, false, device_stops, &mut empty, &mut crafting);
+    if entries.iter().all(|task| task.kind == "CloseDown") {
         return Err(ApiError::new(400, format!("nothing left to run: {}", warnings.iter().chain(&empty).cloned().collect::<Vec<_>>().join("; "))));
     }
-    let label = plan.run.iter().filter(|task| render::nothing_to_do(task).is_none()).map(render::task_label).collect::<Vec<_>>().join(", ");
+    let label = tasks.iter().filter(|task| render::nothing_to_do(task).is_none()).map(render::task_label).collect::<Vec<_>>().join(", ");
     let mut lines: Vec<(Level, String)> = warnings.into_iter().chain(empty).map(|text| (Level::Warn, text)).collect();
     if let Some(skipped) = plan.skipped_line() {
         lines.push((Level::Info, skipped));
@@ -457,8 +493,21 @@ async fn start_task(app: &Arc<App>, profile: &Arc<Profile>, id: Option<&Value>) 
     if let Some(why) = render::nothing_to_do(&task) {
         return Err(ApiError::invalid(format!("{}: {why}, nothing to run", render::task_label(&task)), "params.task_names"));
     }
-    let entry = render::task_entry(&task, app.catalog);
-    run::start(app, profile, &config, Start { kind: "task", label: render::task_label(&task), tasks: vec![entry], lines: Vec::new() })
+    let installed = install::installed(&app.data).ok_or_else(install::not_installed)?;
+    let mut task = task;
+    task["enabled"] = json!(true);
+    let (tasks, _) = prepare_stock(vec![task.clone()], &installed, true)?;
+    let client_type = config["client_type"].as_str().unwrap_or("Official").to_owned();
+    let mut notes = Vec::new();
+    let mut crafting = |task: &Value, notes: &mut Vec<String>| stock::render(task, &resource::item_table(&installed.installation, &client_type), notes);
+    let mut single = config.clone();
+    single["post_action"] = json!("none");
+    let entries = render::queue_tasks(&single, &tasks, app.catalog, false, false, &mut notes, &mut crafting);
+    if entries.is_empty() {
+        return Err(ApiError::invalid(notes.join("; "), "type"));
+    }
+    let lines = notes.into_iter().map(|note| (Level::Warn, note)).collect();
+    run::start(app, profile, &config, Start { kind: "task", label: render::task_label(&task), tasks: entries, lines })
 }
 
 async fn stop_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {

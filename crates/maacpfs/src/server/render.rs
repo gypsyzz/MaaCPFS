@@ -241,13 +241,18 @@ fn close_down(id: &str) -> Task {
 }
 
 /// The tasks of a list run: the given ones (the caller passes those of the game day) in order, without the ones that
-/// run nothing (`notes` says which), then a CloseDown for 任务完成后 退出明日方舟 (or 退出容器 when nothing stops the
-/// device); `restart_game` (a timed start with `timers.force`): a CloseDown first, as the GUI does.
-pub fn queue_tasks(config: &Value, tasks: &[Value], catalog: &Catalog, restart_game: bool, device_stops: bool, notes: &mut Vec<String>) -> Vec<Task> {
+/// run nothing (`notes` says which), a 库存合成 task as `stock` makes it, then a CloseDown for 任务完成后 退出明日方舟
+/// (or 退出容器 when nothing stops the device); `restart_game` (a timed start with `timers.force`): a CloseDown first,
+/// as the GUI does.
+pub fn queue_tasks(config: &Value, tasks: &[Value], catalog: &Catalog, restart_game: bool, device_stops: bool, notes: &mut Vec<String>, stock: &mut dyn FnMut(&Value, &mut Vec<String>) -> Option<Task>) -> Vec<Task> {
     let mut entries = Vec::new();
     for task in tasks.iter().filter(|task| task["enabled"] == true) {
         if let Some(note) = left_out_note(task) {
             notes.push(note);
+            continue;
+        }
+        if task["type"] == super::stock::TASK_TYPE {
+            entries.extend(stock(task, notes));
             continue;
         }
         entries.push(task_entry(task, catalog));
@@ -396,11 +401,11 @@ mod tests {
         config["post_action"] = json!("exit_game");
         let tasks = vec![json!({"id": "a", "type": "Award", "name": "", "enabled": true, "params": {}}), json!({"id": "b", "type": "Custom", "name": "空", "enabled": true, "params": {"task_names": [" "]}})];
         let mut notes = Vec::new();
-        let entries = queue_tasks(&config, &tasks, catalog, true, false, &mut notes);
+        let entries = queue_tasks(&config, &tasks, catalog, true, false, &mut notes, &mut |_, _| None);
         assert_eq!(entries.iter().map(|task| task.kind.as_str()).collect::<Vec<_>>(), ["CloseDown", "Award", "CloseDown"]);
         assert_eq!(notes, ["空: no task name, nothing to run; left out of this run"]);
         config["post_action"] = json!("exit_container");
-        assert_eq!(queue_tasks(&config, &tasks, catalog, false, true, &mut notes).len(), 1, "the device is stopped instead");
+        assert_eq!(queue_tasks(&config, &tasks, catalog, false, true, &mut notes, &mut |_, _| None).len(), 1, "the device is stopped instead");
     }
 
     #[test]

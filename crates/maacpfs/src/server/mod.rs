@@ -11,7 +11,9 @@ pub mod log;
 pub mod names;
 pub mod profile;
 pub mod render;
+pub mod resource;
 pub mod run;
+pub mod stock;
 pub mod store;
 
 use std::path::{Path, PathBuf};
