@@ -17,6 +17,11 @@ export function needsReload(pageVersion, serverVersion) {
 const LIST_RE = /^\s*(?:[-*+]|\d{1,3}[.)])\s+(.*)$/;
 const HEADING_RE = /^\s*#{1,6}\s+(.*?)\s*#*\s*$/;
 
+// The marks of Markdown inside a line, taken off: the page shows text only, never HTML.
+function plain(text: string): string {
+  return text.replace(/\[([^\]]+)\]\([^)\s]+\)/g, "$1").replace(/(\*\*|__)(.+?)\1/g, "$2").replace(/`([^`]+)`/g, "$1");
+}
+
 // Release notes are plain text: paragraphs keep their line breaks, lines starting with -, *, + or "1." become list
 // items and "# " lines headings. Nothing is ever HTML; the page sets every piece as text.
 export function noteBlocks(text) {
@@ -27,7 +32,7 @@ export function noteBlocks(text) {
     current = null;
   };
   for (const raw of String(text || "").replace(/\r\n?/g, "\n").split("\n")) {
-    const line = raw.replace(/\s+$/, "");
+    const line = plain(raw.replace(/\s+$/, ""));
     if (!line.trim()) {
       flush();
       continue;

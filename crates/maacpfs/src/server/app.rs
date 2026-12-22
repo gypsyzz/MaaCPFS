@@ -1054,7 +1054,7 @@ async fn pause_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<Strin
 // The device ----------------------------------------------------------------------------------------------------
 
 /// `GET /api/emulators` (Windows, SPEC 5.2 find it for me): the running emulators with their own adb and the
-/// addresses that adb lists as ready, else the emulator's usual ones; `adb_listed` says which.
+/// addresses that adb lists as ready or that answer, else all of the emulator's usual ones; `adb_listed` says which.
 async fn emulators(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     app.profile(&slug)?;
     let found = tokio::task::spawn_blocking(emulator::running).await.unwrap_or_default();
@@ -1065,6 +1065,8 @@ async fn emulators(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) 
             Some(adb) => emulator::adb_devices(&device::run(adb, &["devices"]).await.text()).into_iter().filter(|address| emulator::is_emulator_address(address)).collect(),
             None => Vec::new(),
         };
+        // adb knows an instance only once it was connected: else the usual addresses that something answers on.
+        let ready = if ready.is_empty() { emulator::answering(one.emulator.addresses()).await } else { ready };
         let ready = one.emulator.own_kind(ready);
         let adb_listed = !ready.is_empty();
         let addresses = if adb_listed { ready } else { one.emulator.addresses().iter().map(|address| (*address).to_owned()).collect() };

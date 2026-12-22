@@ -86,3 +86,10 @@ test("a link's address in the page's language", () => {
   assert.equal(linkUrl({zh: "https://x/FEATURES.md"}, "en"), "https://x/FEATURES.md");
   assert.equal(linkUrl(null, "zh"), "");
 });
+
+test("the marks of Markdown do not show in the release notes", () => {
+  assert.deepEqual(noteBlocks("**First** packages, see [MAA's terms](https://example.com/a).\n\n- `MaaCPFS.exe`: **portable**\n- 2 * 3 * 4 and a_b_c stay"), [
+    {kind: "text", lines: ["First packages, see MAA's terms."]},
+    {kind: "list", items: ["MaaCPFS.exe: portable", "2 * 3 * 4 and a_b_c stay"]},
+  ]);
+});

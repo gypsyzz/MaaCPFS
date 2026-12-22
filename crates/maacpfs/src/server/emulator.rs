@@ -194,6 +194,26 @@ pub fn local_port(address: &str) -> Option<u16> {
     matches!(host, "127.0.0.1" | "localhost").then(|| port.parse().ok()).flatten()
 }
 
+/// Those of an emulator's usual addresses whose adb port something listens on: its running instances. Asked all at
+/// once and briefly: Windows takes two seconds to say that nobody listens.
+pub async fn answering(addresses: &[&str]) -> Vec<String> {
+    let asked: Vec<_> = addresses
+        .iter()
+        .filter_map(|address| Some(((*address).to_owned(), local_port(address)?)))
+        .map(|(address, port)| {
+            tokio::spawn(async move {
+                let answer = tokio::time::timeout(std::time::Duration::from_millis(500), tokio::net::TcpStream::connect(("127.0.0.1", port))).await;
+                matches!(answer, Ok(Ok(_))).then_some(address)
+            })
+        })
+        .collect();
+    let mut found = Vec::new();
+    for one in asked {
+        found.extend(one.await.ok().flatten());
+    }
+    found
+}
+
 /// The process that listens on a local port, from `netstat -ano -p TCP`.
 pub fn listening_pid(netstat: &str, port: u16) -> Option<u32> {
     netstat.lines().map(str::split_whitespace).find_map(|mut words| {
@@ -733,6 +753,17 @@ mod tests {
         assert_eq!(emulator_of(&json!({"connection": {"config": "General"}, "emulator": {"program": "D:\\LDPlayer9\\dnplayer.exe"}})), Some(Emulator::LDPlayer));
         assert_eq!(emulator_of(&json!({"connection": {"config": "Nox"}, "emulator": {"program": ""}})), Some(Emulator::Nox));
         assert_eq!(emulator_of(&json!({"connection": {"config": "General"}, "emulator": {"program": "C:\\x\\game.lnk"}})), None);
+    }
+
+    #[tokio::test]
+    async fn only_the_instances_that_run_are_offered() {
+        let running = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let gone = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let of = |listener: &std::net::TcpListener| listener.local_addr().unwrap().port();
+        let (first, second) = (format!("127.0.0.1:{}", of(&running)), format!("127.0.0.1:{}", of(&gone)));
+        let serial = format!("emulator-{}", of(&running) - 1);
+        drop(gone);
+        assert_eq!(answering(&[&second, &first, &serial, "192.0.2.10:5555"]).await, [first, serial]);
     }
 
     #[test]
