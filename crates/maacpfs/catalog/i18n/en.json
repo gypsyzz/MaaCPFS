@@ -453,7 +453,6 @@
   "local.remote.help": "When on, phones and computers on the same network can open MaaCPFS at the addresses below.",
   "local.remote.addresses": "Open on another device:",
   "local.remote.no_addresses": "No LAN address of this machine was found.",
-  "local.remote.qr_for": "QR code of {url}",
   "local.remote.open_warning": "No password: anyone on the network can open this page and control MAA.",
   "local.remote.offer_title": "Set a password",
   "local.remote.offer_text": "Set a password first? It may be left empty.",

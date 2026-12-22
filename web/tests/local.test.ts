@@ -1,12 +1,10 @@
-// The local settings' rules (src/lib/local.ts, src/lib/qr.ts): the token from the address and where it is kept, the
-// switch of remote access and the addresses it shows, what each field sends, the wait through a restart, the QR codes,
-// and their strings in both languages.
+// The local settings' rules (src/lib/local.ts): the token from the address and where it is kept, the switch of remote
+// access and the addresses it shows, what each field sends, the wait through a restart, and their strings in both
+// languages.
 
-import qrcode from "qrcode-generator";
 import {test} from "vitest";
 
 import {TOKEN_KEY, addressWithoutToken, containerNameUsable, containersValue, isLoopbackHost, listText, listValue, nextSettings, optionalText, pageUrl, passwordProblem, portValue, remoteOn, remoteUrls, takeToken, tokenFromHash, waitForRestart} from "../src/lib/local";
-import {qrShape} from "../src/lib/qr";
 import assert from "./assert";
 import {strings} from "./catalog";
 
@@ -127,34 +125,6 @@ test("a restart: the server has to go away first, then answer again", async () =
   asked = answers([false]);
   assert.equal(await waitForRestart(asked, {sleep, now, every: 500, upWithin: 30000}), false);
   assert.equal(clock, 30000);
-});
-
-test("a QR code: the finder patterns at three corners, one run of modules per rectangle", () => {
-  const {size, path} = qrShape("http://192.0.2.4:6001/");
-  assert.equal((size - 17) % 4, 0, "21, 25, 29, … modules");
-  assert.ok(size >= 25 && size <= 33, String(size));
-  const runs = [...path.matchAll(/M(\d+) (\d+)h(\d+)v1h-(\d+)z/g)].map((match) => match.slice(1).map(Number));
-  assert.equal(runs.map((run) => `M${run[0]} ${run[1]}h${run[2]}v1h-${run[3]}z`).join(""), path, "nothing but runs");
-  assert.ok(runs.every(([, , width, back]) => width === back && width > 0));
-  const dark = (x: number, y: number) => runs.some(([column, row, width]) => row === y && x >= column && x < column + width);
-  // Each finder pattern: a 7×7 ring with a 3×3 centre, its separator light.
-  for (const [left, top] of [[0, 0], [size - 7, 0], [0, size - 7]]) {
-    for (let index = 0; index < 7; index += 1) {
-      assert.ok(dark(left + index, top) && dark(left + index, top + 6) && dark(left, top + index) && dark(left + 6, top + index), `ring at ${left},${top}`);
-    }
-    assert.ok(!dark(left + 1, top + 1) && dark(left + 3, top + 3) && dark(left + 2, top + 2) && dark(left + 4, top + 4), `centre at ${left},${top}`);
-  }
-  assert.ok(!dark(7, 0) && !dark(0, 7) && !dark(size - 8, 0), "separators");
-  // Module by module, the drawing is the encoder's matrix.
-  const code = qrcode(0, "M");
-  code.addData("http://192.0.2.4:6001/", "Byte");
-  code.make();
-  assert.equal(code.getModuleCount(), size);
-  const differ: string[] = [];
-  for (let row = 0; row < size; row += 1) for (let column = 0; column < size; column += 1) if (dark(column, row) !== code.isDark(row, column)) differ.push(`${column},${row}`);
-  assert.deepEqual(differ, []);
-  assert.deepEqual(qrShape("http://192.0.2.4:6001/"), {size, path}, "the same text, the same code");
-  assert.notEqual(qrShape("http://192.0.2.5:6001/").path, path);
 });
 
 test("every local.* string is there in both languages, with the same placeholders", () => {

@@ -453,7 +453,6 @@
   "local.remote.help": "开启后，同一网络中的手机和电脑可以用下面的地址打开 MaaCPFS。",
   "local.remote.addresses": "在其他设备上打开：",
   "local.remote.no_addresses": "没有找到本机的局域网地址。",
-  "local.remote.qr_for": "{url} 的二维码",
   "local.remote.open_warning": "没有密码：同一网络中的任何人都能打开此页面并操作 MAA。",
   "local.remote.offer_title": "设置密码",
   "local.remote.offer_text": "先设置一个密码？也可以留空。",

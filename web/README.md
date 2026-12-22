@@ -11,8 +11,6 @@ npm test            # vitest: the rules of src/lib and the stores, no browser
 npm run check       # svelte-check, types of every .ts and .svelte file; warnings count as errors
 ```
 
-Besides Svelte's runtime the built page carries one package: `qrcode-generator` (MIT), which encodes the QR codes of the local settings' addresses; `src/lib/qr.ts` draws them as SVG.
-
 `npm run dev` serves the page at `http://127.0.0.1:7180/` with the shells' values filled in for trying it out, and passes `/api` on to a running server and `/local/api` to the same server's origin:
 
 | Variable | Default | Meaning |
@@ -145,7 +143,7 @@ src/components/form/        the generic form and one component per field kind
 src/components/views/       一键长草, 自动战斗 and 牛杂 (one component), 设置 (settings/: its rows and the 容器 section)
 src/components/selector/    the user selector, its 添加用户 button and panel, and the first run's welcome
 src/components/login/       the login page
-src/components/local/       the local settings: their sections, the password fields, the QR code
+src/components/local/       the local settings: their sections, the password fields
 tests/                      vitest, with the server's catalog (crates/maacpfs/catalog)
 ```
 

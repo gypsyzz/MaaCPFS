@@ -47,7 +47,7 @@ pub fn show(data: &Path) -> Result<String> {
     }
     let mut stored = doc::read_json(&data.join("server.json")).unwrap_or_else(|_| json!({}));
     let password = stored.as_object_mut().and_then(|object| object.remove("password")).is_some();
-    let answer = json!({"settings": stored, "password": password, "addresses": local::lan_addresses()});
+    let answer = json!({"settings": stored, "password": password, "addresses": local::shown_addresses()});
     Ok(format!("{}\n(the server is not running)", serde_json::to_string_pretty(&answer)?))
 }
 

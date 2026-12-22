@@ -90,6 +90,18 @@ pub fn lan_addresses() -> Vec<String> {
     found
 }
 
+/// The address other devices open the page on: the one this machine sends from on its main route (with a USB modem
+/// or a VPN beside the network the lowest-metric route still wins), when it is a private IPv4 address. A UDP socket
+/// "connected" to a documentation address asks the system for the source it would use; nothing is sent. Else the
+/// private IPv4 addresses of `lan_addresses`.
+pub fn shown_addresses() -> Vec<String> {
+    let primary = std::net::UdpSocket::bind("0.0.0.0:0").and_then(|socket| socket.connect("192.0.2.1:9").and_then(|()| socket.local_addr())).ok().map(|address| address.ip());
+    match primary {
+        Some(std::net::IpAddr::V4(address)) if address.is_private() || address.is_link_local() => vec![address.to_string()],
+        _ => lan_addresses().into_iter().filter(|address| !address.contains(':')).collect(),
+    }
+}
+
 /// The settings of `server.json` the app shows, without the password's hash.
 fn settings_doc(app: &App) -> Value {
     let mut stored = doc::read_json(&app.data.join("server.json")).ok().filter(Value::is_object).unwrap_or_else(|| json!({}));
@@ -111,7 +123,7 @@ fn settings_doc(app: &App) -> Value {
     json!({
         "settings": stored,
         "password": app.password.read().expect("password lock").is_some(),
-        "addresses": lan_addresses(),
+        "addresses": shown_addresses(),
         "remote": !is_loopback_host(&app.settings.host),
         "data": app.data,
     })
@@ -299,6 +311,14 @@ pub fn routes(app: &Arc<App>) -> Router<Arc<App>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_shown_addresses_are_private_ipv4() {
+        for address in shown_addresses() {
+            let parsed: std::net::Ipv4Addr = address.parse().unwrap();
+            assert!(parsed.is_private() || parsed.is_link_local(), "{address}");
+        }
+    }
 
     #[test]
     fn the_token_is_kept() {

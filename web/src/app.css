@@ -3469,40 +3469,17 @@ pre.webui-log {
 }
 
 .local-urls {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  gap: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.local-url {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-  padding: 12px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--region);
-}
-
-.qr-code {
-  display: block;
-  width: 168px;
-  max-width: 100%;
-  height: auto;
-  aspect-ratio: 1;
-  border-radius: 4px;
-}
-
 .local-url-text {
-  max-width: 100%;
   font-family: var(--mono);
-  font-size: 13px;
-  text-align: center;
+  font-size: 14px;
   overflow-wrap: anywhere;
   user-select: all;
 }
@@ -3618,10 +3595,6 @@ pre.webui-log {
 
   .local-restart {
     padding: 8px 12px;
-  }
-
-  .local-urls {
-    grid-template-columns: minmax(0, 1fr);
   }
 }
 

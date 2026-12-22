@@ -1,7 +1,7 @@
 <script lang="ts">
   // 远程访问 (SPEC 7): the switch 让其他设备打开此页面 (host 0.0.0.0, or 127.0.0.1 when off) and, while it is on, the
-  // addresses other devices open, each with its QR code. Switched on without a password, it first offers one (it may be
-  // left empty) and says what no password means.
+  // address other devices open (this machine's address on its network, as the server finds it). Switched on without a
+  // password, it first offers one (it may be left empty) and says what no password means.
   import {tick} from "svelte";
   import {t} from "../../lib/i18n.svelte";
   import {nextId} from "../../lib/ids";
@@ -9,7 +9,6 @@
   import Icon from "../Icon.svelte";
   import LocalSection from "./LocalSection.svelte";
   import PasswordFields from "./PasswordFields.svelte";
-  import QrCode from "./QrCode.svelte";
 
   let {on, urls, hasPassword, listening, error = "", save, setPassword}: {on: boolean; urls: string[]; hasPassword: boolean; listening: boolean; error?: string; save: (changes: Record<string, unknown>) => Promise<boolean>; setPassword: (password: string | null) => Promise<string>} = $props();
 
@@ -111,10 +110,7 @@
       <p class="local-urls-title">{t("local.remote.addresses")}</p>
       <ul class="local-urls">
         {#each urls as url (url)}
-          <li class="local-url">
-            <QrCode text={url} />
-            <span class="local-url-text">{url}</span>
-          </li>
+          <li class="local-url"><span class="local-url-text">{url}</span></li>
         {/each}
       </ul>
     {:else}
