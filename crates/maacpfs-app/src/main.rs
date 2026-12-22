@@ -176,6 +176,40 @@ fn show_error(app: &AppHandle, error: &str) {
     });
 }
 
+/// An address of the server or of the app's own files: the window may go there. Anything else (a link to GitHub, say)
+/// opens in the system's browser.
+fn inside(url: &tauri::Url, server: &str) -> bool {
+    let loopback = matches!(url.host_str(), Some("127.0.0.1" | "localhost" | "[::1]"));
+    let own = matches!(url.scheme(), "tauri") || url.host_str() == Some("tauri.localhost");
+    let served = url.origin().ascii_serialization() == server;
+    own || served || (matches!(url.scheme(), "http") && loopback)
+}
+
+fn in_browser(app: &AppHandle, url: &tauri::Url) {
+    use tauri_plugin_opener::OpenerExt as _;
+    if matches!(url.scheme(), "http" | "https") {
+        let _ = app.opener().open_url(url.as_str(), None::<&str>);
+    }
+}
+
+/// A window on the server: new windows (`target=_blank`) and addresses elsewhere go to the system's browser.
+pub fn on_server<'a>(app: &'a AppHandle, label: &str, url: WebviewUrl) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
+    let (for_windows, for_navigation) = (app.clone(), app.clone());
+    WebviewWindowBuilder::new(app, label, url)
+        .on_new_window(move |url, _features| {
+            in_browser(&for_windows, &url);
+            tauri::webview::NewWindowResponse::Deny
+        })
+        .on_navigation(move |url| {
+            let server = for_navigation.state::<Server>().base();
+            if inside(url, &server) {
+                return true;
+            }
+            in_browser(&for_navigation, url);
+            false
+        })
+}
+
 pub fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
@@ -194,7 +228,7 @@ pub fn open_settings(app: &AppHandle) {
     }
     let server = app.state::<Server>();
     let Ok(url) = format!("{}/local/#token={}", server.base(), server.token()).parse() else { return };
-    let _ = WebviewWindowBuilder::new(app, "local", WebviewUrl::External(url)).title(texts::get("settings_title")).inner_size(820.0, 760.0).min_inner_size(420.0, 480.0).build();
+    let _ = on_server(app, "local", WebviewUrl::External(url)).title(texts::get("settings_title")).inner_size(820.0, 760.0).min_inner_size(420.0, 480.0).build();
 }
 
 /// Quit: a server of this app ends gracefully first (its runs stop), and its end ends the app.
@@ -233,7 +267,7 @@ fn run(hidden: bool) {
         })
         .setup(move |app| {
             let handle = app.handle().clone();
-            WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into())).title("MaaCPFS").inner_size(1280.0, 860.0).min_inner_size(400.0, 480.0).visible(!hidden).build()?;
+            on_server(&handle, "main", WebviewUrl::App("index.html".into())).title("MaaCPFS").inner_size(1280.0, 860.0).min_inner_size(400.0, 480.0).visible(!hidden).build()?;
             tray::build(&handle)?;
             if own {
                 serve_here(handle.clone(), data.clone());
