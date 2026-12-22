@@ -255,6 +255,39 @@ impl Reader {
         let number = |key: &str| details.get(key)?.as_i64();
         let word = |key: &str| details.get(key)?.as_str();
         match what {
+            // Our crafting code in the patched MaaCore (core-patch/): a line with its level, as maa-webui's hook wrote it.
+            "MaaCPFSLine" => {
+                let text = word("text")?.to_owned();
+                match word("level")? {
+                    "ERROR" => self.error(text),
+                    "WARN" => self.warn(text),
+                    _ => self.info(text),
+                }
+            }
+            // 卫戍协议: maa-cli has no lines for it; the wording is that of MAA's own GUI.
+            "StrongholdStrategy" => {
+                self.info(format!("Strategy {}: passed {}/{}", word("name")?, number("passed")?, number("target")?));
+            }
+            "StrongholdSettlement" => {
+                let cleared = details.get("cleared")?.as_bool()?;
+                let progress = (number("progress")?, number("total")?, number("attempted").unwrap_or(0));
+                let text = format!("{}, cleared {}/{}", if cleared { "Run cleared" } else { "Run failed" }, progress.0, progress.1);
+                if cleared {
+                    self.info(text)
+                } else {
+                    self.warn(text)
+                }
+                if let Some(stronghold) = self.summary.stronghold() {
+                    stronghold.settle(word("strategy").unwrap_or_default(), cleared, progress);
+                }
+            }
+            "StrongholdStrategiesCompleted" => {
+                let target = number("target")?;
+                self.info(format!("Every strategy has been passed {target} times"));
+                if let Some(stronghold) = self.summary.stronghold() {
+                    stronghold.complete(target);
+                }
+            }
             "FightTimes" => {
                 let series = (number("series")?, number("sanity_cost")?);
                 if let Some(fight) = self.summary.fight() {
@@ -407,6 +440,29 @@ mod tests {
         let mut reader = Reader::default();
         let request = json!({"subtask": "ReportToPenguinStats", "url": "https://example.org/report", "headers": {"X-A": "1"}, "body": "{}"});
         assert_eq!(read(&mut reader, 30000, request), ["Info ReportToPenguinStats: https://example.org/report", "-> https://example.org/report"]);
+    }
+
+    #[test]
+    fn lines_of_the_patched_crafting_keep_their_level() {
+        let mut reader = Reader::default();
+        let line = |level: &str, text: &str| json!({"taskchain": "Custom", "what": "MaaCPFSLine", "details": {"level": level, "text": text}});
+        assert_eq!(read(&mut reader, 20003, line("INFO", "stock crafting: crafted 2 [3303] (1/2)")), ["Info stock crafting: crafted 2 [3303] (1/2)"]);
+        assert_eq!(read(&mut reader, 20003, line("WARN", "synthesis count: stopped after 1/3: cancelled")), ["Warn synthesis count: stopped after 1/3: cancelled"]);
+        assert_eq!(read(&mut reader, 20003, line("ERROR", "stock crafting: the depot scan did not complete; nothing is crafted")), ["Error stock crafting: the depot scan did not complete; nothing is crafted"]);
+        assert!(read(&mut reader, 20003, json!({"taskchain": "Custom", "what": "MaaCPFSLine", "details": {"text": "no level"}})).is_empty());
+    }
+
+    #[test]
+    fn stronghold_protocol() {
+        let mut reader = reader("StrongholdProtocol", "卫戍协议");
+        let info = |what: &str, details: Value| json!({"taskchain": "StrongholdProtocol", "what": what, "details": details});
+        assert_eq!(read(&mut reader, 20003, info("StrongholdStrategy", json!({"name": "稳扎稳打", "passed": 2, "target": 3}))), ["Info Strategy 稳扎稳打: passed 2/3"]);
+        let settled = |cleared: bool, progress: i64, attempted: i64| info("StrongholdSettlement", json!({"cleared": cleared, "progress": progress, "total": 60, "attempted": attempted, "strategy": "稳扎稳打"}));
+        assert_eq!(read(&mut reader, 20003, settled(true, 1, 1)), ["Info Run cleared, cleared 1/60"]);
+        assert_eq!(read(&mut reader, 20003, settled(false, 1, 2)), ["Warn Run failed, cleared 1/60"]);
+        assert_eq!(read(&mut reader, 20003, info("StrongholdStrategiesCompleted", json!({"target": 3}))), ["Info Every strategy has been passed 3 times"]);
+        let summary: Vec<String> = reader.summary().into_iter().map(|line| line.text).collect();
+        assert_eq!(summary[3..], ["Cleared 1/60 in 2 runs", "1. 稳扎稳打: 1 cleared, 1 failed", "Every strategy has been passed 3 times"]);
     }
 
     #[test]

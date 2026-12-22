@@ -40,6 +40,7 @@ enum Detail {
     Infrast(Infrast),
     Recruit(Recruit),
     Roguelike(Roguelike),
+    Stronghold(Stronghold),
 }
 
 impl Summary {
@@ -49,6 +50,7 @@ impl Summary {
             "Infrast" => Detail::Infrast(Infrast::default()),
             "Recruit" => Detail::Recruit(Recruit::default()),
             "Roguelike" => Detail::Roguelike(Roguelike::default()),
+            "StrongholdProtocol" => Detail::Stronghold(Stronghold::default()),
             _ => Detail::None,
         };
         let title = if name.is_empty() { kind } else { name }.to_owned();
@@ -89,6 +91,10 @@ impl Summary {
     pub fn roguelike(&mut self) -> Option<&mut Roguelike> {
         if let Detail::Roguelike(roguelike) = self.detail()? { Some(roguelike) } else { None }
     }
+
+    pub fn stronghold(&mut self) -> Option<&mut Stronghold> {
+        if let Detail::Stronghold(stronghold) = self.detail()? { Some(stronghold) } else { None }
+    }
 }
 
 impl Display for Summary {
@@ -112,6 +118,7 @@ impl Display for Summary {
                 Detail::Infrast(infrast) => infrast.fmt(f)?,
                 Detail::Recruit(recruit) => recruit.fmt(f)?,
                 Detail::Roguelike(roguelike) => roguelike.fmt(f)?,
+                Detail::Stronghold(stronghold) => stronghold.fmt(f)?,
             }
         }
         Ok(())
@@ -354,6 +361,56 @@ impl Display for Roguelike {
         writeln!(f, "{}", counts.join(", "))?;
         writeln!(f, "Total invest {} originium ingotes", self.0.iter().filter_map(|run| run.invested).sum::<i64>())?;
         writeln!(f, "Total gained {} exp", self.0.iter().filter_map(|run| run.exp).sum::<i64>())
+    }
+}
+
+/// 卫戍协议 (StrongholdProtocol). maa-cli has no summary for it; this one is ours, from MaaCore's callbacks.
+#[derive(Default)]
+pub struct Stronghold {
+    /// Per strategy, in the order first played: runs cleared and failed.
+    strategies: Vec<(String, i64, i64)>,
+    /// MaaCore's own count at the last settlement: cleared, the task's goal, attempted.
+    progress: Option<(i64, i64, i64)>,
+    /// Every strategy reached this many clears, so the task ended early.
+    completed: Option<i64>,
+}
+
+impl Stronghold {
+    pub fn settle(&mut self, strategy: &str, cleared: bool, progress: (i64, i64, i64)) {
+        let index = match self.strategies.iter().position(|(name, _, _)| name == strategy) {
+            Some(index) => index,
+            None => {
+                self.strategies.push((strategy.to_owned(), 0, 0));
+                self.strategies.len() - 1
+            }
+        };
+        let entry = &mut self.strategies[index];
+        if cleared {
+            entry.1 += 1;
+        } else {
+            entry.2 += 1;
+        }
+        self.progress = Some(progress);
+    }
+
+    pub fn complete(&mut self, target: i64) {
+        self.completed = Some(target);
+    }
+}
+
+impl Display for Stronghold {
+    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
+        if let Some((cleared, total, attempted)) = self.progress {
+            writeln!(f, "Cleared {cleared}/{total} in {attempted} runs")?;
+        }
+        for (index, (name, cleared, failed)) in self.strategies.iter().enumerate() {
+            let name = if name.is_empty() { "?" } else { name };
+            writeln!(f, "{}. {name}: {cleared} cleared, {failed} failed", index + 1)?;
+        }
+        if let Some(target) = self.completed {
+            writeln!(f, "Every strategy has been passed {target} times")?;
+        }
+        Ok(())
     }
 }
 

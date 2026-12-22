@@ -18,7 +18,7 @@ use serde_json::Value;
 
 use crate::{
     platform,
-    protocol::{Connection, FromWorker, InstanceOptions, Mode, Plan, RunFile, ToWorker, exit, msg},
+    protocol::{Connection, FromWorker, InstanceOptions, Mode, Plan, RunFile, Task, ToWorker, exit, msg},
 };
 
 /// A worker whose server is gone stops MaaCore; when MaaCore does not stop within this time, the process ends itself.
@@ -157,6 +157,12 @@ fn work(plan: &Plan, shared: &Arc<Shared>, out: &Out) -> Result<i32, Failure> {
     }
     let library = load(plan)?;
     out.send(FromWorker::Ready { core: library.version(), patch: library.patch() });
+    // A task of our crafting code goes to MaaCore only when it has our patch (9.2 of the spec).
+    if library.patch() == 0
+        && let Some(task) = plan.tasks.iter().find(|task| needs_patch(task))
+    {
+        return Err(Failure { code: exit::NOT_LOADED, why: format!("the task {} needs MaaCPFS's patched MaaCore (合成数量, 库存合成); this MaaCore is MAA's own", if task.name.is_empty() { &task.kind } else { &task.name }) });
+    }
 
     if let Connection::Adb { extras: Some(extras), .. } = &plan.connection {
         library.set_connection_extras(&extras.name, &Value::Object(extras.settings.clone()).to_string()).map_err(failure(exit::NO_CONNECTION))?;
@@ -193,6 +199,12 @@ fn work(plan: &Plan, shared: &Arc<Shared>, out: &Out) -> Result<i32, Failure> {
     // MaaCore answers a stop once the step under way has ended.
     let _ = assistant.stop();
     Ok(code)
+}
+
+/// A task only our patched MaaCore runs (core-patch/): MaaCore as MAA publishes it would take a Custom task with
+/// `maacpfs` for its own crafting, which crafts what the game says is missing, so it is refused instead.
+fn needs_patch(task: &Task) -> bool {
+    task.kind == "Custom" && task.params.contains_key("maacpfs")
 }
 
 fn load(plan: &Plan) -> Result<Arc<Library>, Failure> {
@@ -249,5 +261,23 @@ fn connect(assistant: &Assistant, connection: &Connection) -> maacpfs_core::Resu
         Connection::Window { window, screencap, mouse, keyboard } => unsafe { assistant.attach_window(*window as usize as *mut _, *screencap, *mouse, *keyboard) },
         #[cfg(not(windows))]
         Connection::Window { .. } => Err(maacpfs_core::Error::Refused("the window (only on Windows)".into())),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn task(kind: &str, params: Value) -> Task {
+        Task { id: "a".into(), kind: kind.into(), name: String::new(), params: params.as_object().cloned().unwrap_or_default() }
+    }
+
+    #[test]
+    fn only_crafting_tasks_need_the_patch() {
+        assert!(needs_patch(&task("Custom", json!({"task_names": ["MiniGame@MaterialSynthesis@Begin"], "maacpfs": {"count": 2}}))));
+        assert!(!needs_patch(&task("Custom", json!({"task_names": ["MiniGame@MaterialSynthesis@Begin"]}))));
+        assert!(!needs_patch(&task("Fight", json!({"maacpfs": {}}))));
     }
 }

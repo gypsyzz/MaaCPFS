@@ -5,7 +5,7 @@
 MaaCPFS (MAA Cross-Platform Full Stack) is a cross-platform program around [MaaCore](https://github.com/MaaAssistantArknights/MaaAssistantArknights): a local server, a desktop app and a web page that other devices can open. The aim is every function of [maa-webui](https://github.com/gypsyzz/maa-webui) on Linux, Windows and macOS, without maa-cli.
 
 > [!WARNING]
-> Early development, not ready for daily use. Only the engine exists so far (see below). For a working web page, use maa-webui (Linux only).
+> Early development, not ready for daily use. So far there are the engine and the patched MaaCore (see below). For a working web page, use maa-webui (Linux only).
 
 **This project is not made by the MAA team and does not work with it.** The use of MaaCore is subject to [MAA's terms](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/dev-v2/terms-of-service.md).
 
@@ -14,7 +14,7 @@ MaaCPFS (MAA Cross-Platform Full Stack) is a cross-platform program around [MaaC
 - **Server**: keeps the settings, timers and log, updates MaaCore, serves the page and its interface.
 - **Worker**: one per run. It loads MaaCore itself and ends with the run; a crash of MaaCore leaves the server alone.
 - **App** (Tauri): a window, a tray icon, and the settings that must not be changed over the network.
-- **Page**: that of maa-webui.
+- **Page**: written again in Svelte, with the functions of maa-webui's page.
 
 Functions MaaCore does not have, such as a craft count and stock crafting, come from a very small patch that is put on each MAA release and built automatically. MaaCore as MAA publishes it works too, without those functions.
 
@@ -25,7 +25,7 @@ The design is in [docs/SPEC.md](docs/SPEC.md).
 | | Contains | State |
 |---|---|---|
 | M1 | Engine (Linux) | done |
-| M2 | Patched MaaCore (Linux) | |
+| M2 | Patched MaaCore (Linux) | done |
 | M3 | Server and page (Linux) | |
 | M4 | App and packages (Linux) | |
 | M5 | Windows | |
@@ -49,6 +49,8 @@ target/release/maacpfs run --maa-config <maa-webui>/data/maa --maa-data ~/.local
 ```
 
 While it runs, `pause`, `resume`, `stop` and `screencap <file>` can be typed on the standard input.
+
+The crafting functions (合成数量, 库存合成) need MaaCore with our patch: see [core-patch/README.md](core-patch/README.md) for building it. With MAA's own MaaCore a task that uses them is refused.
 
 ## Licence
 

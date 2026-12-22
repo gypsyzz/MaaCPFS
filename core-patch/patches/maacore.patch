@@ -1,0 +1,41 @@
+--- a/src/MaaCore/Task/Infrast/InfrastAbstractTask.cpp
++++ b/src/MaaCore/Task/Infrast/InfrastAbstractTask.cpp
+@@ -17,6 +17,7 @@
+ #include "Vision/OCRer.h"
+ #include "Vision/RegionOCRer.h"
+ #include <ranges>
++#include "Task/MaaCPFS/MaaCPFS.h"
+ 
+ asst::InfrastAbstractTask::InfrastAbstractTask(
+     const AsstCallback& callback,
+@@ -1143,7 +1144,7 @@
+     }
+     std::string facility_name = facility_analyzer.get_result().text;
+     static const boost::regex facility_rule("[^BF0-9]");
+-    return boost::regex_replace(facility_name, facility_rule, "");
++    return maacpfs::room_label(boost::regex_replace(facility_name, facility_rule, ""));
+ }
+ 
+ bool asst::InfrastAbstractTask::stationed_in_production_facility(const infrast::Oper& oper) const
+--- a/src/MaaCore/Task/Interface/CustomTask.cpp
++++ b/src/MaaCore/Task/Interface/CustomTask.cpp
+@@ -6,6 +6,7 @@
+ #include "Task/MiniGame/MaterialSynthesisTaskPlugin.h"
+ #include "Task/MiniGame/PixelPaintTaskPlugin.h"
+ #include "Task/MiniGame/SecretFrontTaskPlugin.h"
++#include "Task/MaaCPFS/MaaCPFS.h"
+ #include "Task/Miscellaneous/ScreenshotTaskPlugin.h"
+ #include "Task/ProcessTask.h"
+ #include "Utils/Logger.hpp"
+@@ -47,6 +48,11 @@
+         else if (parse_and_register_pixel_paint(task_name, params)) {
+             Log.info("Parsed and registered PixelPaint task: ", task_name);
+         }
++        else if (maacpfs::claims_crafting(task_name, params)) {
++            if (!maacpfs::register_crafting(*m_custom_task_ptr, params)) {
++                return false;
++            }
++        }
+         else if (parse_and_register_material_synthesis(task_name)) {
+             Log.info("Parsed and registered MaterialSynthesis task: ", task_name);
+         }

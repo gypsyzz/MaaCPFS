@@ -8,6 +8,8 @@ MaaCPFS is built on the work of the [MAA team](https://github.com/MaaAssistantAr
 | | | `crates/maa-cli/src/run/callback/summary.rs` | `crates/maacpfs/src/summary.rs`: the summary of a run (ported) | |
 | | | `crates/maa-cli/src/run/mod.rs`, `config/asst.rs`, `config/task/mod.rs` | `crates/maacpfs/src/worker.rs`, `prepare.rs`: the order of the calls, the resource folders, the params that depend on the client type | |
 | [MaaAssistantArknights](https://github.com/MaaAssistantArknights/MaaAssistantArknights) | v6.23.5 | `include/AsstCaller.h`, `src/MaaCore/Common/AsstTypes.h`, `AsstMsg.h` | `crates/maacpfs-core/src/lib.rs`, `crates/maacpfs/src/protocol.rs`: the public interface of MaaCore | AGPL-3.0-only |
+| | | `src/MaaCore/Task/MiniGame/MaterialSynthesisTaskPlugin.cpp`, `Task/Miscellaneous/OperProgressProcessTask.cpp`, `resource/tasks/` | `core-patch/files/Craft.cpp` (MaaCore's `synthesize_material` and its helpers, copied and changed), `DualChip.cpp` (modelled on `manufacture_dual_chip`, `record_factory_state`, `restore_factory_state`), `Tasks.cpp` (the regions and templates of MaaCore's tasks) | |
 | [maa-webui](https://github.com/gypsyzz/maa-webui) | `db9bbbd` | `docs/DESIGN.md`, `maa_webui/runner.py` | the behaviour of a run: stop, pause, output | AGPL-3.0 |
+| | `b6860ea` | `native/synthesis_count.c`, `stock_craft.c`, `dual_chip.c`, `synthesis_tasks.json`, `maa_webui/stock.py` | `core-patch/files/`: the crafting logic of maa-webui's preloaded hook, its tasks and the list search, ported to C++ | |
 
-MaaCore itself is not part of this repository.
+MaaCore itself is not part of this repository; `core-patch/` holds only our changes to it.

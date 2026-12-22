@@ -40,7 +40,7 @@ Not in this specification: changes to MaaCore beyond section 9, features the Win
 | Server | one long-running process for all profiles: HTTP API, the page's files, store, scheduler, log, updates, device start and stop | always, also without the app (headless Linux) |
 | Worker | a short-lived process that loads MaaCore, runs one list of tasks and reports every MaaCore callback | one per run |
 | App | a window on the same page plus a tray icon; starts the server when none answers; holds the local-only settings screens | while the user is logged in; optional |
-| Page | a copy of maa-webui's front end, unchanged apart from section 5.5 | in any browser |
+| Page | written again in Svelte with TypeScript, with the screens and functions of maa-webui's page (11) | in any browser |
 
 The parts meet only at two contracts: the HTTP API (section 8 of maa-webui's `docs/DESIGN.md`, plus the additions in 4.3) and the worker protocol (3.2). Any part can later be rewritten in another language without touching the others.
 
@@ -54,10 +54,10 @@ MaaCore's public interface is 26 C functions on Linux (`AsstCaller.h`; Windows a
 
 1. Load the library from the installed MaaCore folder: the patched one when it is there and belongs to this version (section 9), else MAA's own (`MaaCore.dll`, `libMaaCore.dylib`, `libMaaCore.so`).
 2. `AsstSetUserDir` (the profile's `state/`, where MaaCore writes `debug/asst.log`), `AsstSetStaticOption` (OCR on the CPU or a GPU).
-3. `AsstLoadResource` once per resource layer, in this order: the installed resource; the hot update (MaaResource); the tasks MAA's server changes between releases; for clients other than Official and Bilibili, `global/<client>` of each; with PlayCover, `platform_diff/iOS` of each (as the Mac GUI does); last, the web UI's own generated task files (the longer waits, the permit reading, the tasks of our crafting code).
+3. `AsstLoadResource` once per resource layer, in this order: the installed resource; the hot update (MaaResource); the tasks MAA's server changes between releases; for clients other than Official and Bilibili, `global/<client>` of each; with PlayCover, `platform_diff/iOS` of each (as the Mac GUI does); last, the web UI's own generated task files (the longer waits, the permit reading). The tasks of our crafting code are not among them: the patched library adds them itself when one of its tasks starts (9.2).
 4. `AsstSetConnectionExtras` for the MuMu and LDPlayer screenshot modes, when set.
 5. `AsstCreateEx` with the callback; `AsstSetInstanceOption` for touch mode (MaaCore's own spelling: `adb`, `minitouch`, `maatouch`), deployment with pause, ADB Lite, kill adb on exit, client type.
-6. `AsstAppendTask` per task. Before the connection, as maa-cli does it: a task MaaCore refuses ends the run before the device is touched.
+6. `AsstAppendTask` per task. Before the connection, as maa-cli does it: a task MaaCore refuses ends the run before the device is touched. A task of our crafting code (a `Custom` task with `maacpfs` in its params, 9.2) is refused here when the library has no patch: MAA's own would take it for its own crafting, which crafts what the game says is missing.
 7. Connect: `AsstAsyncConnect(adb path, address, config)`, or on Windows `AsstAsyncAttachWindow(window, screenshot method, mouse method, keyboard method)`.
 8. `AsstStart`, wait until `AsstRunning` says no.
 9. `AsstStop`, also when told to; `AsstDestroy`; exit.
@@ -207,7 +207,7 @@ The rule that the game is never started by itself stays: an emulator or containe
 
 ### 5.5 Capabilities
 
-`GET /api/state` → `"capabilities": {"touch": ["tap", "swipe", "key"], "device_power": true, "core_patch": 1, "system": "windows", "kind": "adb"}`. The page hides or greys what a profile cannot do, with the reason, through the `usable` and `reason` it already shows for 牛杂 entries. This and the connection form per kind are the only changes to the page.
+`GET /api/state` → `"capabilities": {"touch": ["tap", "swipe", "key"], "device_power": true, "core_patch": 1, "system": "windows", "kind": "adb"}`. The page hides or greys what a profile cannot do, with the reason, through the `usable` and `reason` it already shows for 牛杂 entries. This and the connection form per kind are what the page adds to maa-webui's.
 
 ## 6. App
 
@@ -256,19 +256,23 @@ Kept in a folder of this repository, `core-patch/`, not as a fork:
 
 | Part | Content |
 |---|---|
-| `core-patch/files/` | our own source files, copied into `src/MaaCore/Task/MaaCPFS/`. MaaCore's build takes up new files by itself. About all of our code is here |
-| `core-patch/patches/` | the few lines changed in MAA's files, about 15 in four of them |
-| `core-patch/base` | the MAA release the patches were last written against |
+| `core-patch/files/` | our own source files, copied into `src/MaaCore/Task/MaaCPFS/`. MaaCore's build takes up new files by itself. All of our code is here |
+| `core-patch/patches/maacore.patch` | the lines changed in MAA's files: 10, in two of them |
+| `core-patch/base` | the MAA release the patch was last written against |
+| `core-patch/apply.sh` | puts both on an MAA source folder; a change that does not apply stops it before anything is built |
 
 The changed lines:
 
-- `CustomTask.cpp`: the entry `MiniGame@MaterialSynthesis@Begin` reads a `count`, and our crafting task is registered beside MAA's mini-games. That is the pattern MAA uses itself for 自动提升潜能 and the event shop.
-- `MaterialSynthesisTaskPlugin.h` and `.cpp`: the places where the count, the ingredient check and the last look before 加工 come in. Without a `count` they do what MAA's code does.
-- `InfrastAbstractTask.cpp`: a room label that is no room of the base counts as empty.
+- `CustomTask.cpp`: the entry `MiniGame@MaterialSynthesis@Begin` of a `Custom` task whose params carry `maacpfs` goes to our plugin instead of MAA's (5 lines and an include). Without `maacpfs` MAA's own plugin runs as before; `maacpfs` that does not fit refuses the task. That is the pattern MAA uses itself for 自动提升潜能 and the event shop.
+- `InfrastAbstractTask.cpp`: the label reading above an operator card passes through our filter, which empties a reading that is no room of the base while one of our crafts runs (1 line and an include).
 
-No new task type is added to `Assistant.cpp`: MAA adds its own at the same place, and that was the only conflict seen (9.3).
+MAA's crafting plugin is not changed: ours is a separate plugin, `CraftPlugin`, which carries MAA's `synthesize_material` (v6.23.5) with the changes of maa-webui's hook written in. MAA's plugin is `final` with private members, so nothing of it can be reused but by copy. No new task type is added to `Assistant.cpp`: MAA adds its own at the same place, and that was the only conflict seen (9.3).
 
-Our own files also export one C function that gives the number of the patch. Its absence tells the worker that this is MAA's own library.
+`params.maacpfs` is either `{"count": N}` (合成数量, 1 to 999, the opened material) or `{"stock": {"items", "wants", "dry", "factory_waits"}}` (库存合成: every item the wants reach with its kind and recipe, the targets in the order to craft; `dry` and `factory_waits` for checks and tests only). The library checks it strictly (`MaaCPFS.cpp`).
+
+The tasks our code needs (page readings, navigation, the factory) are built into the library and added to MaaCore's task data when one of our runs starts (`TaskData::lazy_parse`, which MAA's own roguelike code uses the same way), with one task per planned item that finds its row in the workshop's list by its name in the client's `item_index.json`. They use MaaCore's own template images only, so the library needs no files of its own.
+
+Our own files also export one C function, `AsstMaaCPFSPatch`, that gives the number of the patch. Its absence tells the worker that this is MAA's own library.
 
 ### 9.3 Does it hold across releases
 
@@ -281,11 +285,13 @@ Tried in December 2026 with a stand-in of 15 to 16 lines at these places, merged
 
 MAA made 229 commits to MaaCore between v6.17.2 and v6.23.5. MAA's crafting plugin has existed since 2026-09-05, and its source has had two later commits (formatting, and longer waits). The trial shows that the text merges. It was not compiled and not run.
 
+The patch as written in M2 is narrower than the stand-in: 10 lines in two of these files, none in MAA's crafting plugin. It was written on v6.23.5, the latest stable release then, and builds there with MAA's own compiler settings, which treat every warning as an error.
+
 ### 9.4 From an MAA release to the user
 
-1. A scheduled job in this repository sees a new stable MAA release, puts the patch on it and builds MaaCore with MAA's own build presets and ready-made dependencies for all five packages. MAA's own jobs take about 10 to 30 minutes a system.
+1. A scheduled job in this repository sees a new stable MAA release, puts the patch on it and builds MaaCore (in M2 a job started by hand, `.github/workflows/core.yml`, for Linux x86-64) with MAA's own build presets and ready-made dependencies for all five packages. MAA's own jobs take about 10 to 30 minutes a system.
 2. Checks: the library loads, reports the version and the patch number, takes the installed resource, and does a crafting run against an adb stand-in that shows real screens.
-3. Only the library is published (9 MB without debug data, about 4 MB to download, measured on the Linux library), with its digest and the source it was built from. Everything else comes from MAA's own package of the same version. M2 confirms that the patched library runs beside MAA's other libraries.
+3. Only the library is published (11 MB without debug data, 3 MB compressed with xz, measured on the patched Linux library of v6.23.5), with its digest and the source it was built from. Everything else comes from MAA's own package of the same version. Checked in M2: a library built here needs the same libraries and exports the same 77 C functions as MAA's own (plus ours), and runs beside MAA's other libraries of that release.
 4. If the patch does not apply, or a check fails, nothing is published and an issue is opened.
 
 On the user's machine the update of MaaCore waits for the patched library of that version, for a day at most. After that it goes ahead with MAA's own, the crafting functions are greyed with the reason, and the patched library is added when it appears.
@@ -295,7 +301,7 @@ The crafting functions are available at once with every new version: crafting tu
 ### 9.5 What becomes simpler
 
 - **No plan handshake.** Today the library asks by a printed line and the web UI answers with a file, because the stock comes from the depot scan and the library cannot see it. Compiled into MaaCore, our task runs MAA's depot scan (`DepotRecognitionTask`, whose result a derived class may read) and works out the need itself. The server gives it the targets, the order and the recipes before the run.
-- Results come as MaaCore callbacks with data, not as printed lines.
+- Results come as MaaCore callbacks, not as printed lines: `SubTaskExtraInfo` with `what` `MaaCPFSLine` and `details` `{level, text}`, the text worded as maa-webui's lines; a line of a craft also has `crafted` (`item`, `units`, and `depth` in the workshop or `used` in a factory), for the depot's stock (DESIGN 9.4).
 - No `LD_PRELOAD`, no environment variables, no mangled names.
 
 The rules of DESIGN 7.1 and 7.2 stay as they are, dry mode included.
@@ -337,7 +343,9 @@ Two programs from one workspace:
 - The patch to MaaCore is C++, as MaaCore is. It is built by its own job and does not enter the Rust build.
 - Linux is where it is developed and where M1 to M4 are finished before Windows begins. The parts that differ by system (process trees, folders, finding and starting devices) sit behind one interface from the start, and the build for Windows and macOS runs from the first day, so that nothing Linux-only gets into the common code unnoticed.
 
-Carried over from maa-webui as files: the page with its style and scripts and the catalog (17,000 lines together), the front-end tests (`tests/js/`), the recognition tasks of the crafting code (`native/synthesis_tasks.json`), and DESIGN.md as the contract.
+**The page is written again, in Svelte.** Decided on 2026-12-22, so that MAA's side can take the page up: Svelte 5 with TypeScript, built by Vite into static files that `maacpfs` carries inside itself and serves to the app's window and to browsers alike, so a headless install needs nothing more. Node is needed to build the page, never to run it. It has the screens, fields and behaviour of maa-webui's page (about 8,000 lines of plain JavaScript and its style); DESIGN.md is the contract, and the cases of maa-webui's front-end tests (`tests/js/`) are written again for it.
+
+Carried over from maa-webui as files: the catalog (task fields, labels, 牛杂 entries) and DESIGN.md. The recognition tasks of the crafting code went into the patched library (9.2).
 
 Written again: of the backend's 12,100 lines of Python about 9,000, in Rust (the other 3,100 are the installer, the systemd handling, the gateway, the locks and the update by git, which this design replaces); and the preload library's 3,000 lines of C, as C++ inside MaaCore, where a good part of it falls away (9.5).
 
@@ -357,7 +365,7 @@ Written again: of the backend's 12,100 lines of Python about 9,000, in Rust (the
 ## 13. maa-webui and the move
 
 - maa-webui stays its own project: Linux, on maa-cli. While this one is being written it gets fixes only.
-- The page is copied once, at a named commit of maa-webui. Later fixes to the page there are carried over by hand until the move.
+- The page is written again from maa-webui's page at a named commit. Later fixes to the page there are carried over by hand until the move.
 - The two never run on the same device at the same time.
 - `maacpfs migrate <checkout>` turns `data/` and `instances/<name>/` into profiles with the same slugs, names, lists, timers and switches; reads ports and options from `local.env` and `gateway.env` into `server.json`; and names the systemd units to remove. All timers arrive switched off. It copies: the old checkout stays usable, nothing is deleted.
 - MaaCore as maa-cli installed it can be adopted in place.
@@ -368,13 +376,22 @@ Written again: of the backend's 12,100 lines of Python about 9,000, in Rust (the
 | | Milestone | Contains | State |
 |---|---|---|---|
 | M1 | Engine, Linux | worker and protocol, tasks handed to MaaCore, callbacks, log lines, stop and pause, with MAA's own library; comparison runs | done |
-| M2 | Patched MaaCore, Linux | our crafting code as C++, the few changed lines, the patch number, the build job for x86-64, dry runs, then real crafting | |
-| M3 | Server, Linux | every path of the API, store, scheduler, profiles, 牛杂, 自动战斗, updates of both libraries, the page on it, the comparison test, `migrate` | |
+| M2 | Patched MaaCore, Linux | our crafting code as C++, the few changed lines, the patch number, the build job for x86-64, dry runs, then real crafting | done |
+| M3 | Server and page, Linux | every path of the API, store, scheduler, profiles, 牛杂, 自动战斗, updates of both libraries, the page written again in Svelte, the comparison test, `migrate` | |
 | M4 | App and packages, Linux | Tauri window and tray, first run, remote access and password, own updates, AppImage, `.deb`, headless install | |
 | M5 | Windows | process control and paths, emulator configs, extras, find it for me, start and stop per emulator, the Windows client, the patched library | |
 | M6 | macOS | PlayCover, Mac emulators, the app bundle and its permissions, the patched library | |
 
 M1 was checked on a device with MaaCore v6.23.5 (Official client, Redroid): a whole daily list (开始唤醒, two 理智作战, 仓库识别, 基建换班, 自动公招, 信用收支, 领取奖励) of 820 callbacks. maa-cli's own code, given the same callbacks, writes the same log lines (`crates/maacpfs/examples/replay.rs`), and MaaCore's log shows the same options and params as with maa-cli, except for the `server` of the drop reports (3.3). Pause, continue, stop, stop while paused, a picture during the run, a killed server and an address without a device were tried there too. The recruitment permits (DESIGN 9.7) come as a callback, `ProcessTask` with the text of the generated task, so MaaCore's log file is not read any more.
+
+M2 was checked on the same device with the patched MaaCore v6.23.5, built here with MAA's own build kit (about 6 minutes for all of MaaCore, 1 minute after a change to our files):
+- **dry run** of the account's whole 库存合成 plan (37 wants): the depot scanned in 12 s, all 29 workshop items found, opened and recognised (8.3 s an item, as with maa-webui's hook), the factory's product read (赤金) and all 8 dual chips found in its chip list; nothing crafted or changed;
+- **库存合成** of one 技巧概要·卷3: crafted, the stock followed, the operator taken out of the workshop afterwards;
+- **合成数量 2** on the opened recipe: both units in one batch, the number raised, read back and checked against the morale cost;
+- **ingredients on the way**: one 提纯源岩 with its ingredient at 0, so four 固源岩组 crafted one level down first, each time back to the parent recipe;
+- the first real try stopped before 开始加工 and crafted nothing: a task with a base task does not inherit the base's template name (9.2), now named.
+
+Not seen yet: real dual chips (the account had no 芯片助剂), 合成数量 or 库存合成 over several operators, a grey 去查看 label, other clients.
 
 The code is built and tested on all three systems from the start, with a stand-in for MaaCore (`crates/fake-maacore`). GitHub Actions runs this when started by hand, once a milestone is done, not on every push; in between, the tests, `cargo fmt` and clippy run on Linux before each commit. Windows and macOS with the real game need testers: a Windows PC with MuMu, LDPlayer, BlueStacks or the game's Windows client, and an Apple Silicon Mac with PlayCover.
 

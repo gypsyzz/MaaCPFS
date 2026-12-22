@@ -1,0 +1,40 @@
+# The patch to MaaCore
+
+MaaCPFS's crafting functions (合成数量 and 库存合成, with 双芯片) are code inside MaaCore. This folder holds that code and
+the few lines it changes in MAA's own files, to be put on each MAA release and built with MAA's own build setup. The
+design is in `docs/SPEC.md`, section 9.
+
+| Part | Content |
+|---|---|
+| `files/` | our C++ files, copied to `src/MaaCore/Task/MaaCPFS/` of MAA's source |
+| `patches/maacore.patch` | 10 changed lines in `CustomTask.cpp` and `InfrastAbstractTask.cpp` |
+| `base` | the MAA release the patch was last written against |
+| `apply.sh` | puts both on an MAA source folder |
+
+Our code runs only for a `Custom` task with `MiniGame@MaterialSynthesis@Begin` whose params carry `maacpfs`; every other
+task, MAA's own crafting included, runs as without the patch. The library exports `AsstMaaCPFSPatch()`, the number of
+the patch, which MAA's own library does not have.
+
+## Building it on Linux (x86-64)
+
+As `.github/workflows/core.yml` does, with Python 3, CMake 3.28 or later and Ninja (MAA's dependency package brings
+its own compiler):
+
+```sh
+git clone --depth 1 --branch "$(cat core-patch/base)" https://github.com/MaaAssistantArknights/MaaAssistantArknights maa
+git -C maa submodule update --init --depth 1 src/MaaUtils
+core-patch/apply.sh maa
+cd maa
+python3 tools/maadeps-download.py x64-linux
+cmake --preset linux-publish-x64 -DMAA_HASH_VERSION="$(cat ../core-patch/base)" -DINSTALL_RESOURCE=OFF -DINSTALL_PYTHON=OFF
+cmake --build --preset linux-publish-x64 --target MaaCore
+cmake --install build --config RelWithDebInfo --prefix install
+```
+
+`install/libMaaCore.so` then takes the place of the one in MAA's package of the same release; MAA's other libraries
+stay as they are. `maacpfs core install/libMaaCore.so` shows its version and the patch number.
+
+## Credits
+
+`files/Craft.cpp` carries MaaCore's `MaterialSynthesisTaskPlugin::synthesize_material` and its helpers, and
+`files/DualChip.cpp` follows MaaCore's `OperProgressProcessTask`, both from MaaAssistantArknights (AGPL-3.0).
