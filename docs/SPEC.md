@@ -430,6 +430,8 @@ M4 was checked on this machine, on its GNOME desktop and in GitHub Actions:
 
 After M4, `v0.1.0` was published by the release workflow (six packages, each with GitHub's digest), and the `tar.gz` install's own update was checked against it: a program built as 0.0.9 and installed into a scratch home found the release, downloaded and checked the package, kept itself as `maacpfs.old`, and the same process went on serving as 0.1.0, in about two seconds.
 
+`v0.1.1` (2026-12-22) closes the Linux side: M1 to M4 with what testing 0.1.0 showed (touch input always on; 设置 → 界面 for the machine's own screens; 多用户模式, off by default, with one user and `/` straight to 一键长草; one LAN address, no QR codes; a UTF-8 character set for the app; 更新 MaaCore bringing the resources at the first install; 牛杂 asking again after an update; a daily release check). Windows (M5) comes next.
+
 Not seen yet in M4: the AppImage's own update from a real release (it needs a release newer than 0.1.0), the aarch64 packages running, the tray on desktops other than GNOME, a phone scanning the QR codes. Not built: the first run does not show MaaCore's size before its download, and does not find or download adb (with M5, where MAA's own package brings adb).
 
 The code is built and tested on all three systems from the start, with a stand-in for MaaCore (`crates/fake-maacore`). GitHub Actions runs this when started by hand, once a milestone is done, not on every push; in between, the tests, `cargo fmt` and clippy run on Linux before each commit. Windows and macOS with the real game need testers: a Windows PC with MuMu, LDPlayer, BlueStacks or the game's Windows client, and an Apple Silicon Mac with PlayCover.
