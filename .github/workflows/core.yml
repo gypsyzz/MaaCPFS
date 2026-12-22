@@ -197,6 +197,21 @@ jobs:
           shasum -a 256 libMaaCore.dylib > libMaaCore.dylib.sha256
           printf 'MAA %s\nMaaCPFS %s\n' "$tag" "$GITHUB_SHA" > SOURCE
           ls -la
+      # In place of MAA's own, among the libraries of MAA's package, as the program uses it (this machine's part of it).
+      - name: It loads
+        run: |
+          package="MAA-$TAG-macos-runtime-universal"
+          curl -sSfL -o package.zip "https://github.com/MaaAssistantArknights/MaaAssistantArknights/releases/download/$TAG/$package.zip"
+          unzip -q package.zip "$package/*.dylib"
+          cp out/libMaaCore.dylib "$package/"
+          python3 - "$PWD/$package/libMaaCore.dylib" <<'PYTHON'
+          import ctypes, os, platform, sys
+          core = ctypes.CDLL(sys.argv[1])
+          core.AsstGetVersion.restype = ctypes.c_char_p
+          version, patch = core.AsstGetVersion().decode(), core.AsstMaaCPFSPatch()
+          print(platform.machine(), version, "patch", patch)
+          assert version == os.environ["TAG"] and patch >= 1
+          PYTHON
       - uses: actions/upload-artifact@v7
         with:
           name: MaaCore-${{ env.TAG }}-maacpfs-macos-universal
