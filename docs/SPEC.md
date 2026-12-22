@@ -137,7 +137,7 @@ adb/                   Google's platform tools, only when downloaded on request
 
 **Size limits.** Nothing in the data folder grows without end; each of a profile's two logs stays under 128 MB:
 
-- `profiles/<slug>/logs/YYYY-MM-DD.log`, the run log: kept 30 days, and at most 128 MB per profile in all, the oldest days removed first, checked when a day's file is opened and as it grows. When today's file alone reaches 128 MB it stops with one line saying so; the page's live log goes on. The lines of a scan are one line per finished scan (3.3), which keeps a day well below that: maa-webui's day files were 20 to 120 KB, except on days with 仓库识别 or 干员识别, whose JSON maa-cli printed in full (52 MB on one day).
+- `profiles/<slug>/logs/YYYY-MM-DD.log`, the run log: kept 3 days (today and the two before), and at most 128 MB per profile in all, the oldest days removed first, checked when a day's file is opened and as it grows. When today's file alone reaches 128 MB it stops with one line saying so; the page's live log goes on. The lines of a scan are one line per finished scan (3.3), which keeps a day well below that: maa-webui's day files were 20 to 120 KB, except on days with 仓库识别 or 干员识别, whose JSON maa-cli printed in full (52 MB on one day).
 - `state/debug/asst.log`, MaaCore's own: MaaCore keeps it and one older copy of up to 64 MB each, so 128 MB.
 - `core/`: the version in use and the one before, for going back; older ones are removed after an update. A downloaded package is removed once it is unpacked (maa-cli keeps every package it ever downloaded: 20 of them, 4.5 GB, on the machine where this was written).
 
