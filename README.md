@@ -31,7 +31,7 @@ MaaCPFS（MAA Cross-Platform Full Stack）是围绕 [MaaCore](https://github.com
 | M5 | Windows | |
 | M6 | macOS | |
 
-三个系统的编译和测试从一开始就在 GitHub Actions 上进行，测试使用一个假的 MaaCore。
+三个系统的编译和测试从一开始就在 GitHub Actions 上进行，测试使用一个假的 MaaCore；每个里程碑完成时手动运行一次，而不是每次推送都运行。
 
 ## 编译和测试
 

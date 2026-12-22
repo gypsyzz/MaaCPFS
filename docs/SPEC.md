@@ -376,7 +376,7 @@ Written again: of the backend's 12,100 lines of Python about 9,000, in Rust (the
 
 M1 was checked on a device with MaaCore v6.23.5 (Official client, Redroid): a whole daily list (开始唤醒, two 理智作战, 仓库识别, 基建换班, 自动公招, 信用收支, 领取奖励) of 820 callbacks. maa-cli's own code, given the same callbacks, writes the same log lines (`crates/maacpfs/examples/replay.rs`), and MaaCore's log shows the same options and params as with maa-cli, except for the `server` of the drop reports (3.3). Pause, continue, stop, stop while paused, a picture during the run, a killed server and an address without a device were tried there too. The recruitment permits (DESIGN 9.7) come as a callback, `ProcessTask` with the text of the generated task, so MaaCore's log file is not read any more.
 
-The code is built and tested on all three systems from the start, with a stand-in for MaaCore (`crates/fake-maacore`). Windows and macOS with the real game need testers: a Windows PC with MuMu, LDPlayer, BlueStacks or the game's Windows client, and an Apple Silicon Mac with PlayCover.
+The code is built and tested on all three systems from the start, with a stand-in for MaaCore (`crates/fake-maacore`). GitHub Actions runs this when started by hand, once a milestone is done, not on every push; in between, the tests, `cargo fmt` and clippy run on Linux before each commit. Windows and macOS with the real game need testers: a Windows PC with MuMu, LDPlayer, BlueStacks or the game's Windows client, and an Apple Silicon Mac with PlayCover.
 
 ## 15. Open questions
 
