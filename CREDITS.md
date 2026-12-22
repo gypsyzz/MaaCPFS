@@ -1,6 +1,6 @@
 # Credits
 
-MaaCPFS is built on the work of the [MAA team](https://github.com/MaaAssistantArknights) and its contributors. It is not made by them.
+MaaCrossPlatform is built on the work of the [MAA team](https://github.com/MaaAssistantArknights) and its contributors. It is not made by them.
 
 | From | Commit | Files there | Used here | Licence |
 |---|---|---|---|---|

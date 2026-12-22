@@ -1,7 +1,7 @@
-MaaCPFS for Mac（测试版 / test build）
-===================================
+MaaCrossPlatform for Mac（测试版 / test build）
+============================================
 
-需要 macOS 13.3 或更新版本，Apple 芯片和 Intel 都可以；PlayCover 只能在 Apple 芯片上使用。
+程序和文件名为 MaaCPFS。需要 macOS 13.3 或更新版本，Apple 芯片和 Intel 都可以；PlayCover 只能在 Apple 芯片上使用。
 
 安装
 1. 把 MaaCPFS.app 拖到「应用程序」文件夹，再从那里打开。不要直接在这个窗口里打开。
@@ -23,7 +23,7 @@ MaaCPFS for Mac（测试版 / test build）
 卸载：删除 MaaCPFS.app 和上面这个文件夹。
 
 
-MaaCPFS needs macOS 13.3 or later, on Apple Silicon or Intel; PlayCover works on Apple Silicon only.
+MaaCrossPlatform (the program and its files are named MaaCPFS) needs macOS 13.3 or later, on Apple Silicon or Intel; PlayCover works on Apple Silicon only.
 
 Install
 1. Drag MaaCPFS.app into the Applications folder and open it from there, not in this window.

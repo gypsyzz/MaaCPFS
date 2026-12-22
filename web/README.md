@@ -1,6 +1,6 @@
 # The page
 
-The page of MaaCPFS, written in Svelte 5 (runes) and TypeScript and built by Vite into static files that `maacpfs` carries inside itself. It is maa-webui's page written again: the same screens, fields, strings, look, keyboard and ARIA behaviour, against the same HTTP API (maa-webui's `docs/DESIGN.md`, section 8), plus the 添加用户 button of the user selector. Node is needed to build it, never to run it.
+The page of MaaCrossPlatform, written in Svelte 5 (runes) and TypeScript and built by Vite into static files that `maacpfs` carries inside itself. It is maa-webui's page written again: the same screens, fields, strings, look, keyboard and ARIA behaviour, against the same HTTP API (maa-webui's `docs/DESIGN.md`, section 8), plus the 添加用户 button of the user selector. Node is needed to build it, never to run it.
 
 ## Build and test
 
@@ -15,7 +15,7 @@ npm run check       # svelte-check, types of every .ts and .svelte file; warning
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `MAACPFS_DEV_API` | `http://127.0.0.1:7100` | where `/api/…` goes; for one profile of a MaaCPFS server, its prefix included (`http://127.0.0.1:7100/<slug>`) |
+| `MAACPFS_DEV_API` | `http://127.0.0.1:7100` | where `/api/…` goes; for one profile of a MaaCrossPlatform server, its prefix included (`http://127.0.0.1:7100/<slug>`) |
 | `MAACPFS_DEV_PORT` | `7180` | the dev server's port |
 | `MAACPFS_DEV_LANG` | `zh` | `zh` or `en` |
 
@@ -157,11 +157,11 @@ The documents (the task list, the config) are plain objects that the forms chang
 ## Differences from maa-webui's page
 
 - The user selector lists the server's profiles, and its 添加用户 button in the top bar (DESIGN 12.3, 12.5) adds one. Without any profile it shows a welcome instead.
-- The login, 退出登录 and the local settings are MaaCPFS's own (SPEC 6, 7).
+- The login, 退出登录 and the local settings are MaaCrossPlatform's own (SPEC 6, 7).
 - The scripts and the stylesheet are at `/static/` for every profile, under hashed names, not under each profile's prefix.
 - The top bar is drawn by the script: before it runs, the shell shows only its loading line.
 - After a goal of a 干员培养 entry changes, or a row of an ordered list moves with its ↑ / ↓ buttons, the focus stays on that control; maa-webui rebuilt the row and lost it in the second case.
 - Alt+↑ / Alt+↓ on a task's name also shows that task's settings; maa-webui left the previously shown task's settings in the middle column.
 - When the settings are taken from the server again, the output panel of an MAA update in 更新设置 starts again from the same line, so a 清空 there is forgotten.
 - After a failed request for 作业 summaries the list is not drawn again; maa-webui kept asking while the request failed.
-- 更新设置 shows the maa-cli version and 更新 maa-cli only when `GET /api/versions` names an installed maa-cli (`maa_cli` not empty): MaaCPFS has none and refuses the target `cli` (SPEC 4.4).
+- 更新设置 shows the maa-cli version and 更新 maa-cli only when `GET /api/versions` names an installed maa-cli (`maa_cli` not empty): MaaCrossPlatform has none and refuses the target `cli` (SPEC 4.4).

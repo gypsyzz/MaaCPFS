@@ -1,8 +1,8 @@
 简体中文 | [English](README.en.md)
 
-# MaaCPFS
+# MaaCrossPlatform
 
-MaaCPFS（MAA Cross-Platform Full Stack）是围绕 [MaaCore](https://github.com/MaaAssistantArknights/MaaAssistantArknights) 的跨平台程序：本地服务 + 桌面应用 + 可从其他设备打开的网页。目标是在 Linux、Windows 和 macOS 上提供 [maa-webui](https://github.com/gypsyzz/maa-webui) 的全部功能，不依赖 maa-cli。
+MaaCrossPlatform 是围绕 [MaaCore](https://github.com/MaaAssistantArknights/MaaAssistantArknights) 的跨平台程序：本地服务 + 桌面应用 + 可从其他设备打开的网页。目标是在 Linux、Windows 和 macOS 上提供 [maa-webui](https://github.com/gypsyzz/maa-webui) 的全部功能，不依赖 maa-cli。仓库、程序和文件名仍为 MaaCPFS（`maacpfs`）。
 
 > [!WARNING]
 > 开发初期，还不能日常使用。目前有运行引擎和打过补丁的 MaaCore（见下）。需要现成的网页界面，请用 maa-webui（仅 Linux）。

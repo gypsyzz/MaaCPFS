@@ -1,8 +1,8 @@
 [简体中文](README.md) | English
 
-# MaaCPFS
+# MaaCrossPlatform
 
-MaaCPFS (MAA Cross-Platform Full Stack) is a cross-platform program around [MaaCore](https://github.com/MaaAssistantArknights/MaaAssistantArknights): a local server, a desktop app and a web page that other devices can open. The aim is every function of [maa-webui](https://github.com/gypsyzz/maa-webui) on Linux, Windows and macOS, without maa-cli.
+MaaCrossPlatform is a cross-platform program around [MaaCore](https://github.com/MaaAssistantArknights/MaaAssistantArknights): a local server, a desktop app and a web page that other devices can open. The aim is every function of [maa-webui](https://github.com/gypsyzz/maa-webui) on Linux, Windows and macOS, without maa-cli. The repository, the program and its files are still named MaaCPFS (`maacpfs`).
 
 > [!WARNING]
 > Early development, not ready for daily use. So far there are the engine and the patched MaaCore (see below). For a working web page, use maa-webui (Linux only).

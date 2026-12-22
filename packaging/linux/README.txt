@@ -1,4 +1,4 @@
-MaaCPFS without the app (Linux)
+MaaCrossPlatform without the app (Linux)
 
   ./install.sh               installs maacpfs into ~/.local/bin and starts the systemd user unit maacpfs.service
   ./install.sh --no-service  the program only; start it with: maacpfs serve

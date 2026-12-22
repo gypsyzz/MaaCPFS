@@ -1,5 +1,7 @@
-MaaCPFS for Windows, portable
-=============================
+MaaCrossPlatform for Windows, portable
+======================================
+
+The program and its files are named MaaCPFS.
 
 MaaCPFS.exe is the app: it shows MaaCPFS in a window and puts an icon in the
 notification area, and it runs the server that other devices may open.
