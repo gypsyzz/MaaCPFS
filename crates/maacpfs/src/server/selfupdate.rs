@@ -1,8 +1,9 @@
 //! The program's own update (SPEC 12): from this project's GitHub releases, on a click, never by itself, digest
 //! checked, the old program kept for going back, refused while a run is active or a timer is due within ten minutes.
 //! Done by the server for an install of the `tar.gz` package (`install.sh` leaves `.maacpfs-install` beside the
-//! program) and for the AppImage (whose app runs the server); the package manager updates the `.deb`, git and cargo
-//! a build from the source.
+//! program), for the AppImage (whose app runs the server) and for the Windows portable zip (its `.maacpfs-install`
+//! says `portable`); on Windows the app that the installer put in place runs the new installer, silently, once it has
+//! ended. The package manager updates the `.deb`, git and cargo a build from the source.
 //!
 //! The steps are kept in `cache/webui_update.json` as maa-webui's page reads them (DESIGN 13), their lines in
 //! `cache/webui_update.log`; the new program, once it serves, marks the update done.
@@ -30,6 +31,10 @@ pub enum Kind {
     Tarball(PathBuf),
     /// The AppImage at this path, replaced as a whole.
     AppImage(PathBuf),
+    /// The Windows portable zip: the app at this path, replaced in place (a running program may be renamed there).
+    Portable(PathBuf),
+    /// Put in place by the Windows installer (`uninstall.exe` beside it): the new installer replaces it.
+    Installer(PathBuf),
     /// A system package (`.deb`): the package manager updates it.
     Package,
     /// A build from the source.
@@ -40,10 +45,16 @@ pub fn kind() -> Kind {
     if let Some(image) = std::env::var_os("APPIMAGE").map(PathBuf::from).filter(|path| path.is_file()) {
         return Kind::AppImage(image);
     }
-    let Ok(exe) = std::env::current_exe().and_then(std::fs::canonicalize) else { return Kind::Development };
-    let marker = exe.parent().map(|folder| folder.join(".maacpfs-install"));
-    if marker.and_then(|marker| std::fs::read_to_string(marker).ok()).is_some_and(|text| text.trim() == "tarball") {
-        return Kind::Tarball(exe);
+    // Not canonical on Windows, where that gives the `\\?\` form that the program would show in its lines.
+    let Ok(exe) = std::env::current_exe().and_then(|exe| if cfg!(windows) { Ok(exe) } else { std::fs::canonicalize(exe) }) else { return Kind::Development };
+    let marker = exe.parent().and_then(|folder| std::fs::read_to_string(folder.join(".maacpfs-install")).ok());
+    match marker.as_deref().map(str::trim) {
+        Some("tarball") => return Kind::Tarball(exe),
+        Some("portable") => return Kind::Portable(exe),
+        _ => {}
+    }
+    if cfg!(windows) && exe.parent().is_some_and(|folder| folder.join("uninstall.exe").is_file()) {
+        return Kind::Installer(exe);
     }
     if exe.starts_with("/usr") || exe.starts_with("/opt") {
         return Kind::Package;
@@ -55,8 +66,9 @@ pub fn kind() -> Kind {
 pub fn eligible(kind: &Kind) -> Value {
     let refused = |detail: &str| json!({"ok": false, "reason": "other", "commands": [], "detail": detail});
     match kind {
-        Kind::Tarball(path) | Kind::AppImage(path) if path.parent().is_some_and(writable) => json!({"ok": true, "commands": []}),
-        Kind::Tarball(path) | Kind::AppImage(path) => refused(&format!("this user cannot write {}", path.parent().unwrap_or(path).display())),
+        Kind::Installer(_) => json!({"ok": true, "commands": []}),
+        Kind::Tarball(path) | Kind::AppImage(path) | Kind::Portable(path) if path.parent().is_some_and(writable) => json!({"ok": true, "commands": []}),
+        Kind::Tarball(path) | Kind::AppImage(path) | Kind::Portable(path) => refused(&format!("this user cannot write {}", path.parent().unwrap_or(path).display())),
         Kind::Package => refused("installed by the package manager: install the new .deb from the release"),
         Kind::Development => refused("a build from the source: update it with git and cargo"),
     }
@@ -130,21 +142,60 @@ impl Steps<'_> {
     }
 }
 
+/// Windows names its systems x64 and arm64, and so do the Windows packages.
+fn windows_arch() -> &'static str {
+    if std::env::consts::ARCH == "aarch64" { "arm64" } else { "x64" }
+}
+
 /// The file of the release's asset for this install: the package's name, and where its program goes.
 pub fn asset(kind: &Kind, version: &str) -> Option<(String, PathBuf)> {
     let arch = std::env::consts::ARCH;
     match kind {
         Kind::Tarball(exe) => Some((format!("maacpfs-{version}-linux-{arch}.tar.gz"), exe.clone())),
         Kind::AppImage(image) => Some((format!("MaaCPFS-{version}-linux-{arch}.AppImage"), image.clone())),
+        Kind::Portable(exe) => Some((format!("MaaCPFS-{version}-windows-{}.zip", windows_arch()), exe.clone())),
+        Kind::Installer(exe) => Some((format!("MaaCPFS-{version}-windows-{}-setup.exe", windows_arch()), exe.clone())),
         _ => None,
     }
 }
 
-/// `<name>.<suffix>` beside a file.
+/// `<name>.<suffix>` beside a file; `<stem>.<suffix>.exe` for a Windows program, which runs only by that extension.
 fn beside(path: &Path, suffix: &str) -> PathBuf {
-    let mut name = path.file_name().unwrap_or_default().to_os_string();
-    name.push(format!(".{suffix}"));
+    let name = match (path.file_stem(), path.extension()) {
+        (Some(stem), Some(extension)) if extension.eq_ignore_ascii_case("exe") => {
+            let mut name = stem.to_os_string();
+            name.push(format!(".{suffix}."));
+            name.push(extension);
+            name
+        }
+        _ => {
+            let mut name = path.file_name().unwrap_or_default().to_os_string();
+            name.push(format!(".{suffix}"));
+            name
+        }
+    };
     path.with_file_name(name)
+}
+
+/// The installer of an update that waits for this program to end (`Kind::Installer`).
+pub fn installer_waiting(data: &Path) -> Option<PathBuf> {
+    let stored = progress(data);
+    if stored["status"] != "running" || stored["step"] != "restart" {
+        return None;
+    }
+    stored["installer"].as_str().map(PathBuf::from).filter(|setup| setup.is_file())
+}
+
+/// Starts the installer of an update, without questions: it waits for nothing, ends this program if it is still
+/// there, replaces it and starts it again (Tauri's NSIS installer: `/S` silent, `/UPDATE`, `/R` start the app after).
+/// The caller ends at once.
+pub fn run_installer(setup: &Path, hidden: bool) -> std::io::Result<()> {
+    let mut command = std::process::Command::new(setup);
+    command.args(["/S", "/UPDATE", "/R"]);
+    if hidden {
+        command.args(["/ARGS", "--hidden"]);
+    }
+    command.spawn().map(drop)
 }
 
 /// The program of the release `v<version>` for this machine in place of this install's, the old one kept as
@@ -185,6 +236,22 @@ pub fn install(data: &Path, sources: &Sources, version: &str, kind: &Kind) -> Re
     if found != digest {
         return Err(steps.fail(&format!("{name}: the SHA-256 does not match the one GitHub reports")));
     }
+    if matches!(kind, Kind::Installer(_)) {
+        // The installer replaces the program once this one has ended; it is kept with the downloads until then.
+        if !bytes.starts_with(b"MZ") {
+            return Err(steps.fail(&format!("{name} is not a program")));
+        }
+        let setup = data.join("cache/download").join(&name);
+        let _ = std::fs::create_dir_all(data.join("cache/download"));
+        std::fs::write(&setup, &bytes).map_err(|error| steps.fail(&format!("cannot write {}: {error}", setup.display())))?;
+        steps.line("checked: SHA-256 as GitHub reports it");
+        steps.step("check", "done");
+        steps.step("replace", "running");
+        steps.doc["installer"] = json!(setup.to_string_lossy());
+        steps.line(&format!("{} replaces the program once MaaCPFS has ended, and starts it again", setup.display()));
+        steps.step("restart", "running");
+        return Ok(());
+    }
     let new = beside(exe, "new");
     if matches!(kind, Kind::AppImage(_)) {
         // The AppImage as it is; it is not started here (that needs FUSE), the digest vouches for it.
@@ -200,7 +267,7 @@ pub fn install(data: &Path, sources: &Sources, version: &str, kind: &Kind) -> Re
         use std::os::unix::fs::PermissionsExt;
         let _ = std::fs::set_permissions(&new, std::fs::Permissions::from_mode(0o755));
     }
-    if matches!(kind, Kind::Tarball(_)) {
+    if matches!(kind, Kind::Tarball(_) | Kind::Portable(_)) {
         let said = std::process::Command::new(&new).arg("--version").output().map(|output| String::from_utf8_lossy(&output.stdout).trim().to_owned()).unwrap_or_default();
         if said != format!("maacpfs {version}") {
             let _ = std::fs::remove_file(&new);
@@ -228,8 +295,16 @@ pub fn install(data: &Path, sources: &Sources, version: &str, kind: &Kind) -> Re
     Ok(())
 }
 
-/// The program of a `tar.gz` package into `new`.
+/// The program of a `tar.gz` package, or of the Windows portable zip, into `new`.
 fn unpack(bytes: &[u8], name: &str, version: &str, new: &Path) -> Result<(), String> {
+    if name.ends_with(".zip") {
+        let wanted = format!("MaaCPFS-{version}-windows-{}/MaaCPFS.exe", windows_arch());
+        let mut archive = zip::ZipArchive::new(std::io::Cursor::new(bytes)).map_err(|error| format!("{name}: {error}"))?;
+        let mut entry = archive.by_name(&wanted).map_err(|_| format!("{name} holds no {wanted}"))?;
+        let mut output = std::fs::File::create(new).map_err(|error| format!("cannot write {}: {error}", new.display()))?;
+        std::io::copy(&mut entry, &mut output).map_err(|error| format!("{name}: {error}"))?;
+        return Ok(());
+    }
     let arch = std::env::consts::ARCH;
     let wanted = PathBuf::from(format!("maacpfs-{version}-linux-{arch}")).join("maacpfs");
     let mut archive = tar::Archive::new(GzDecoder::new(bytes));
@@ -254,8 +329,11 @@ pub fn after_start(data: &Path) {
     let done = stored["to"] == env!("CARGO_PKG_VERSION");
     stored["status"] = json!(if done { "done" } else { "failed" });
     stored["finished_at"] = json!(now());
-    if let Some(step) = stored["steps"].as_array_mut().into_iter().flatten().find(|step| step["name"] == "restart") {
-        step["state"] = json!(if done { "done" } else { "failed" });
+    // With the installer, its replace step ends here as well.
+    for step in stored["steps"].as_array_mut().into_iter().flatten() {
+        if step["name"] == "restart" || (done && step["state"] == "running") {
+            step["state"] = json!(if done { "done" } else { "failed" });
+        }
     }
     if !done {
         stored["reason"] = json!(format!("{} started instead of {}", env!("CARGO_PKG_VERSION"), stored["to"].as_str().unwrap_or_default()));
@@ -287,6 +365,12 @@ mod tests {
         assert_eq!(asset(&Kind::AppImage(PathBuf::from("/a/MaaCPFS.AppImage")), "1.2.3").unwrap().0, format!("MaaCPFS-1.2.3-linux-{}.AppImage", std::env::consts::ARCH));
         assert_eq!(beside(Path::new("/a/MaaCPFS.AppImage"), "old"), Path::new("/a/MaaCPFS.AppImage.old"));
         assert_eq!(beside(Path::new("/a/maacpfs"), "new"), Path::new("/a/maacpfs.new"));
+        assert_eq!(beside(Path::new("/a/MaaCPFS.exe"), "old"), Path::new("/a/MaaCPFS.old.exe"));
+        let arch = if std::env::consts::ARCH == "aarch64" { "arm64" } else { "x64" };
+        assert_eq!(asset(&Kind::Portable(PathBuf::from("/a/MaaCPFS.exe")), "1.2.3").unwrap().0, format!("MaaCPFS-1.2.3-windows-{arch}.zip"));
+        assert_eq!(asset(&Kind::Installer(PathBuf::from("/a/MaaCPFS.exe")), "1.2.3").unwrap().0, format!("MaaCPFS-1.2.3-windows-{arch}-setup.exe"));
+        assert_eq!(eligible(&Kind::Installer(PathBuf::from("/a/MaaCPFS.exe")))["ok"], true);
+        assert_eq!(installer_waiting(folder.path()), None);
         assert_eq!(progress(folder.path()), Value::Null);
     }
 }

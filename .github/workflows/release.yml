@@ -3,7 +3,8 @@ name: Release
 # On a tag vX.Y.Z: the packages of docs/SPEC.md section 12 into the GitHub release of that tag, whose asset digests
 # the program's own update checks. The tag must name the workspace's version. Tags maacore-* (core.yml) do not match.
 # Started by hand (`gh workflow run release.yml`), it builds the packages as artifacts of the run, without a release.
-# Built on Ubuntu 22.04, so that the programs run on systems as old as it.
+# Linux built on Ubuntu 22.04, so that the programs run on systems as old as it; Windows x64 and arm64 on GitHub's
+# Windows runners, as the installer (per user, NSIS) and a portable zip.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
@@ -69,9 +70,68 @@ jobs:
           name: linux-${{ matrix.arch }}
           path: packages/*
 
+  windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            arch: x64
+          - runner: windows-11-arm
+            arch: arm64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v6
+      - name: The version
+        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)"
+          if [ "${GITHUB_REF_TYPE}" = tag ] && [ "v${version}" != "${GITHUB_REF_NAME}" ]; then
+            echo "the tag is ${GITHUB_REF_NAME}, the version ${version}" >&2
+            exit 1
+          fi
+          echo "VERSION=${version}" >> "$GITHUB_ENV"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: The page
+        working-directory: web
+        run: npm ci && npm run build
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - run: rustup update --no-self-update stable && rustup default stable
+      - name: The app and its installer
+        working-directory: crates/maacpfs-app
+        run: npx --yes @tauri-apps/cli@2 build --bundles nsis
+      - name: The packages
+        run: |
+          mkdir -p packages
+          exe="$(ls target/release/MaaCPFS.exe target/release/maacpfs-app.exe 2> /dev/null | head -n 1)"
+          test "$("$exe" --version)" = "maacpfs ${VERSION}"
+          cp target/release/bundle/nsis/*-setup.exe "packages/MaaCPFS-${VERSION}-windows-${{ matrix.arch }}-setup.exe"
+          # The portable zip: the app, its data folder beside it, and the marker the program's own update looks for.
+          name="MaaCPFS-${VERSION}-windows-${{ matrix.arch }}"
+          mkdir -p "$name/data"
+          cp "$exe" "$name/MaaCPFS.exe"
+          printf 'portable\n' > "$name/.maacpfs-install"
+          cp packaging/windows/README.txt LICENSE "$name/"
+          printf 'MaaCPFS keeps its settings, users, MaaCore and logs here.\n' > "$name/data/README.txt"
+          # Python's zip writes the paths with /, as the program's own update reads them.
+          python -c "import shutil, sys; shutil.make_archive('packages/' + sys.argv[1], 'zip', '.', sys.argv[1])" "$name"
+          python -c "import zipfile, sys; names = zipfile.ZipFile(sys.argv[1]).namelist(); print(names); assert sys.argv[2] in names" "packages/$name.zip" "$name/MaaCPFS.exe"
+          ls -la packages
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-${{ matrix.arch }}
+          path: packages/*
+
   release:
     if: github.ref_type == 'tag'
-    needs: linux
+    needs: [linux, windows]
     runs-on: ubuntu-latest
     permissions:
       contents: write

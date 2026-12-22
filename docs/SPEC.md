@@ -125,7 +125,7 @@ One server holds every profile (today: one process per instance plus a gateway).
 | | Data folder |
 |---|---|
 | Linux | `$XDG_DATA_HOME/maacpfs`, else `~/.local/share/maacpfs` |
-| Windows | `%LOCALAPPDATA%\MaaCPFS`; a `data` folder beside the program wins when present (portable use, as MAA itself) |
+| Windows | `%LOCALAPPDATA%\MaaCPFS\data`, beside the program the installer puts in `%LOCALAPPDATA%\MaaCPFS`; a `data` folder beside the program wins when present (the portable zip, as MAA itself) |
 | macOS | `~/Library/Application Support/MaaCPFS` |
 
 ```text
@@ -370,11 +370,12 @@ Written again: of the backend's 12,100 lines of Python about 9,000, in Rust (the
 
 | System | Package | Note |
 |---|---|---|
-| Windows x64 | zip (portable) and an installer | arm64 later; unsigned programs get a SmartScreen warning |
+| Windows x64, arm64 | `MaaCPFS-X.Y.Z-windows-<arch>-setup.exe`, Tauri's NSIS installer for the current user (no administrator; WebView2 fetched when missing), and `MaaCPFS-X.Y.Z-windows-<arch>.zip`, portable: `MaaCPFS.exe`, a `data` folder, `.maacpfs-install` saying `portable` | unsigned programs get a SmartScreen warning; the app's program also takes the CLI's commands, its output into the console it was started from |
 | macOS, universal | `.app` in a `.dmg` | without an Apple Developer ID (99 USD a year) the user must allow it by hand |
 | Linux x86-64, aarch64 | AppImage and `.deb` with the app, both made by Tauri; `tar.gz` with `maacpfs` alone, an install script and a systemd unit for headless use | the first packages to be made |
 
 - MaaCore is not inside the package; the first run downloads MAA's package and our patched library.
+- On Windows the update of the portable zip replaces `MaaCPFS.exe` in place (a running program may be renamed there), the old one kept as `MaaCPFS.old.exe`. An installed app (`uninstall.exe` beside it) downloads the new installer into `cache/download/`, ends, and has it run without questions (`/S /UPDATE /R`, with `/ARGS --hidden` when no window was shown): it ends what is left of the app, replaces the program, keeps the shortcuts and the entry under Apps, and starts the app again.
 - Own updates: the server looks for a newer release once a day from its start, whether or not MaaCore updates by itself (before 2026-12-22 only beside the automatic MaaCore update, so with that off it never looked). Installed from this project's GitHub releases, on a click, never by itself, digest checked, the old version kept for going back, refused while a run is active or a timer is due within ten minutes. This replaces the update by `git`.
 - Releases: a tag `vX.Y.Z` naming the workspace's version starts `.github/workflows/release.yml`, which builds the page and the program for x86-64 and aarch64 and puts `maacpfs-X.Y.Z-linux-<arch>.tar.gz` (the program, `install.sh`, `maacpfs.service`, `README.txt`, the licence), the app's `MaaCPFS-X.Y.Z-linux-<arch>.AppImage` and its `.deb` into the release of that tag. They are built on Ubuntu 22.04, so they run on systems as old as it. Started by hand, the workflow builds them without a release. `install.sh` puts the program into `~/.local/bin`, marks it as such an install (`.maacpfs-install`), and enables the systemd user unit `maacpfs.service` (`--no-service`, `--uninstall`, which keeps the data).
 - The update itself, for such an install (`POST /api/webui/update` `{"version"}`, the newer release the page showed): the release's package for this machine, its SHA-256 checked against GitHub's digest, the new program checked to say `maacpfs X.Y.Z`, the old one kept as `maacpfs.old` (for the AppImage: `MaaCPFS-X.Y.Z-linux-<arch>.AppImage` in place of the running one, the old kept as `<name>.old`; it is not started to check it, which would need FUSE), then the server ends gracefully and the new program takes the same process with the same arguments. Its steps (`download`, `check`, `replace`, `restart`) are in `cache/webui_update.json` as maa-webui's page reads them, its lines in `cache/webui_update.log` (`GET /api/webui/log`); the new program marks it done when it serves. The AppImage's app runs the server, which updates it the same way, and the new app starts in the old one's place once that has ended. A `.deb` is updated by the package manager and a build from the source by git and cargo: `eligible` says so.
@@ -433,6 +434,13 @@ After M4, `v0.1.0` was published by the release workflow (six packages, each wit
 `v0.1.1` (2026-12-22) closes the Linux side: M1 to M4 with what testing 0.1.0 showed (touch input always on; 设置 → 界面 for the machine's own screens; 多用户模式, off by default, with one user and `/` straight to 一键长草; one LAN address, no QR codes; a UTF-8 character set for the app; 更新 MaaCore bringing the resources at the first install; 牛杂 asking again after an update; a daily release check). Windows (M5) comes next.
 
 Not seen yet in M4: the AppImage's own update from a real release (it needs a release newer than 0.1.0), the aarch64 packages running, the tray on desktops other than GNOME, a phone scanning the QR codes. Not built: the first run does not show MaaCore's size before its download, and does not find or download adb (with M5, where MAA's own package brings adb).
+
+M5's plan (2026-12-22), in this order, each step checked on GitHub's Windows runners and, from step 2 on, on a Windows PC:
+1. **The patched MaaCore for Windows** x64 and arm64 in `core.yml`, with MAA's own runner, presets and dependencies.
+2. **Packages and the program's own update on Windows:** the app (WebView2) as a per-user NSIS installer and as a portable zip (section 12; one program, which also takes the CLI's commands, instead of a second console program); the update replaces the program in place (a running `.exe` may be renamed), the old one kept; the data folder `%LOCALAPPDATA%\MaaCPFS`, or `data` beside a portable program.
+3. **adb:** found beside a running emulator or on the PATH, else downloaded (Google's platform-tools) at the first start; the server starts the adb server itself before a run, so that it is not in the worker's Job Object (section 15).
+4. **Emulators:** the connection configs and extras MAA's GUI offers, find it for me, start and stop per emulator (5.2, 5.3), with the page's connection form per kind.
+5. **The game's Windows client:** its window found and attached (`AsstAsyncAttachWindow`), the screenshot and input methods, tap-only touch from the page (5.4).
 
 The code is built and tested on all three systems from the start, with a stand-in for MaaCore (`crates/fake-maacore`). GitHub Actions runs this when started by hand, once a milestone is done, not on every push; in between, the tests, `cargo fmt` and clippy run on Linux before each commit. Windows and macOS with the real game need testers: a Windows PC with MuMu, LDPlayer, BlueStacks or the game's Windows client, and an Apple Silicon Mac with PlayCover.
 

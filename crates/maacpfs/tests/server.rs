@@ -1596,3 +1596,57 @@ fn without_multi_user_mode() {
     assert_eq!(server.send("POST", "/api/instances", json!({"name": "李四"})).status, 201);
     assert_eq!(server.get("/").status, 200, "two users: the selector");
 }
+
+/// The Windows packages' own update, by its two kinds, against a stand-in GitHub: the portable zip's program replaced
+/// in place, the installer kept for the app to start once it has ended.
+#[cfg(unix)]
+#[test]
+fn the_windows_packages_update_themselves() {
+    use axum::routing::get;
+    use maacpfs::server::selfupdate::{self, Kind};
+    use std::io::Write;
+    let folder = tempfile::tempdir().unwrap();
+    let arch = if std::env::consts::ARCH == "aarch64" { "arm64" } else { "x64" };
+    let name = format!("MaaCPFS-99.0.0-windows-{arch}");
+    // The zip's "program" answers --version as the real one does.
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    let options = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    zip.add_directory(format!("{name}/data/"), options).unwrap();
+    zip.start_file(format!("{name}/MaaCPFS.exe"), options).unwrap();
+    zip.write_all(b"#!/bin/sh\necho 'maacpfs 99.0.0'\n").unwrap();
+    let zipped = zip.finish().unwrap().into_inner();
+    let setup = b"MZ the installer".to_vec();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    listener.set_nonblocking(true).unwrap();
+    let asset = |file: String, bytes: &[u8], path: &str| json!({"name": file, "size": bytes.len(), "digest": format!("sha256:{}", maacpfs::server::update::sha256_hex(bytes)), "browser_download_url": format!("{base}{path}")});
+    let release = json!({"tag_name": "v99.0.0", "assets": [asset(format!("{name}.zip"), &zipped, "/zip"), asset(format!("{name}-setup.exe"), &setup, "/setup")]});
+    let router = axum::Router::new().route("/github/repos/own/repo/releases/tags/v99.0.0", get(move || async move { axum::Json(release) })).route("/zip", get(move || async move { zipped })).route("/setup", get(move || async move { setup }));
+    std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap().block_on(async move {
+            axum::serve(tokio::net::TcpListener::from_std(listener).unwrap(), router).await.unwrap();
+        });
+    });
+    let sources = maacpfs::server::update::Sources { github_api: format!("{base}/github"), own_repo: "own/repo".into(), ..Default::default() };
+
+    // Portable: MaaCPFS.exe replaced, the old one kept as MaaCPFS.old.exe.
+    let (program, data) = (folder.path().join("MaaCPFS/MaaCPFS.exe"), folder.path().join("MaaCPFS/data"));
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(&program, "the old program").unwrap();
+    selfupdate::install(&data, &sources, "99.0.0", &Kind::Portable(program.clone())).unwrap();
+    assert_eq!(std::fs::read_to_string(&program).unwrap(), "#!/bin/sh\necho 'maacpfs 99.0.0'\n");
+    assert_eq!(std::fs::read_to_string(folder.path().join("MaaCPFS/MaaCPFS.old.exe")).unwrap(), "the old program");
+    assert_eq!(selfupdate::installer_waiting(&data), None, "no installer for the zip");
+
+    // Installed: the installer waits in the downloads; the program stays until it runs.
+    let (program, data) = (folder.path().join("Programs/MaaCPFS.exe"), folder.path().join("Programs/data"));
+    std::fs::create_dir_all(&data).unwrap();
+    std::fs::write(&program, "the installed program").unwrap();
+    selfupdate::install(&data, &sources, "99.0.0", &Kind::Installer(program.clone())).unwrap();
+    assert_eq!(std::fs::read_to_string(&program).unwrap(), "the installed program");
+    let waiting = selfupdate::installer_waiting(&data).expect("the installer waits");
+    assert_eq!(waiting, data.join(format!("cache/download/{name}-setup.exe")));
+    assert_eq!(std::fs::read(&waiting).unwrap(), b"MZ the installer");
+    let progress = selfupdate::progress(&data);
+    assert_eq!((progress["status"].clone(), progress["step"].clone()), (json!("running"), json!("restart")), "{progress}");
+}

@@ -148,7 +148,10 @@ pub fn main() -> Result<ExitCode> {
                 None => std::env::current_exe().context("the path of this program")?,
             };
             let restart = tokio::runtime::Runtime::new()?.block_on(crate::server::serve(&data, host, port, web))?;
-            if restart {
+            if let Some(setup) = restart.then(|| crate::server::selfupdate::installer_waiting(&data)).flatten() {
+                // Windows, installed: the new installer replaces this program and starts the app.
+                crate::server::selfupdate::run_installer(&setup, true).context("cannot start the installer")?;
+            } else if restart {
                 // The program's own update put the new program in place: it takes this one's place, same arguments.
                 let arguments: Vec<_> = std::env::args_os().skip(1).collect();
                 #[cfg(unix)]

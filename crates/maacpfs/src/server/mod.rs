@@ -37,15 +37,22 @@ pub mod waydroid;
 
 use std::path::{Path, PathBuf};
 
-/// The data folder when none is given: `$XDG_DATA_HOME/maacpfs` or `~/.local/share/maacpfs` on Linux, the system's
-/// local application data elsewhere (SPEC 4.2).
+/// The data folder when none is given (SPEC 4.2): `$XDG_DATA_HOME/maacpfs` or `~/.local/share/maacpfs` on Linux; on
+/// Windows a `data` folder beside the program when there is one (the portable zip), else
+/// `%LOCALAPPDATA%\MaaCPFS\data`, beside the program the installer puts in `%LOCALAPPDATA%\MaaCPFS`; on macOS
+/// `~/Library/Application Support/MaaCPFS`.
 pub fn default_data() -> PathBuf {
+    #[cfg(windows)]
+    {
+        if let Some(beside) = std::env::current_exe().ok().and_then(|exe| exe.parent().map(|folder| folder.join("data"))).filter(|folder| folder.is_dir()) {
+            return beside;
+        }
+        if let Some(folder) = std::env::var_os("LOCALAPPDATA") {
+            return PathBuf::from(folder).join("MaaCPFS").join("data");
+        }
+    }
     if let Some(folder) = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|folder| folder.is_absolute()) {
         return folder.join("maacpfs");
-    }
-    #[cfg(windows)]
-    if let Some(folder) = std::env::var_os("LOCALAPPDATA") {
-        return PathBuf::from(folder).join("MaaCPFS");
     }
     let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("."));
     if cfg!(target_os = "macos") { home.join("Library/Application Support/MaaCPFS") } else { home.join(".local/share/maacpfs") }

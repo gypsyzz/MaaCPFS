@@ -31,6 +31,7 @@ const AFTER_UPDATE: &str = "MAACPFS_AFTER_UPDATE";
 fn main() -> ExitCode {
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     if !arguments.is_empty() && arguments != [HIDDEN] {
+        maacpfs::platform::attach_parent_console();
         return match maacpfs::cli::main() {
             Ok(code) => code,
             Err(error) => {
@@ -68,10 +69,7 @@ fn wait_for_old() {
     let Some(pid) = std::env::var(AFTER_UPDATE).ok().and_then(|pid| pid.parse::<u32>().ok()) else { return };
     // SAFETY: only for this process, before any thread of the app.
     unsafe { std::env::remove_var(AFTER_UPDATE) };
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while Instant::now() < deadline && Path::new(&format!("/proc/{pid}")).exists() {
-        std::thread::sleep(Duration::from_millis(100));
-    }
+    maacpfs::platform::wait_for_exit(pid, Duration::from_secs(30));
 }
 
 /// The server the app shows.
@@ -135,8 +133,13 @@ fn serve_here(app: AppHandle, data: PathBuf) {
             let ended = tokio::runtime::Runtime::new().map_err(anyhow::Error::from).and_then(|runtime| runtime.block_on(maacpfs::server::serve(&data, None, None, None)));
             match ended {
                 Ok(true) if maacpfs::server::selfupdate::progress(&data)["step"] == "restart" && maacpfs::server::selfupdate::progress(&data)["status"] == "running" => {
-                    if let Some(program) = &program {
-                        let hidden = app.get_webview_window("main").is_none_or(|window| !window.is_visible().unwrap_or(false));
+                    let hidden = app.get_webview_window("main").is_none_or(|window| !window.is_visible().unwrap_or(false));
+                    if let Some(setup) = maacpfs::server::selfupdate::installer_waiting(&data) {
+                        // Windows, installed: the installer ends what is left of this app, replaces it and starts it.
+                        if let Err(error) = maacpfs::server::selfupdate::run_installer(&setup, hidden) {
+                            eprintln!("cannot start the installer: {error}");
+                        }
+                    } else if let Some(program) = &program {
                         let mut command = std::process::Command::new(program);
                         command.env(AFTER_UPDATE, std::process::id().to_string());
                         if hidden {

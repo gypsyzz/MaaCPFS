@@ -1,6 +1,18 @@
 //! A worker and everything it starts, as one thing that can be frozen, woken and ended.
 
-pub use imp::{ProcessTree, end_own_tree};
+pub use imp::{ProcessTree, end_own_tree, wait_for_exit};
+
+/// A program built for the window system (the app) started from a console with arguments: its output goes to that
+/// console, unless it already goes somewhere (a pipe, a file). Does nothing elsewhere.
+pub fn attach_parent_console() {
+    #[cfg(windows)]
+    unsafe {
+        use windows_sys::Win32::System::Console::{ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_OUTPUT_HANDLE};
+        if GetStdHandle(STD_OUTPUT_HANDLE).is_null() {
+            AttachConsole(ATTACH_PARENT_PROCESS);
+        }
+    }
+}
 
 #[cfg(unix)]
 mod imp {
@@ -15,6 +27,15 @@ mod imp {
             if libc::getpgrp() == libc::getpid() {
                 libc::killpg(libc::getpgrp(), libc::SIGKILL);
             }
+        }
+    }
+
+    /// Waits until the process `pid` has ended, at most `within`.
+    pub fn wait_for_exit(pid: u32, within: std::time::Duration) {
+        let deadline = std::time::Instant::now() + within;
+        // Signal 0 only asks whether the process is there.
+        while std::time::Instant::now() < deadline && unsafe { libc::kill(pid as libc::pid_t, 0) } == 0 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
         }
     }
 
@@ -71,6 +92,18 @@ mod imp {
 
     /// Nothing to do: the job object ends with the server and takes the worker with it.
     pub fn end_own_tree() {}
+
+    /// Waits until the process `pid` has ended, at most `within`.
+    pub fn wait_for_exit(pid: u32, within: std::time::Duration) {
+        use windows_sys::Win32::System::Threading::{PROCESS_SYNCHRONIZE, WaitForSingleObject};
+        unsafe {
+            let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+            if !process.is_null() {
+                WaitForSingleObject(process, within.as_millis().min(u32::MAX as u128) as u32);
+                CloseHandle(process);
+            }
+        }
+    }
 
     /// `JOBOBJECT_BASIC_PROCESS_ID_LIST` with room for many processes.
     #[repr(C)]
