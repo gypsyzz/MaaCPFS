@@ -302,6 +302,9 @@ async fn tick_update(app: &Arc<App>, profile: &Arc<Profile>, now: &ZonedDateTime
     if anchor.checked_add(hours.hours()).is_ok_and(|due| *now < due) || !profile.is_idle() || profile.deferred.lock().expect("deferred lock").is_some() {
         return;
     }
+    // The program's release check, beside the due update and never holding it up; at most once per interval.
+    let checker = app.clone();
+    tokio::spawn(async move { super::app::check_release(&checker, Some(Duration::from_secs(hours.max(1) as u64 * 3600))).await });
     let line = format!("automatic update: every {hours} h, MaaCore and the resources");
     match super::run::start_update(app, profile, "all", "auto", Some(&line), true) {
         Ok(_) => profile.update_waiting.store(false, std::sync::atomic::Ordering::SeqCst),

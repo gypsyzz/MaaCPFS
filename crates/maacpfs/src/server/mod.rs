@@ -18,6 +18,7 @@ pub mod niuza;
 pub mod options;
 pub mod page;
 pub mod profile;
+pub mod release;
 pub mod render;
 pub mod resource;
 pub mod run;

@@ -31,7 +31,7 @@ use super::{
     log::Level,
     names, niuza, options, page,
     profile::Profile,
-    render, resource,
+    release, render, resource,
     run::{self, Start},
     scheduler, stagedrops, stock,
     store::{self, TASK_TYPES},
@@ -238,6 +238,7 @@ impl App {
         let container = json!({"configured": configured, "available": device::resolve(&self.settings.docker).is_some(), "stop_at": stop_at});
         let capabilities = self.capabilities(profile, &config);
         let (next_update, update_failed) = (scheduler::next_update(profile, &config), scheduler::maa_update_failed(profile));
+        let webui_latest = release::newer(&release::stored(&self.data));
         let state = profile.state.lock().expect("state lock");
         json!({
             "boot": self.boot,
@@ -247,7 +248,7 @@ impl App {
             "next_update": next_update,
             "last_auto_update": state.get("last_auto_update"),
             "maa_update_failed": update_failed,
-            "webui_latest": null,
+            "webui_latest": webui_latest,
             "container": container,
             "touch": self.settings.touch,
             "enabled": state.timers_enabled(),
@@ -803,6 +804,39 @@ async fn update_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<Stri
     Ok(axum::Json(run::start_update(&app, &profile, target, target, None, false)?).into_response())
 }
 
+/// `GET /api/webui`: this program's newest release (maa-webui DESIGN 13).
+async fn webui(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
+    app.profile(&slug)?;
+    Ok(axum::Json(release::answer(&app.data)).into_response())
+}
+
+/// `POST /api/webui/check`: asks GitHub at once; every page hears of the result.
+async fn webui_check(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
+    app.profile(&slug)?;
+    check_release(&app, None).await;
+    Ok(axum::Json(release::answer(&app.data)).into_response())
+}
+
+/// The release check, off the async threads; `webui` tells every page to ask again.
+pub async fn check_release(app: &Arc<App>, max_age: Option<Duration>) {
+    let (data, sources) = (app.data.clone(), app.settings.update_sources.clone());
+    let _ = tokio::task::spawn_blocking(move || release::check(&data, &sources, max_age)).await;
+    for profile in app.listed() {
+        profile.emit("webui", json!({}));
+    }
+}
+
+/// `POST /api/webui/update`: installing comes with the packages (SPEC 12).
+async fn webui_update(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
+    app.profile(&slug)?;
+    Err(ApiError::conflict(release::NOT_YET).code("other"))
+}
+
+async fn webui_log(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
+    app.profile(&slug)?;
+    Ok(axum::Json(json!({"text": ""})).into_response())
+}
+
 async fn stop_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     Ok(axum::Json(run::stop(&profile)).into_response())
@@ -1015,6 +1049,10 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/{slug}/api/containers", get(containers))
         .route("/{slug}/api/versions", get(versions))
         .route("/{slug}/api/update", post(update_request))
+        .route("/{slug}/api/webui", get(webui))
+        .route("/{slug}/api/webui/check", post(webui_check))
+        .route("/{slug}/api/webui/update", post(webui_update))
+        .route("/{slug}/api/webui/log", get(webui_log))
         .route("/{slug}/api/about", get(about))
         .route("/{slug}/api/connection/test", post(connection_test))
         .route("/{slug}/api/screenshot.png", get(screenshot))

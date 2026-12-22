@@ -1086,6 +1086,16 @@ fn fake_updates(published: Arc<std::sync::Mutex<Published>>) -> maacpfs::server:
             }),
         )
         .route(
+            "/github/repos/own/repo/releases",
+            get(|| async {
+                axum::Json(json!([
+                    {"tag_name": "maacore-v9.9.9", "draft": false, "prerelease": false, "body": "", "html_url": "x", "published_at": "2026-12-22T00:00:00Z"},
+                    {"tag_name": "v100.0.0", "draft": false, "prerelease": true, "body": "", "html_url": "x", "published_at": "2026-12-22T00:00:00Z"},
+                    {"tag_name": "v99.0.0", "draft": false, "prerelease": false, "body": "什么变了", "html_url": "https://example.com/r", "published_at": "2026-12-21T00:00:00Z"},
+                ]))
+            }),
+        )
+        .route(
             "/files/package",
             get({
                 let package = package.clone();
@@ -1212,4 +1222,21 @@ fn the_automatic_update() {
     let state = server.get(&format!("/{slug}/api/state")).body;
     assert_eq!((state["last_auto_update"]["ok"].clone(), state["maa_update_failed"].clone()), (json!(true), json!(false)));
     assert_ne!(state["next_update"], next, "the anchor moved");
+}
+
+#[test]
+fn the_programs_own_releases() {
+    let published = Arc::new(std::sync::Mutex::new(Published { patched: true, bad_digest: false, hours_ago: 48 }));
+    let sources = fake_updates(published);
+    let server = start_custom(false, "http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.update_sources = sources);
+    let slug = server.add("张三");
+    let before = server.get(&format!("/{slug}/api/webui")).body;
+    assert_eq!((before["version"].clone(), before["release"].clone(), before["newer"].clone()), (json!(env!("CARGO_PKG_VERSION")), Value::Null, Value::Null));
+    let checked = server.send("POST", &format!("/{slug}/api/webui/check"), json!({})).body;
+    assert_eq!(checked["release"], json!({"version": "99.0.0", "tag": "v99.0.0", "published_at": "2026-12-21T00:00:00Z", "notes": "什么变了", "url": "https://example.com/r"}), "not maacore-*, not a prerelease");
+    assert_eq!((checked["newer"].clone(), checked["eligible"]["ok"].clone(), checked["error"].clone()), (json!("99.0.0"), json!(false), Value::Null));
+    assert_eq!(server.get(&format!("/{slug}/api/state")).body["webui_latest"], "99.0.0");
+    let refused = server.send("POST", &format!("/{slug}/api/webui/update"), json!({"version": "99.0.0"}));
+    assert_eq!((refused.status, refused.body["code"].clone()), (409, json!("other")));
+    assert_eq!(server.get(&format!("/{slug}/api/webui/log")).body, json!({"text": ""}));
 }
