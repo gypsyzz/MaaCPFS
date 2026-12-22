@@ -1,6 +1,6 @@
 <script lang="ts">
   // 设置 → 容器 (DESIGN 9.2): the device's Docker container, chosen from the Android containers docker finds, started
-  // before a run and stopped when it has ended. The list (GET /api/containers) is asked for when the section is drawn
+  // before a run (完成后 on 一键长草 stops it). The list (GET /api/containers) is asked for when the section is drawn
   // (again with the other controls, on a `reload`) and again when the select gets the focus. Choosing saves at once; a
   // refusal shows at the field, and the config taken again puts the select back on the stored choice.
   import {onMount} from "svelte";
@@ -62,5 +62,4 @@
     {#snippet after()}<p class="field-note" hidden={!problem}>{problem ? t(problem) : ""}</p>{/snippet}
   </Row>
   <Check path="container.start" labelKey="settings.container.start" helpKey="settings.container.start_help" checked={value("container.start") === true} disabled={!chosen} error={errors["container.start"]} onchange={(checked) => set("container.start", checked)} />
-  <Check path="container.stop" labelKey="settings.container.stop" helpKey="settings.container.stop_help" checked={value("container.stop") === true} disabled={!chosen} error={errors["container.stop"]} onchange={(checked) => set("container.stop", checked)} />
 </Section>

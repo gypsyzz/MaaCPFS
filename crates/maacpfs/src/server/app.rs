@@ -649,7 +649,7 @@ pub async fn start_queue_with(app: &Arc<App>, profile: &Arc<Profile>, restart_ga
     let (tasks, mut warnings) = prepare_stock(plan.run.clone(), &installed, false)?;
     let device_stops = container::device_of(app, profile, &config).is_some();
     if config["post_action"] == "exit_container" && !device_stops {
-        warnings.push("任务完成后: 退出容器: there is no container to stop (none is chosen under Settings → Container, and the preset is not Waydroid); the game is closed instead".to_owned());
+        warnings.push("完成后: 退出容器: there is no container to stop (none is chosen under Settings → Container, and the preset is not Waydroid); the game is closed instead".to_owned());
     }
     let mut table = None;
     let mut crafting = |task: &Value, notes: &mut Vec<String>| stock::render(task, table.get_or_insert_with(|| resource::item_table(&installed.installation, &client_type)), notes);

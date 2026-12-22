@@ -223,7 +223,7 @@ INTENDED = [
     (r"^/api/state\.touch:", "touch input is always on in MaaCPFS, not a setting (SPEC 5.4)"),
     (r"(^/api/(state|about|webui)\.version|^/api/versions\.webui): ", "the program's own version"),
     (r"^/api/state\.(enabled|next_timer):", "migrate switches every timer off (SPEC 13)"),
-    (r"^/api/(state|config\.config)\.container\.(stop_at|stop_delay_minutes):", "the device is stopped at once after a run, not some minutes later (SPEC 5.3)"),
+    (r"^/api/(state|config\.config)\.container\.(stop|stop_at|stop_delay_minutes):", "the device is stopped only by 完成后, at once (SPEC 5.3)"),
     (r"^/api/niuza\.error:", "another HTTP library's wording of the same refused connection"),
     (r"^/api/versions\.maa_cli:", "there is no maa-cli (SPEC 3.3)"),
     (r"^/api/catalog\.i18n\.(zh|en)\.", "texts worded for MaaCPFS: no maa-cli, its own name"),

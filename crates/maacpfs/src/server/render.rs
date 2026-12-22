@@ -1,5 +1,5 @@
 //! A profile's settings and list to what MaaCore gets (maa-webui's `render.py` and `weekdays.py`, DESIGN sections 5
-//! and 6.1): the params a task's form would send, the tasks of the game day, a CloseDown for 任务完成后, and the plan
+//! and 6.1): the params a task's form would send, the tasks of the game day, a CloseDown for 完成后, and the plan
 //! for the engine. maa-cli's files are gone: the plan goes to the worker as it is (SPEC 3.3).
 
 use std::path::{Path, PathBuf};
@@ -241,7 +241,7 @@ fn close_down(id: &str) -> Task {
 }
 
 /// The tasks of a list run: the given ones (the caller passes those of the game day) in order, without the ones that
-/// run nothing (`notes` says which), a 库存合成 task as `stock` makes it, then a CloseDown for 任务完成后 退出明日方舟
+/// run nothing (`notes` says which), a 库存合成 task as `stock` makes it, then a CloseDown for 完成后 退出明日方舟
 /// (or 退出容器 when nothing stops the device); `restart_game` (a timed start with `timers.force`): a CloseDown first,
 /// as the GUI does.
 pub fn queue_tasks(config: &Value, tasks: &[Value], catalog: &Catalog, restart_game: bool, device_stops: bool, notes: &mut Vec<String>, stock: &mut dyn FnMut(&Value, &mut Vec<String>) -> Option<Task>) -> Vec<Task> {

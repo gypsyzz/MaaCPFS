@@ -7,7 +7,7 @@
   // config is taken (a `reload`), never while the reader types.
   import {onMount, tick, untrack} from "svelte";
   import {errorText, get, post} from "../../lib/api";
-  import {WINDOW_METHODS, addressPlaceholderKey, connectionConfigs, emulatorPatch, extrasKind, onThisMachine, presetChoices, presetHelpKey} from "../../lib/device";
+  import {WINDOW_METHODS, addressPlaceholderKey, configOption, connectionConfigs, emulatorPatch, extrasKind, onThisMachine, presetChoices, presetHelpKey} from "../../lib/device";
   import {formatTime, lang, setLang, t} from "../../lib/i18n.svelte";
   import {nextId} from "../../lib/ids";
   import type {LogStore} from "../../lib/log";
@@ -121,7 +121,7 @@
     tick().then(() => (content.scrollTop = top));
   }
 
-  // 设置 → 模拟器: its switches need its program.
+  // 设置 → 启动设置: its switch needs the emulator's program.
   const emulatorSet = $derived(String(live("emulator.program") ?? "").trim() !== "");
 
   // 实例编号 of LDPlayer: empty for the number the address stands for.
@@ -404,7 +404,8 @@
 
   // 容器 is shown with a device container, or with docker to choose one (DESIGN 9.2).
   const hasContainerSection = $derived(Boolean(runState.container || runState.containerAvailable));
-  const navSections = $derived(SECTIONS.filter((section) => (section !== "container" || hasContainerSection) && (section !== "emulator" || runState.system === "windows")));
+  const showsStartup = $derived(runState.system === "windows" && preset !== "PC"); // the emulator's; the PC client is opened by hand
+  const navSections = $derived(SECTIONS.filter((section) => (section !== "container" || hasContainerSection) && (section !== "emulator" || showsStartup)));
 
   // Where the sections are seen: the content's own box, or below the top bar when the window scrolls (narrow screens).
   function viewBox() {
@@ -654,7 +655,7 @@
       {#if snapshot && snapshot.connection}
         <Section key="connection">
           <!-- With the preset Waydroid the address may stay empty (DESIGN 9.5): another placeholder and help line. -->
-          <Row path="connection.preset" labelKey="settings.connection.preset" helpKey={presetHelpKey(preset)} error={errors["connection.preset"]}>
+          <Row path="connection.preset" labelKey="settings.connection.preset" helpKey={presetHelpKey(preset, runState.system)} error={errors["connection.preset"]}>
             {#snippet children(id)}{@render select("connection.preset", presetChoices(runState.system, preset).map((option: string) => (option === "PC" ? {value: option, key: "settings.connection.preset_pc"} : {value: option, text: option})), id, (next) => (preset = next))}{/snippet}
           </Row>
           {#if preset === "PC"}
@@ -675,13 +676,13 @@
             {#snippet children(id)}{@render text("connection.adb_path", id, undefined, runState.system === "windows" && !owner)}{/snippet}
           </Row>
           <Row path="connection.config" labelKey="settings.connection.config" helpKey="settings.connection.config_help" error={errors["connection.config"]}>
-            {#snippet children(id)}{@render select("connection.config", [{value: "", key: "settings.connection.config_auto"}, ...connectionConfigs(runState.system, configName).map((option: string) => ({value: option, text: option}))], id, (next) => (configName = next))}{/snippet}
+            {#snippet children(id)}{@render select("connection.config", [{value: "", key: "settings.connection.config_auto"}, ...connectionConfigs(runState.system, configName).map(configOption)], id, (next) => (configName = next))}{/snippet}
           </Row>
           {#if extrasKind(runState.system, configName) === "mumu"}
             <Check path="emulator.mumu_extras" labelKey="settings.emulator.mumu_extras" helpKey="settings.emulator.mumu_extras_help" checked={value("emulator.mumu_extras") === true} error={errors["emulator.mumu_extras"]} onchange={(checked) => set("emulator.mumu_extras", checked)} />
             {#if live("emulator.mumu_extras") === true}
               <Row path="emulator.mumu_path" labelKey="settings.emulator.mumu_path" helpKey={owner ? undefined : LOCAL_ONLY} error={errors["emulator.mumu_path"]}>
-                {#snippet children(id)}{@render text("emulator.mumu_path", id, "settings.emulator.path_placeholder", !owner)}{/snippet}
+                {#snippet children(id)}{@render text("emulator.mumu_path", id, "settings.emulator.mumu_placeholder", !owner)}{/snippet}
               </Row>
               <Check path="emulator.mumu_bridge" labelKey="settings.emulator.mumu_bridge" helpKey="settings.emulator.mumu_bridge_help" checked={value("emulator.mumu_bridge") === true} error={errors["emulator.mumu_bridge"]} onchange={(checked) => set("emulator.mumu_bridge", checked)} />
               {#if live("emulator.mumu_bridge") === true}
@@ -694,7 +695,7 @@
             <Check path="emulator.ld_extras" labelKey="settings.emulator.ld_extras" helpKey="settings.emulator.ld_extras_help" checked={value("emulator.ld_extras") === true} error={errors["emulator.ld_extras"]} onchange={(checked) => set("emulator.ld_extras", checked)} />
             {#if live("emulator.ld_extras") === true}
               <Row path="emulator.ld_path" labelKey="settings.emulator.ld_path" helpKey={owner ? undefined : LOCAL_ONLY} error={errors["emulator.ld_path"]}>
-                {#snippet children(id)}{@render text("emulator.ld_path", id, "settings.emulator.path_placeholder", !owner)}{/snippet}
+                {#snippet children(id)}{@render text("emulator.ld_path", id, "settings.emulator.ld_placeholder", !owner)}{/snippet}
               </Row>
               <Row path="emulator.ld_index" labelKey="settings.emulator.index" error={errors["emulator.ld_index"]}>
                 {#snippet children(id)}<input type="number" class="input input-number" {id} min="0" max="1023" step="1" value={value("emulator.ld_index") === null || value("emulator.ld_index") === undefined ? "" : String(value("emulator.ld_index"))} placeholder={t("settings.emulator.ld_index_placeholder")} inputmode="numeric" oninput={ldIndexInput} />{/snippet}
@@ -744,12 +745,12 @@
         </Section>
 
         {#if hasContainerSection}
-          <!-- The device's container: chosen among the Android containers docker finds, started before a run, stopped
-               when it has ended (DESIGN 9.2). -->
+          <!-- The device's container: chosen among the Android containers docker finds, started before a run
+               (DESIGN 9.2); 完成后 on 一键长草 stops it. -->
           <ContainerSection {value} {errors} {set} />
         {/if}
-        {#if runState.system === "windows"}
-          <!-- 设置 → 模拟器 (SPEC 5.3, the GUI's 启动设置): its program, started before a run and closed after, by the same switches as a container. -->
+        {#if showsStartup}
+          <!-- 设置 → 启动设置 (SPEC 5.3), as in MAA's GUI: the emulator's program, started when the device does not answer. 完成后 on 一键长草 closes it. -->
           <Section key="emulator">
             <Row path="emulator.program" labelKey="settings.emulator.program" helpKey={owner ? "settings.emulator.program_help" : LOCAL_ONLY} error={errors["emulator.program"]}>
               {#snippet children(id)}{@render text("emulator.program", id, "settings.emulator.program_placeholder", !owner)}{/snippet}
@@ -757,11 +758,10 @@
             <Row path="emulator.args" labelKey="settings.emulator.args" error={errors["emulator.args"]}>
               {#snippet children(id)}{@render text("emulator.args", id, "settings.emulator.args_placeholder", !owner)}{/snippet}
             </Row>
-            <Row path="emulator.wait_seconds" labelKey="settings.emulator.wait" error={errors["emulator.wait_seconds"]}>
+            <Row path="emulator.wait_seconds" labelKey="settings.emulator.wait" helpKey="settings.emulator.wait_help" error={errors["emulator.wait_seconds"]}>
               {#snippet children(id)}<input type="number" class="input input-number" {id} min="10" max="900" step="1" value={String(value("emulator.wait_seconds") ?? 120)} inputmode="numeric" oninput={wholeInput("emulator.wait_seconds", 10, 900)} />{/snippet}
             </Row>
             <Check path="container.start" labelKey="settings.emulator.start" helpKey="settings.emulator.start_help" checked={value("container.start") === true} disabled={!emulatorSet} error={errors["container.start"]} onchange={(checked) => set("container.start", checked)} />
-            <Check path="container.stop" labelKey="settings.emulator.stop" helpKey="settings.emulator.stop_help" checked={value("container.stop") === true} disabled={!emulatorSet} error={errors["container.stop"]} onchange={(checked) => set("container.stop", checked)} />
           </Section>
         {/if}
 

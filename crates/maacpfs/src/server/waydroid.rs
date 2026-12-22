@@ -1,5 +1,5 @@
 //! Waydroid as the device (maa-webui DESIGN 9.5, its `waydroid.py`): with the preset Waydroid the server starts its
-//! session before a run that uses the device, waits for Android, and stops it only for 任务完成后: 退出容器. One
+//! session before a run that uses the device, waits for Android, and stops it only for 完成后: 退出容器. One
 //! Waydroid session belongs to the desktop user, so it is one object of the server with one lock, shared by every
 //! profile. `waydroid session start` stays in the foreground while the session lives and must outlive the run and a
 //! restart of the server: it runs as the user unit `maacpfs-waydroid`, else as a process of the server.
@@ -316,7 +316,7 @@ impl Waydroid {
         }
     }
 
-    /// For 任务完成后: 退出容器 only: `adb disconnect`, then `waydroid session stop`. What was done, or None, doing
+    /// For 完成后: 退出容器 only: `adb disconnect`, then `waydroid session stop`. What was done, or None, doing
     /// nothing, when `wanted()` says no once the stop has its turn (a run has started meanwhile).
     pub async fn stop(&self, adb: Option<PathBuf>, stored: &str, wanted: impl Fn() -> bool) -> Result<Option<String>, String> {
         let _lock = self.lock.lock().await;

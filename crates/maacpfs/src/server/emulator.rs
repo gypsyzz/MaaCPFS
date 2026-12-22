@@ -328,6 +328,16 @@ pub fn emulator_of(config: &Value) -> Option<Emulator> {
     })
 }
 
+/// Whether the profile's device is an emulator of this machine, which can be closed and started: known by its connection
+/// config or by its program, at an address of this machine. With adb over the network it is not, whatever the config
+/// says: closing must never end an emulator here for a device elsewhere. MuMu's bridge mode has an address of its own.
+pub fn is_here(config: &Value) -> bool {
+    let emulator = emulator_of(config);
+    let program = config["emulator"]["program"].as_str().is_some_and(|program| !program.trim().is_empty());
+    let bridged = emulator == Some(Emulator::MuMu) && config["emulator"]["mumu_bridge"] == true;
+    (emulator.is_some() || program) && (bridged || is_emulator_address(config["connection"]["address"].as_str().unwrap_or_default().trim()))
+}
+
 /// The arguments the program is started with: those of the settings; without any, MuMu's own program gets the instance
 /// the address stands for. MuMu's window stays open when an instance is closed, and starting its program again without
 /// a number opens none (seen 2026-12-22 with MuMuNxMain.exe). A shortcut brings its own arguments.
@@ -388,7 +398,7 @@ pub async fn prepare(profile: &super::profile::Profile, config: &Value) -> Resul
     Ok(())
 }
 
-/// After a run, or for 任务完成后: 退出: `adb disconnect`, then the emulator's own console stops its instance (MuMu,
+/// After a run, or for 完成后: 退出: `adb disconnect`, then the emulator's own console stops its instance (MuMu,
 /// LDPlayer, Nox, MEmu); BlueStacks and the rest by asking their window to close; else the process that listens on the
 /// address's port is ended, as MAA's GUI does.
 pub async fn stop(config: &Value) -> Result<Option<String>, String> {
@@ -705,6 +715,17 @@ mod tests {
         assert_eq!(emulator_of(&json!({"connection": {"config": "General"}, "emulator": {"program": "D:\\LDPlayer9\\dnplayer.exe"}})), Some(Emulator::LDPlayer));
         assert_eq!(emulator_of(&json!({"connection": {"config": "Nox"}, "emulator": {"program": ""}})), Some(Emulator::Nox));
         assert_eq!(emulator_of(&json!({"connection": {"config": "General"}, "emulator": {"program": "C:\\x\\game.lnk"}})), None);
+    }
+
+    #[test]
+    fn only_an_emulator_of_this_machine_is_closed() {
+        let config = |name: &str, address: &str, program: &str, bridge: bool| json!({"connection": {"config": name, "address": address}, "emulator": {"program": program, "mumu_bridge": bridge}});
+        assert!(is_here(&config("MuMuEmulator12", "127.0.0.1:16384", "", false)), "known without a program");
+        assert!(is_here(&config("", "emulator-5554", "D:\\x\\any.lnk", false)), "known by its program");
+        assert!(!is_here(&config("", "127.0.0.1:5555", "", false)), "nothing says that it is an emulator");
+        assert!(!is_here(&config("MuMuEmulator12", "192.168.1.20:5555", "D:\\MuMu\\MuMuNxMain.exe", false)), "adb over the network");
+        assert!(is_here(&config("MuMuEmulator12", "192.168.1.20:5555", "", true)), "MuMu's bridge mode");
+        assert!(!is_here(&config("LDPlayer", "192.168.1.20:5555", "", true)));
     }
 
     #[test]

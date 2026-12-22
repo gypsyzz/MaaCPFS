@@ -851,7 +851,7 @@ fn the_device_container() {
     assert_eq!((refused.status, refused.body["field"].clone()), (400, json!("container.name")), "{}", refused.body);
     let shape = server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"container": {"name": "-x"}}, "rev": config["rev"]}));
     assert_eq!((shape.status, shape.body["field"].clone()), (400, json!("container.name")));
-    let saved = server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"container": {"name": "android-1", "start": true, "stop": true}, "connection": {"adb_path": adb, "address": "127.0.0.1:5556"}}, "rev": config["rev"]}));
+    let saved = server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"post_action": "exit_container", "container": {"name": "android-1", "start": true}, "connection": {"adb_path": adb, "address": "127.0.0.1:5556"}}, "rev": config["rev"]}));
     assert_eq!(saved.status, 200, "{}", saved.body);
     assert!(server.log_texts(&slug).contains(&"info container: the container setting was changed; now a container from the list".to_owned()));
     assert_eq!(server.get(&format!("/{slug}/api/state")).body["container"]["configured"], true);
@@ -894,7 +894,7 @@ fn the_device_container() {
         std::thread::sleep(Duration::from_millis(50));
     }
     let lines = server.log_texts(&slug);
-    for expected in ["info container: running and booted", "info container: stopping it now (任务列表结束后停止容器)"] {
+    for expected in ["info container: running and booted", "info container: stopping it now (完成后: 退出 容器)"] {
         assert!(lines.contains(&expected.to_owned()), "{expected}: {lines:?}");
     }
     assert!(docker().lines().any(|line| line == "stop android-1"));
@@ -976,7 +976,7 @@ fn waydroid_as_the_device() {
     assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
     assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0, "{:?}", server.log_texts(&slug));
     let lines = server.log_texts(&slug);
-    assert!(lines.contains(&"info waydroid: running and booted (192.0.2.10:5555)".to_owned()) && lines.contains(&"info waydroid: stopping it now (任务完成后: 退出容器)".to_owned()), "{lines:?}");
+    assert!(lines.contains(&"info waydroid: running and booted (192.0.2.10:5555)".to_owned()) && lines.contains(&"info waydroid: stopping it now (完成后: 退出 容器)".to_owned()), "{lines:?}");
     server.tick(&jiff::ZonedDateTime::now().checked_add(jiff::SignedDuration::from_secs(1)).unwrap());
     let deadline = Instant::now() + Duration::from_secs(10);
     while !server.log_texts(&slug).contains(&"info waydroid: stopped (adb disconnect, waydroid session stop)".to_owned()) {
@@ -1695,8 +1695,9 @@ fn programs_are_set_on_this_machine_only() {
     assert_eq!((status, body["config"]["emulator"]["wait_seconds"].clone()), (200, json!(90)), "{body}");
 }
 
-/// A Windows emulator with 任务列表结束后关闭模拟器 is closed as soon as a run has ended by itself (it never was, seen on a real
-/// PC on 2026-12-22), and stays open after 停止. Without its program there is no such device.
+/// 完成后: 退出 模拟器: a Windows emulator is closed as soon as a run has ended by itself (it never was, seen on a real
+/// PC on 2026-12-22), and stays open after 停止 and
+/// after 单次运行. A device elsewhere is no emulator of this machine: nothing here is closed for it.
 #[cfg(windows)]
 #[test]
 fn the_emulator_is_closed_after_a_run() {
@@ -1709,16 +1710,23 @@ fn the_emulator_is_closed_after_a_run() {
         assert_eq!(server.send("PUT", &format!("/{slug}/api/config"), json!({"config": config, "rev": rev})).status, 200);
     };
     let start_run = || assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
-    let closings = || server.log_texts(&slug).iter().filter(|line| *line == "info emulator: stopping it now (任务列表结束后关闭模拟器)").count();
+    let closings = || server.log_texts(&slug).iter().filter(|line| *line == "info emulator: stopping it now (完成后: 退出 模拟器)").count();
     list(100);
-    configure(json!({"container": {"stop": true}}));
+    // adb over the network, with MuMu's config still set.
+    configure(json!({"post_action": "exit_container", "connection": {"address": "192.0.2.10:5555", "config": "MuMuEmulator12"}}));
     start_run();
     server.wait_for(&slug, "idle");
     std::thread::sleep(Duration::from_millis(300));
-    assert_eq!(closings(), 0, "no program, no emulator");
+    assert_eq!(closings(), 0, "not an emulator of this machine");
 
-    // An address of no emulator here: the close finds nothing to end.
-    configure(json!({"connection": {"address": "192.0.2.10:5555"}, "emulator": {"program": "C:\\nowhere\\MuMuNxMain.exe"}}));
+    // An emulator of this machine, known by its config alone; nothing listens on that port, so nothing is ended.
+    configure(json!({"connection": {"address": "127.0.0.1:1"}}));
+    list(100);
+    let id = server.get(&format!("/{slug}/api/queue")).body["tasks"][0]["id"].clone();
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": id})).status, 200);
+    assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0, "{:?}", server.log_texts(&slug));
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(closings(), 0, "it stays open after 单次运行");
     list(20000);
     start_run();
     server.wait_for(&slug, "running");

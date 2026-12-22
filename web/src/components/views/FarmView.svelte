@@ -3,7 +3,7 @@
   // shared and belong to App.svelte.
   import {onMount, tick, untrack} from "svelte";
   import {errorText, post} from "../../lib/api";
-  import {postActions} from "../../lib/device";
+  import {postActionKey, postActions} from "../../lib/device";
   import {moveItem, sortable} from "../../lib/drag";
   import {L, lang, t, weekdayName} from "../../lib/i18n.svelte";
   import {nextId} from "../../lib/ids";
@@ -263,7 +263,7 @@
   // The quiet line on the task whose settings 自动战斗 shares (DESIGN 7.4); not on 周计划, which belongs to the list.
   const sharedEntry = $derived((void queue.gen, shownTab === "weekdays" ? null : entrySharing(selectedTask, queue.tasks, catalog.minigames.entries)));
 
-  // 任务完成后: 退出容器 only with something to stop (DESIGN 9.5).
+  // 完成后: 退出容器 only with something to stop (DESIGN 9.5).
   const postAction = $derived((void config.gen, config.doc.post_action || "none"));
   const postValues = $derived((void config.gen, postActions(postAction, config.doc.connection && config.doc.connection.preset, runState.container || runState.devicePower)));
 
@@ -396,7 +396,7 @@
     <div class="post-action">
       <label for={postId}>{t("post_action.label")}</label>
       <select class="input" id={postId} value={postAction} onchange={(event) => config.patch({post_action: event.currentTarget.value})}>
-        {#each postValues as value (value)}<option {value}>{t(value === "exit_container" && runState.system === "windows" ? "post_action.exit_emulator" : `post_action.${value}`)}</option>{/each}
+        {#each postValues as value (value)}<option {value}>{t(postActionKey(value, runState.system, runState.deviceKind))}</option>{/each}
       </select>
     </div>
     <button type="button" class={["btn", "btn-start", !idle && "is-stop"]} disabled={run.state === "stopping" || starting || runState.justEnded} onclick={startOrStop}><span>{t(idle ? "btn.link_start" : run.state === "stopping" ? "state.stopping" : "btn.stop")}</span></button>

@@ -213,9 +213,9 @@ pub fn name_of(app: &App, profile: &Profile, config: &Value) -> String {
     effective_name(config, app.settings.containers.get(&profile.slug).map(String::as_str))
 }
 
-/// A Windows emulator whose program is set (SPEC 5.3).
+/// A Windows emulator of this machine (SPEC 5.3).
 pub fn has_emulator(config: &Value) -> bool {
-    cfg!(windows) && config["connection"]["preset"] == "ADB" && config["emulator"]["program"].as_str().is_some_and(|program| !program.trim().is_empty())
+    cfg!(windows) && config["connection"]["preset"] == "ADB" && super::emulator::is_here(config)
 }
 
 /// The device the server starts and stops (DESIGN 9.5): Waydroid with the preset Waydroid (a container is then left
@@ -330,26 +330,17 @@ pub async fn not_running_note(app: &App, profile: &Profile, config: &Value) -> O
     matches!(running(app, &name).await, Ok(false)).then_some(NOT_RUNNING)
 }
 
-/// The words for the two ways a device is stopped after the list: 任务完成后, and 设置's switch.
-fn stop_reason(device: &str, post_action: bool) -> &'static str {
-    match (device, post_action) {
-        ("emulator", true) => "任务完成后: 退出模拟器",
-        ("emulator", false) => "任务列表结束后关闭模拟器",
-        (_, true) => "任务完成后: 退出容器",
-        (_, false) => "任务列表结束后停止容器",
-    }
-}
-
 /// A run of the whole list has ended by itself (`device_of` its device): the device is stopped at once, as MAA's GUI closes the
 /// emulator (the user's choice, 2026-12-22; maa-webui waits some minutes first). It stays on when a timer's run is
-/// already waiting, which stops it in its turn, and when another run has started meanwhile. `post_action`: for 任务完成后, else for
-/// 设置's switch.
-pub fn close(app: &Arc<App>, profile: &Arc<Profile>, config: Value, device: &'static str, post_action: bool) {
+/// already waiting, which stops it in its turn, and when another run has started meanwhile. This is 完成后 on 一键长草,
+/// the only place it is chosen, as in MAA's GUI.
+pub fn close(app: &Arc<App>, profile: &Arc<Profile>, config: Value, device: &'static str) {
     if profile.deferred.lock().expect("deferred lock").is_some() {
         profile.say(Level::Info, &format!("{device}: left on, a timer's run is waiting"));
         return;
     }
-    profile.say(Level::Info, &format!("{device}: stopping it now ({})", stop_reason(device, post_action)));
+    let choice = if device == "emulator" { "退出 模拟器" } else { "退出 容器" };
+    profile.say(Level::Info, &format!("{device}: stopping it now (完成后: {choice})"));
     let name = name_of(app, profile, &config);
     let (app, profile) = (app.clone(), profile.clone());
     tokio::spawn(async move {
