@@ -129,7 +129,7 @@ One server holds every profile (today: one process per instance plus a gateway).
 | macOS | `~/Library/Application Support/MaaCPFS` |
 
 ```text
-server.json            local-only settings: host, port, allowed_hosts, main (the profile listed first), touch, activity_url, copilot_url, stage_table_urls, docker, containers (a profile's default container), remote access, password hash, per profile the device's start and stop
+server.json            local-only settings: host, port, allowed_hosts, main (the profile listed first), touch, activity_url, copilot_url, stage_table_urls, docker, waydroid, systemd_run, containers (a profile's default container), remote access, password hash, per profile the device's start and stop
 profiles/<slug>/       as an instance's data/ today, plus profile.json (display name, when added); state/ is MaaCore's user folder, generated/ the layer of our task files (generated/resource/…), files/infrast/ the plan files of 基建换班 named without a folder
 core/<version>/        MaaCore and its resource, as unpacked from MAA's release, and beside MAA's library our patched one under another name (libMaaCore.maacpfs.so, MaaCore.maacpfs.dll, libMaaCore.maacpfs.dylib), since MAA's libraries find each other in their own folder; core/current is a text file naming the version folder in use
 hot/                   MaaResource
@@ -204,7 +204,7 @@ What 退出容器 and the container settings do today for Docker and Waydroid, w
 | Mac emulator | open the app | quit the app |
 | Real device, the Windows client | none | none |
 
-The Docker container is chosen under 设置 → 容器 as in maa-webui (its DESIGN 9.2): `container.name` in the profile's `config.json` from the Android containers docker lists, else the profile's default in `server.json` (`containers`, by slug; it stands for `MAA_WEBUI_CONTAINER`), and `docker` there for `MAA_WEBUI_DOCKER_BIN`. The start before a run, the wait for Android, the planned stop, its log lines and `GET /api/containers` are maa-webui's.
+The Docker container is chosen under 设置 → 容器 as in maa-webui (its DESIGN 9.2): `container.name` in the profile's `config.json` from the Android containers docker lists, else the profile's default in `server.json` (`containers`, by slug; it stands for `MAA_WEBUI_CONTAINER`), and `docker` there for `MAA_WEBUI_DOCKER_BIN`. The start before a run, the wait for Android, the planned stop, its log lines and `GET /api/containers` are maa-webui's. Waydroid (its DESIGN 9.5) is one session of the desktop user, so it is one object of the server with one lock that every profile with the preset Waydroid shares; its user unit is `maacpfs-waydroid`.
 
 The rule that the game is never started by itself stays: an emulator or container may be started before a run as today, but the game only by a 开始唤醒 task. With PlayCover the device is the game, so it is opened only for a run whose list has 开始唤醒.
 

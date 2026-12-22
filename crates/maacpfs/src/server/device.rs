@@ -87,15 +87,24 @@ fn serial(address: &str) -> Vec<&str> {
     if address.is_empty() { Vec::new() } else { vec!["-s", address] }
 }
 
-fn adb_of(config: &Value) -> (String, String) {
-    let adb = config["connection"]["adb_path"].as_str().map(str::trim).filter(|path| !path.is_empty()).unwrap_or("adb").to_owned();
-    (adb, config["connection"]["address"].as_str().unwrap_or_default().trim().to_owned())
+fn adb_name(config: &Value) -> String {
+    config["connection"]["adb_path"].as_str().map(str::trim).filter(|path| !path.is_empty()).unwrap_or("adb").to_owned()
+}
+
+/// The connection's adb, else `adb` from the PATH.
+pub fn adb_of(config: &Value) -> Option<std::path::PathBuf> {
+    resolve(&adb_name(config)).or_else(|| resolve("adb"))
+}
+
+/// The address in the settings, as it is.
+pub fn stored_address(config: &Value) -> String {
+    config["connection"]["address"].as_str().unwrap_or_default().trim().to_owned()
 }
 
 /// adb found, then `adb connect` (network addresses), the device's state, `sys.boot_completed`; stops at the first
 /// failure.
-pub async fn test(config: &Value) -> Value {
-    let (adb_name, address) = adb_of(config);
+pub async fn test(config: &Value, address: &str) -> Value {
+    let (adb_name, address) = (adb_name(config), address.to_owned());
     let mut steps = Vec::new();
     let mut step = |name: &str, ok: bool, detail: String| {
         steps.push(json!({"name": name, "ok": ok, "detail": detail}));
@@ -155,8 +164,8 @@ pub struct Shots {
 }
 
 impl Shots {
-    pub async fn capture(&mut self, config: &Value) -> ApiResult<Vec<u8>> {
-        let (adb_name, address) = adb_of(config);
+    pub async fn capture(&mut self, config: &Value, address: &str) -> ApiResult<Vec<u8>> {
+        let (adb_name, address) = (adb_name(config), address.to_owned());
         let adb = resolve(&adb_name).ok_or_else(|| ApiError::new(503, format!("{adb_name} not found")))?;
         if let Some((at, shot_address, png)) = &self.last
             && *shot_address == address
@@ -185,8 +194,8 @@ impl Shots {
     }
 
     /// `adb shell <words>`; the words come from `input_words` only.
-    pub async fn input(&mut self, config: &Value, words: &[String]) -> ApiResult<()> {
-        let (adb_name, address) = adb_of(config);
+    pub async fn input(&mut self, config: &Value, address: &str, words: &[String]) -> ApiResult<()> {
+        let (adb_name, address) = (adb_name(config), address.to_owned());
         let adb = resolve(&adb_name).ok_or_else(|| ApiError::new(503, format!("{adb_name} not found")))?;
         let mut args = serial(&address);
         args.push("shell");

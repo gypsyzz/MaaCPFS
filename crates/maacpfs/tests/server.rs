@@ -890,3 +890,82 @@ fn the_device_container() {
     let shot = server.get(&format!("/{slug}/api/screenshot.png"));
     assert_eq!((shot.status, shot.body["code"].clone()), (503, json!("container_off")), "{}", shot.body);
 }
+
+/// Stand-ins for waydroid (its session at 192.0.2.10 while the file `running` exists), systemd-run and systemctl.
+#[cfg(unix)]
+fn fake_waydroid(folder: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    use std::os::unix::fs::PermissionsExt;
+    let at = folder.display();
+    let scripts = [
+        (
+            "waydroid",
+            format!(
+                "#!/bin/sh\ncd '{at}'\necho \"$@\" >> waydroid.log\ncase \"$1 $2\" in\n  'status ') if [ -f running ]; then printf 'Session:\\tRUNNING\\nIP address:\\t192.0.2.10\\n'; else printf 'Session:\\tSTOPPED\\n'; fi;;\n  'session start') touch running;;\n  'session stop') rm -f running;;\nesac\n"
+            ),
+        ),
+        ("systemd-run", format!("#!/bin/sh\ncd '{at}'\necho \"$@\" >> systemd-run.log\nshift 3\nexec \"$@\"\n")),
+        ("systemctl", format!("#!/bin/sh\ncd '{at}'\nif [ -f running ]; then echo active; else echo inactive; exit 3; fi\n")),
+    ];
+    for (name, script) in scripts {
+        std::fs::write(folder.join(name), script).unwrap();
+        std::fs::set_permissions(folder.join(name), std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    (folder.join("waydroid"), folder.join("systemd-run"))
+}
+
+#[cfg(unix)]
+#[test]
+fn waydroid_as_the_device() {
+    let folder = tempfile::tempdir().unwrap();
+    let ((waydroid, systemd_run), adb) = (fake_waydroid(folder.path()), fake_adb(folder.path()));
+    let server = start_custom(true, "http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| {
+        settings.waydroid = waydroid.display().to_string();
+        settings.systemd_run = systemd_run.display().to_string();
+    });
+    let slug = server.add("张三");
+    server.install_fake();
+    let config = server.get(&format!("/{slug}/api/config")).body;
+    let saved = server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"connection": {"preset": "Waydroid", "adb_path": adb, "address": ""}, "post_action": "exit_container"}, "rev": config["rev"]}));
+    assert_eq!(saved.status, 200, "{}", saved.body);
+
+    // Off: said without asking adb, and never started for it.
+    let shot = server.get(&format!("/{slug}/api/screenshot.png"));
+    assert_eq!((shot.status, shot.body["code"].clone(), shot.body["error"].clone()), (503, json!("container_off"), json!("Waydroid is not running; a run that uses the device starts it")), "{}", shot.body);
+    let tested = server.send("POST", &format!("/{slug}/api/connection/test"), json!({}));
+    assert_eq!(tested.body["steps"], json!([{"name": "waydroid", "ok": false, "detail": "Waydroid is not running; a run that uses the device starts it"}]));
+    assert_eq!(server.send("POST", &format!("/{slug}/api/touch"), json!({"action": "key", "key": "back"})).status, 503);
+    assert!(!folder.path().join("running").exists());
+
+    // A run starts its session as a user unit and waits for Android at Waydroid's own address; 停止 ends the wait.
+    server.set_list(&slug, json!([{"type": "Custom", "name": "等一下", "params": {"task_names": ["Wait"], "sleep_ms": 200}}]));
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !server.log_texts(&slug).iter().any(|line| line.contains("waydroid: booted; waiting another 10 s")) {
+        assert!(Instant::now() < deadline, "{:?}", server.log_texts(&slug));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    server.send("POST", &format!("/{slug}/api/stop"), json!({}));
+    assert_eq!(server.wait_for(&slug, "idle")["exit_code"], Value::Null);
+    let lines = server.log_texts(&slug);
+    for expected in ["info waydroid: not running; starting it", "info waydroid: waiting for Android to boot (at most 180 s)", "warn run stopped while waiting for Waydroid; MaaCore was not started"] {
+        assert!(lines.contains(&expected.to_owned()), "{expected}: {lines:?}");
+    }
+    assert!(!lines.iter().any(|line| line.contains("stopping it now")), "MaaCore did not run: no 退出容器");
+    let unit = std::fs::read_to_string(folder.path().join("systemd-run.log")).unwrap();
+    assert!(unit.starts_with("--user --collect --unit=maacpfs-waydroid ") && unit.trim_end().ends_with(" session start"), "{unit}");
+
+    // Running: the connection test names its address, a run starts at once and 退出容器 stops the session after it.
+    let tested = server.send("POST", &format!("/{slug}/api/connection/test"), json!({}));
+    assert_eq!((tested.body["ok"].clone(), tested.body["steps"][0].clone()), (json!(true), json!({"name": "waydroid", "ok": true, "detail": "running, its own address is 192.0.2.10:5555"})), "{}", tested.body);
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
+    assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0, "{:?}", server.log_texts(&slug));
+    let lines = server.log_texts(&slug);
+    assert!(lines.contains(&"info waydroid: running and booted (192.0.2.10:5555)".to_owned()) && lines.contains(&"info waydroid: stopping it now (任务完成后: 退出容器)".to_owned()), "{lines:?}");
+    server.tick(&jiff::ZonedDateTime::now().checked_add(jiff::SignedDuration::from_secs(1)).unwrap());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !server.log_texts(&slug).contains(&"info waydroid: stopped (adb disconnect, waydroid session stop)".to_owned()) {
+        assert!(Instant::now() < deadline, "{:?}", server.log_texts(&slug));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert!(!folder.path().join("running").exists());
+}

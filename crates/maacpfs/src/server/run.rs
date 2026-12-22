@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 
 use super::{
     app::{App, end_setup_hint},
-    container,
+    container, device,
     error::{ApiError, ApiResult},
     facts::{Move, PermitWatch, RunFacts, base_shift, next_plan},
     generated,
@@ -117,27 +117,37 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, start: Star
     let options = Options::new(app.program.clone(), folders.state.join("run"));
     let object = profile.run_object();
     let context = Context { kind: start.kind, installation: installed.installation, client_type: config["client_type"].as_str().unwrap_or("Official").to_owned(), files: folders.files.clone(), facts, table: None, permits: permits.then(PermitWatch::default) };
-    let (app, profile, config, library) = (app.clone(), profile.clone(), config.clone(), installed.library);
-    // A run that uses the device cancels a planned stop of its container and plans its own when it ends.
-    let container = if DEVICE_KINDS.contains(&start.kind) { container::effective_name(&config, app.settings.containers.get(&profile.slug).map(String::as_str)) } else { String::new() };
-    if !container.is_empty() {
+    let (app, profile, mut config, library) = (app.clone(), profile.clone(), config.clone(), installed.library);
+    // A run that uses the device cancels a planned stop of it and plans its own when it ends.
+    let device = if DEVICE_KINDS.contains(&start.kind) { container::device_of(&app, &profile, &config) } else { None };
+    if device.is_some() {
         container::cancel_stop(&profile, "a run has started");
     }
     tokio::spawn(async move {
-        // The device's container first (DESIGN 9.2): started and waited for while the run shows as starting.
-        if !container.is_empty() && config["container"]["start"] == true {
-            match container::prepare(&app, &profile, &config, &container).await {
-                Ok(_) => {}
-                Err(container::Failure::Cancelled) => {
-                    profile.say(Level::Warn, "run stopped while waiting for the device's container; MaaCore was not started");
-                    finish(&app, &profile, start.kind, None).await;
-                    return;
-                }
-                Err(container::Failure::Failed(reason)) => {
-                    profile.say(Level::Error, &format!("container: {reason}; MaaCore was not started"));
-                    finish(&app, &profile, start.kind, None).await;
-                    return;
-                }
+        // The device first (DESIGN 9.2, 9.5): started and waited for while the run shows as starting.
+        let prepared = match device {
+            Some("waydroid") => app.waydroid.prepare(&profile, device::adb_of(&config), &device::stored_address(&config)).await.map(|address| {
+                // Waydroid's own address when the settings have none.
+                config["connection"]["address"] = json!(address);
+            }),
+            Some(_) if config["container"]["start"] == true => {
+                let name = container::name_of(&app, &profile, &config);
+                container::prepare(&app, &profile, &config, &name).await.map(|_| ())
+            }
+            _ => Ok(()),
+        };
+        let what = if device == Some("waydroid") { ("Waydroid", "waydroid") } else { ("the device's container", "container") };
+        match prepared {
+            Ok(()) => {}
+            Err(container::Failure::Cancelled) => {
+                profile.say(Level::Warn, &format!("run stopped while waiting for {}; MaaCore was not started", what.0));
+                finish(&app, &profile, start.kind, None).await;
+                return;
+            }
+            Err(container::Failure::Failed(reason)) => {
+                profile.say(Level::Error, &format!("{}: {reason}; MaaCore was not started", what.1));
+                finish(&app, &profile, start.kind, None).await;
+                return;
             }
         }
         // Our task files next, from the resource as it is now: the plan loads their folder only when it exists.
@@ -313,14 +323,12 @@ async fn finish(app: &Arc<App>, profile: &Arc<Profile>, kind: &'static str, code
         end_setup_hint(profile);
     }
     let config = profile.store.lock().await.config().clone();
-    if container::effective_name(&config, app.settings.containers.get(&profile.slug).map(String::as_str)).is_empty() {
-        return;
-    }
+    let Some(device) = container::device_of(app, profile, &config) else { return };
     if kind == "queue" && config["post_action"] == "exit_container" && code.is_some() && !stopped {
         // 任务完成后: 退出容器: MaaCore ended by itself, whatever its exit code; never after 停止 or a forced timer.
-        container::plan_stop(profile, &config, true);
-    } else if config["container"]["stop"] == true {
-        container::plan_stop(profile, &config, false);
+        container::plan_stop(profile, &config, Some(device));
+    } else if device == "container" && config["container"]["stop"] == true {
+        container::plan_stop(profile, &config, None);
     }
 }
 

@@ -25,6 +25,7 @@ pub mod scheduler;
 pub mod stagedrops;
 pub mod stock;
 pub mod store;
+pub mod waydroid;
 
 use std::path::{Path, PathBuf};
 

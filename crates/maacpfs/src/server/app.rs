@@ -35,6 +35,7 @@ use super::{
     run::{self, Start},
     scheduler, stagedrops, stock,
     store::{self, TASK_TYPES},
+    waydroid,
 };
 
 pub const MAX_PROFILES: usize = 32;
@@ -57,6 +58,9 @@ pub struct ServerSettings {
     pub stage_table_urls: Vec<String>,
     /// docker, for the device's container (DESIGN 9.2).
     pub docker: String,
+    /// waydroid and systemd-run, for the preset Waydroid (DESIGN 9.5).
+    pub waydroid: String,
+    pub systemd_run: String,
     /// A profile's container while its `container.name` is null (maa-webui's `MAA_WEBUI_CONTAINER`).
     pub containers: BTreeMap<String, String>,
 }
@@ -73,6 +77,8 @@ impl Default for ServerSettings {
             copilot_url: copilot::DEFAULT_URL.into(),
             stage_table_urls: stagedrops::DEFAULT_URLS.iter().map(|url| (*url).to_owned()).collect(),
             docker: "docker".into(),
+            waydroid: "waydroid".into(),
+            systemd_run: "systemd-run".into(),
             containers: BTreeMap::new(),
         }
     }
@@ -94,8 +100,10 @@ impl ServerSettings {
             if let Some(url) = stored["activity_url"].as_str() {
                 settings.activity_url = url.to_owned();
             }
-            if let Some(docker) = stored["docker"].as_str().filter(|docker| !docker.is_empty()) {
-                settings.docker = docker.to_owned();
+            for (key, value) in [("docker", &mut settings.docker), ("waydroid", &mut settings.waydroid), ("systemd_run", &mut settings.systemd_run)] {
+                if let Some(program) = stored[key].as_str().filter(|program| !program.is_empty()) {
+                    *value = program.to_owned();
+                }
             }
             settings.containers = stored["containers"].as_object().into_iter().flatten().filter_map(|(slug, name)| name.as_str().filter(|name| container::is_name(name)).map(|name| (slug.clone(), name.to_owned()))).collect();
             if let Some(urls) = stored["stage_table_urls"].as_array() {
@@ -123,6 +131,8 @@ pub struct App {
     pub install: Arc<InstallLock>,
     pub activity: Arc<niuza::ActivitySource>,
     pub stage_drops: Arc<stagedrops::StageDrops>,
+    /// The desktop user's one Waydroid session.
+    pub waydroid: waydroid::Waydroid,
     /// The Android containers docker lists, shared for 3 s.
     pub containers: tokio::sync::Mutex<Option<(std::time::Instant, container::Listing)>>,
     adding: tokio::sync::Mutex<()>,
@@ -144,6 +154,7 @@ impl App {
     pub fn open_with(data: &Path, settings: ServerSettings, web: Option<PathBuf>, program: PathBuf) -> Arc<App> {
         let activity = Arc::new(niuza::ActivitySource::new(settings.activity_url.clone(), data.join("cache/StageActivityV2.json")));
         let stage_drops = Arc::new(stagedrops::StageDrops::new(settings.stage_table_urls.clone(), data.join("cache")));
+        let waydroid = waydroid::Waydroid::new(settings.waydroid.clone(), settings.systemd_run.clone(), data.join(waydroid::OUTPUT_FILE));
         let catalog = Catalog::get();
         let mut profiles = BTreeMap::new();
         let folder = data.join("profiles");
@@ -154,7 +165,7 @@ impl App {
                 profiles.insert(slug.clone(), Profile::open(&slug, &entry.path(), catalog, &settings.copilot_url));
             }
         }
-        Arc::new(App { data: data.to_owned(), boot: random_id(), settings, catalog, profiles: RwLock::new(profiles), web, program, install: Arc::new(InstallLock::default()), activity, stage_drops, containers: tokio::sync::Mutex::new(None), adding: tokio::sync::Mutex::new(()) })
+        Arc::new(App { data: data.to_owned(), boot: random_id(), settings, catalog, profiles: RwLock::new(profiles), web, program, install: Arc::new(InstallLock::default()), activity, stage_drops, waydroid, containers: tokio::sync::Mutex::new(None), adding: tokio::sync::Mutex::new(()) })
     }
 
     pub fn profile(&self, slug: &str) -> ApiResult<Arc<Profile>> {
@@ -528,9 +539,9 @@ pub async fn start_queue_with(app: &Arc<App>, profile: &Arc<Profile>, restart_ga
     }
     let installed = install::installed(&app.data).ok_or_else(install::not_installed)?;
     let (tasks, mut warnings) = prepare_stock(plan.run.clone(), &installed, false)?;
-    let device_stops = !container::effective_name(&config, app.settings.containers.get(&profile.slug).map(String::as_str)).is_empty();
+    let device_stops = container::device_of(app, profile, &config).is_some();
     if config["post_action"] == "exit_container" && !device_stops {
-        warnings.push("任务完成后: 退出容器: there is no container to stop (none is chosen under 设置 → 容器); the game is closed instead".to_owned());
+        warnings.push("任务完成后: 退出容器: there is no container to stop (none is chosen under Settings → Container, and the preset is not Waydroid); the game is closed instead".to_owned());
     }
     let mut table = None;
     let mut crafting = |task: &Value, notes: &mut Vec<String>| stock::render(task, table.get_or_insert_with(|| resource::item_table(&installed.installation, &client_type)), notes);
@@ -741,9 +752,33 @@ async fn pause_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<Strin
 async fn connection_test(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     let config = profile.store.lock().await.config().clone();
-    let mut result = device::test(&config).await;
+    let waydroid = container::device_of(&app, &profile, &config) == Some("waydroid");
+    let mut address = device::stored_address(&config);
+    let mut first = None;
+    if waydroid {
+        // Waydroid's own address (DESIGN 9.5); while it is off the test says so and never starts it.
+        let status = app.waydroid.status(true).await;
+        let failed = |detail: &str| axum::Json(json!({"ok": false, "steps": [{"name": "waydroid", "ok": false, "detail": detail}]})).into_response();
+        if !status.running {
+            return Ok(failed(if app.waydroid.busy() { waydroid::STARTING } else { waydroid::off_text(&status) }));
+        }
+        address = app.waydroid.address(&address).await;
+        if address.is_empty() {
+            return Ok(failed("running, but its address is not known yet; try again in a moment"));
+        }
+        // Its own address, also when the settings have another one: that one is tested as it is, and this says why it fails.
+        first = Some(json!({"name": "waydroid", "ok": true, "detail": format!("running, its own address is {}", if status.address.is_empty() { "not known yet" } else { &status.address })}));
+    }
+    let mut result = device::test(&config, &address).await;
+    if let Some(first) = first
+        && let Some(steps) = result["steps"].as_array_mut()
+    {
+        steps.insert(0, first);
+    }
     if result["ok"] == true {
         end_setup_hint(&profile);
+    } else if waydroid {
+        app.waydroid.forget();
     } else if let Some(note) = container::not_running_note(&app, &profile, &config).await
         && let Some(steps) = result["steps"].as_array_mut()
     {
@@ -755,10 +790,14 @@ async fn connection_test(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<Str
 async fn screenshot(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     let config = profile.store.lock().await.config().clone();
-    let shot = profile.shots.lock().await.capture(&config).await;
+    if let Some(off) = waydroid_off(&app, &profile, &config).await {
+        return Err(off); // never started for a screenshot (DESIGN 9.5)
+    }
+    let address = device_address(&app, &profile, &config).await;
+    let shot = profile.shots.lock().await.capture(&config, &address).await;
     let png = match shot {
         Ok(png) => png,
-        Err(error) if error.status == 503 => match container::not_running_note(&app, &profile, &config).await {
+        Err(error) if error.status == 503 => match failed_note(&app, &profile, &config).await {
             // The page shows a black screen with a short text for it instead of the message.
             Some(note) => return Err(ApiError::new(503, note).code("container_off")),
             None => return Err(error),
@@ -781,12 +820,62 @@ async fn touch(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, byte
     if run["state"] != "idle" && run["kind"] != "update" && run["paused"] != true {
         return Err(ApiError::conflict("a task is running; touch input is possible again when it has ended or is paused"));
     }
+    if profile.container_lock.try_lock().is_err() {
+        return Err(ApiError::conflict("the device's container is being started or stopped"));
+    }
+    if app.waydroid.busy() {
+        return Err(ApiError::conflict(waydroid::STARTING));
+    }
     let body = body(&bytes)?;
     let config = profile.store.lock().await.config().clone();
     let mut shots = profile.shots.lock().await;
     let words = device::input_words(&body, shots.size)?;
-    shots.input(&config, &words).await?;
-    Ok(axum::Json(json!({"ok": true})).into_response())
+    if let Some(off) = waydroid_off(&app, &profile, &config).await {
+        return Err(ApiError::new(503, off.message));
+    }
+    let address = device_address(&app, &profile, &config).await;
+    match shots.input(&config, &address, &words).await {
+        Ok(()) => Ok(axum::Json(json!({"ok": true})).into_response()),
+        Err(error) if error.status == 503 => match failed_note(&app, &profile, &config).await {
+            Some(note) => Err(ApiError::new(503, note)),
+            None => Err(error),
+        },
+        Err(error) => Err(error),
+    }
+}
+
+/// The address the server talks to the device on: the one in the settings as it is; with the preset Waydroid an empty
+/// one means `<IP>:5555` from `waydroid status`.
+async fn device_address(app: &App, profile: &Profile, config: &Value) -> String {
+    let stored = device::stored_address(config);
+    if container::device_of(app, profile, config) == Some("waydroid") { app.waydroid.address(&stored).await } else { stored }
+}
+
+/// With the preset Waydroid, the answer of the screenshot and touch input when Waydroid does not run or there is no
+/// address yet, without asking adb: while it is being started or stopped that message, while it is off the panel's
+/// black screen (`container_off`).
+async fn waydroid_off(app: &App, profile: &Profile, config: &Value) -> Option<ApiError> {
+    if container::device_of(app, profile, config) != Some("waydroid") {
+        return None;
+    }
+    let status = app.waydroid.status(false).await;
+    if status.running && (!device::stored_address(config).is_empty() || !status.address.is_empty()) {
+        return None;
+    }
+    if status.running || app.waydroid.busy() {
+        return Some(ApiError::new(503, waydroid::STARTING));
+    }
+    Some(ApiError::new(503, waydroid::off_text(&status)).code("container_off"))
+}
+
+/// adb did not reach the device: Waydroid's remembered address is dropped, and the reason when the device is off.
+async fn failed_note(app: &App, profile: &Profile, config: &Value) -> Option<&'static str> {
+    if container::device_of(app, profile, config) == Some("waydroid") {
+        app.waydroid.forget();
+        let status = app.waydroid.status(false).await;
+        return (!status.running).then(|| waydroid::off_text(&status));
+    }
+    container::not_running_note(app, profile, config).await
 }
 
 async fn not_found() -> ApiError {

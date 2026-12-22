@@ -167,7 +167,7 @@ fn failure(what: &str, output: &Output, name: &str) -> Failure {
 }
 
 /// The work, given up (its command killed) as soon as a stop is asked for.
-async fn until<T>(profile: &Profile, work: impl std::future::Future<Output = T>) -> Result<T, Failure> {
+pub(super) async fn until<T>(profile: &Profile, work: impl std::future::Future<Output = T>) -> Result<T, Failure> {
     let stopped = async {
         loop {
             if profile.active.lock().expect("active lock").as_ref().is_some_and(|active| active.stop_requested) {
@@ -209,8 +209,24 @@ async fn booted(adb: &std::path::Path, address: &str) -> bool {
 }
 
 fn adb_of(config: &Value) -> (Option<PathBuf>, String) {
-    let name = config["connection"]["adb_path"].as_str().map(str::trim).filter(|path| !path.is_empty()).unwrap_or("adb");
-    (device::resolve(name).or_else(|| device::resolve("adb")), config["connection"]["address"].as_str().unwrap_or_default().trim().to_owned())
+    (device::adb_of(config), device::stored_address(config))
+}
+
+/// The profile's container in effect (DESIGN 9.2): `container.name`, else its default in server.json.
+pub fn name_of(app: &App, profile: &Profile, config: &Value) -> String {
+    effective_name(config, app.settings.containers.get(&profile.slug).map(String::as_str))
+}
+
+/// The device the server starts and stops (DESIGN 9.5): Waydroid with the preset Waydroid (a container is then left
+/// alone), else the container when there is one, else none.
+pub fn device_of(app: &App, profile: &Profile, config: &Value) -> Option<&'static str> {
+    if config["connection"]["preset"] == "Waydroid" {
+        Some("waydroid")
+    } else if !name_of(app, profile, config).is_empty() {
+        Some("container")
+    } else {
+        None
+    }
 }
 
 /// Makes the device usable before a run: starts the container if it is not running and waits until Android has booted
@@ -268,11 +284,10 @@ pub async fn prepare(app: &App, profile: &Profile, config: &Value, name: &str) -
 
 /// `adb disconnect` first (an adb server keeps retrying a device that is gone), then `docker stop`. False, doing
 /// nothing, when a run that uses the device has started meanwhile.
-async fn stop(app: &App, profile: &Profile, config: &Value, name: &str) -> Result<bool, String> {
+async fn stop(app: &App, profile: &Profile, config: &Value, name: &str) -> Result<Option<String>, String> {
     let _lock = profile.container_lock.lock().await;
-    let run = profile.run_info();
-    if run.state != "idle" && run.kind != Some("update") {
-        return Ok(false);
+    if !no_device_run(profile) {
+        return Ok(None);
     }
     if name.is_empty() {
         return Err("no container is chosen".into());
@@ -293,14 +308,20 @@ async fn stop(app: &App, profile: &Profile, config: &Value, name: &str) -> Resul
             Failure::Cancelled => String::new(),
         });
     }
-    Ok(true)
+    Ok(Some("stopped (adb disconnect, docker stop)".into()))
+}
+
+/// No run that uses the device is active (an update is not one).
+fn no_device_run(profile: &Profile) -> bool {
+    let run = profile.run_info();
+    run.state == "idle" || run.kind == Some("update")
 }
 
 /// For the screenshot panel and the connection test: a clear reason instead of adb's message when the container is
 /// off. None when it runs, or when that cannot be told.
 pub async fn not_running_note(app: &App, profile: &Profile, config: &Value) -> Option<&'static str> {
-    let name = effective_name(config, app.settings.containers.get(&profile.slug).map(String::as_str));
-    if name.is_empty() || profile.container_lock.try_lock().is_err() {
+    let name = name_of(app, profile, config);
+    if device_of(app, profile, config) != Some("container") || profile.container_lock.try_lock().is_err() {
         return None;
     }
     matches!(running(app, &name).await, Ok(false)).then_some(NOT_RUNNING)
@@ -324,13 +345,13 @@ fn set_plan(profile: &Profile, at: Option<&ZonedDateTime>, exit: Option<&str>) {
     state.set("container_stop_exit", exit.map(|exit| json!(exit)).unwrap_or(Value::Null));
 }
 
-/// A run that uses the device has ended: stop the container one delay from now; `exit`: the stop of 任务完成后:
-/// 退出容器, due now.
-pub fn plan_stop(profile: &Profile, config: &Value, exit: bool) {
+/// A run that uses the device has ended: stop the container one delay from now; `exit` (`container` or `waydroid`):
+/// the stop of 任务完成后: 退出容器 instead, due now.
+pub fn plan_stop(profile: &Profile, config: &Value, exit: Option<&str>) {
     let now = ZonedDateTime::now();
-    if exit {
-        set_plan(profile, Some(&now), Some("container"));
-        profile.say(Level::Info, "container: stopping it now (任务完成后: 退出容器)");
+    if let Some(device) = exit {
+        set_plan(profile, Some(&now), Some(device));
+        profile.say(Level::Info, &format!("{device}: stopping it now (任务完成后: 退出容器)"));
         return;
     }
     let delay = config["container"]["stop_delay_minutes"].as_i64().unwrap_or(6);
@@ -357,6 +378,7 @@ pub async fn tick(app: &Arc<App>, profile: &Arc<Profile>, now: &ZonedDateTime) {
     }
     let config = profile.store.lock().await.config().clone();
     let exit = profile.state.lock().expect("state lock").get("container_stop_exit").as_str().map(str::to_owned);
+    let device = exit.clone().unwrap_or_else(|| "container".into());
     if exit.is_none() && config["container"]["stop"] != true {
         set_plan(profile, None, None);
         profile.say(Level::Info, "container: stop skipped, stopping after a run has been switched off");
@@ -370,22 +392,28 @@ pub async fn tick(app: &Arc<App>, profile: &Arc<Profile>, now: &ZonedDateTime) {
         // Leave the device on for that run, which plans its own stop; should it start nothing, stop after it.
         let later = timer.checked_add(TIMER_MARGIN_MINUTES.minutes()).unwrap_or_else(|_| timer.clone());
         set_plan(profile, Some(&later), exit.as_deref());
-        profile.say(Level::Info, &format!("container: stop postponed to {}, the timer at {} is due; its run plans its own stop", hhmm(&later), hhmm(&timer)));
+        profile.say(Level::Info, &format!("{device}: stop postponed to {}, the timer at {} is due; its run plans its own stop", hhmm(&later), hhmm(&timer)));
         return;
     }
     set_plan(profile, None, None);
-    let name = effective_name(&config, app.settings.containers.get(&profile.slug).map(String::as_str));
+    let name = name_of(app, profile, &config);
     let (app, profile) = (app.clone(), profile.clone());
     tokio::spawn(async move {
-        match stop(&app, &profile, &config, &name).await {
-            Ok(true) => {
-                profile.say(Level::Info, "container: stopped (adb disconnect, docker stop)");
-                if config["container"]["start"] != true {
+        let result = if device == "waydroid" {
+            let check = profile.clone();
+            app.waydroid.stop(device::adb_of(&config), &device::stored_address(&config), move || no_device_run(&check)).await
+        } else {
+            stop(&app, &profile, &config, &name).await
+        };
+        match result {
+            Ok(Some(done)) => {
+                profile.say(Level::Info, &format!("{device}: {done}"));
+                if device == "container" && config["container"]["start"] != true {
                     profile.say(Level::Warn, "container: 运行前启动容器 is off, so a run does not start it again; start it by hand or switch that on under Settings → Container");
                 }
             }
-            Ok(false) => profile.say(Level::Info, "container: stop skipped, a run has started"),
-            Err(reason) => profile.say(Level::Error, &format!("container: stop failed: {reason}")),
+            Ok(None) => profile.say(Level::Info, &format!("{device}: stop skipped, a run has started")),
+            Err(reason) => profile.say(Level::Error, &format!("{device}: stop failed: {reason}")),
         }
     });
 }
@@ -409,7 +437,7 @@ pub fn after_restart(profile: &Profile, config: &Value) {
 pub async fn containers(app: &App, profile: &Profile) -> Value {
     let (found, problem) = cached_list(app).await;
     let config = profile.store.lock().await.config().clone();
-    let current = effective_name(&config, app.settings.containers.get(&profile.slug).map(String::as_str));
+    let current = name_of(app, profile, &config);
     json!({"current": current, "containers": found.iter().map(|item| json!({"name": item.name, "running": item.running, "address": item.address})).collect::<Vec<_>>(), "problem": problem})
 }
 
