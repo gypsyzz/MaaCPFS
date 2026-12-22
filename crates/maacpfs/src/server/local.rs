@@ -312,6 +312,12 @@ mod tests {
         let first = token(folder.path());
         assert_eq!(first.len(), 64);
         assert_eq!(token(folder.path()), first);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let mode = std::fs::metadata(folder.path().join(TOKEN_FILE)).unwrap().permissions().mode();
+            assert_eq!(mode & 0o077, 0, "only the user may read the token: {mode:o}");
+        }
         assert!(same(&first, &first) && !same(&first, "x"));
     }
 }

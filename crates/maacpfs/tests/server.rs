@@ -1354,6 +1354,7 @@ fn the_server_stops_with_an_open_event_stream() {
     assert!(ended.is_some_and(|status| status.success()), "{ended:?}");
 }
 
+#[cfg(unix)]
 fn wait_exit(server: &mut std::process::Child) -> Option<std::process::ExitStatus> {
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
