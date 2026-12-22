@@ -216,15 +216,16 @@
   {:else if !doc}
     <p class="boot-message">{t("local.loading")}</p>
   {:else}
-    <RemoteSection {on} {urls} hasPassword={doc.password === true} listening={doc.remote === true} error={errors.host} {save} {setPassword} />
+    <RemoteSection {on} {urls} hasPassword={doc.password === true} listening={doc.remote === true} error={errors.host} {save} {setPassword}>
+      {#snippet top()}
+        <!-- The port first, so that the switch below it says which port it opens. -->
+        <Row path="port" labelKey="local.port.label" helpKey="local.port.help" error={errors.port}>
+          {#snippet children(id)}<input type="number" class="input input-number" {id} min="1024" max="65535" step="1" inputmode="numeric" aria-invalid={errors.port ? "true" : undefined} value={texts.port} oninput={(event) => (texts.port = event.currentTarget.value)} onchange={savePort} />{/snippet}
+        </Row>
+      {/snippet}
+    </RemoteSection>
 
     <PasswordSection hasPassword={doc.password === true} remote={on} {setPassword} />
-
-    <LocalSection key="port">
-      <Row path="port" labelKey="local.port.label" helpKey="local.port.help" error={errors.port}>
-        {#snippet children(id)}<input type="number" class="input input-number" {id} min="1024" max="65535" step="1" inputmode="numeric" aria-invalid={errors.port ? "true" : undefined} value={texts.port} oninput={(event) => (texts.port = event.currentTarget.value)} onchange={savePort} />{/snippet}
-      </Row>
-    </LocalSection>
 
     <ProfilesSection {profiles} main={typeof settings.main === "string" ? settings.main : null} mainError={errors.main} {ask} {save} onChanged={() => loadProfiles().then(() => fill("containers")).catch(() => {})} />
 

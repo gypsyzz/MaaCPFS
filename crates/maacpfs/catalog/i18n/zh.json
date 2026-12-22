@@ -475,7 +475,6 @@
   "local.password.done_removed": "密码已移除。",
   "local.password.remove_text": "移除后，其他设备打开此页面时不再需要密码。",
   "local.password.remove_open": "移除后，同一网络中的任何人都能打开此页面并操作 MAA。",
-  "local.port.title": "端口",
   "local.port.label": "端口",
   "local.port.help": "1024 到 65535。",
   "local.port.bad": "端口为 1024 到 65535 之间的整数。",

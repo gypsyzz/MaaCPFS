@@ -1,8 +1,9 @@
 <script lang="ts">
   // 远程访问 (SPEC 7): the switch 让其他设备打开此页面 (host 0.0.0.0, or 127.0.0.1 when off) and, while it is on, the
-  // address other devices open (this machine's address on its network, as the server finds it). Switched on without a
-  // password, it first offers one (it may be left empty) and says what no password means.
-  import {tick} from "svelte";
+  // address other devices open (this machine's address on its network, as the server finds it). `top` comes first: the
+  // port, so that the switch below it says which port it opens. Switched on without a password, it first offers one (it
+  // may be left empty) and says what no password means.
+  import {tick, type Snippet} from "svelte";
   import {t} from "../../lib/i18n.svelte";
   import {nextId} from "../../lib/ids";
   import {LOCAL_HOST, REMOTE_HOST, passwordProblem} from "../../lib/local";
@@ -10,7 +11,7 @@
   import LocalSection from "./LocalSection.svelte";
   import PasswordFields from "./PasswordFields.svelte";
 
-  let {on, urls, hasPassword, listening, error = "", save, setPassword}: {on: boolean; urls: string[]; hasPassword: boolean; listening: boolean; error?: string; save: (changes: Record<string, unknown>) => Promise<boolean>; setPassword: (password: string | null) => Promise<string>} = $props();
+  let {on, urls, hasPassword, listening, error = "", save, setPassword, top}: {on: boolean; urls: string[]; hasPassword: boolean; listening: boolean; error?: string; save: (changes: Record<string, unknown>) => Promise<boolean>; setPassword: (password: string | null) => Promise<string>; top?: Snippet} = $props();
 
   const labelId = nextId("remote");
   let busy = $state(false);
@@ -81,6 +82,7 @@
 </script>
 
 <LocalSection key="remote">
+  {@render top?.()}
   <div class="local-switch-row" data-config-path="host">
     <span class="local-switch-label" id={labelId}>{t("local.remote.switch")}</span>
     <button type="button" class="timer-switch plain-switch" role="switch" aria-checked={on} aria-labelledby={labelId} data-on={String(on)} data-busy={String(busy)} disabled={busy} onclick={toggle}>

@@ -141,7 +141,7 @@ test("the strings the local page uses are in the catalog", async () => {
   const used = new Set<string>();
   for (const text of Object.values(sources)) for (const match of text.matchAll(/["`](local\.[a-z_.]+)["`]/g)) used.add(match[1]);
   // Keys built from parts: local.<section>.title, local.password.<problem>, local.<save state>, local.commands.<program>.
-  for (const key of ["remote", "password", "port", "profiles", "commands", "advanced"]) used.add(`local.${key}.title`);
+  for (const key of ["remote", "password", "profiles", "commands", "advanced"]) used.add(`local.${key}.title`);
   for (const key of ["length", "mismatch"]) used.add(`local.password.${key}`);
   for (const key of ["saving", "saved", "failed"]) used.add(`local.${key}`);
   for (const key of ["docker", "waydroid", "systemd_run"]) used.add(`local.commands.${key}`);
