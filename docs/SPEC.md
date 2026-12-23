@@ -416,7 +416,7 @@ Written again: of the backend's 12,100 lines of Python about 9,000, in Rust (the
 | M3 | Server and page, Linux | every path of the API, store, scheduler, profiles, 牛杂, 自动战斗, updates of both libraries, the page written again in Svelte, the comparison test, `migrate`  | done |
 | M4 | App and packages, Linux | Tauri window and tray, first run, remote access and password, own updates, AppImage, `.deb`, headless install  done |
 | M5 | Windows | process control and paths, emulator configs, extras, find it for me, start and stop per emulator, the Windows client, the patched library | |
-| M6 | macOS | PlayCover, Mac emulators, the app bundle and its permissions, the patched library | built; `v0.1.5` is the first test build, not yet tried with the game |
+| M6 | macOS | PlayCover, Mac emulators, the app bundle and its permissions, the patched library | built; test builds since `v0.1.5`, not yet tried with the game |
 
 M1 was checked on a device with MaaCore v6.23.5 (Official client, Redroid): a whole daily list (开始唤醒, two 理智作战, 仓库识别, 基建换班, 自动公招, 信用收支, 领取奖励) of 820 callbacks. maa-cli's own code, given the same callbacks, writes the same log lines (`crates/maacpfs/examples/replay.rs`), and MaaCore's log shows the same options and params as with maa-cli, except for the `server` of the drop reports (3.3). Pause, continue, stop, stop while paused, a picture during the run, a killed server and an address without a device were tried there too. The recruitment permits (DESIGN 9.7) come as a callback, `ProcessTask` with the text of the generated task, so MaaCore's log file is not read any more.
 
@@ -473,9 +473,10 @@ As built for M6 (2026-12-22), before anyone has tried it with the game:
 - **The app:** closing its window leaves it in the menu bar and the Dock; a click on either shows it again. Its menu bar carries 编辑, without which ⌘C and ⌘V do nothing in the window, and its own 退出 for ⌘Q, which ends a run properly. It asks macOS not to put it to sleep (App Nap), and `caffeinate` keeps the Mac and its screen awake during a run.
 - **PlayCover:** the preset has the address of the game's title bar and the screenshot mode. 优化加速模式 is the default here, not 系统屏幕捕捉 as in the Mac GUI, because it needs no permission. A missing permission is a warning in the log, not a refusal: macOS may tell a program of a new permission only after a restart.
 - **MaaCore's package for macOS** keeps everything in a folder of its own name and holds two links between libraries; both are unpacked, a link only to a plain name beside it.
-- **`packaging/macos/check.sh`** (in `release.yml`) opens the app from the `.dmg` on GitHub's Mac, installs MaaCore through it, loads it and starts a run that finds no device. It passes on the Intel machine; GitHub had no Apple Silicon one free in five tries, so the app has not been opened there yet.
+- **`packaging/macos/check.sh`** (in `release.yml`) opens the app from the `.dmg` on GitHub's Mac, installs MaaCore through it, loads it and starts a run that finds no device. It passes on the Intel machine and, since `v0.1.6`, on an Apple Silicon one (macOS 15), which GitHub seldom has free.
 - **The patched MaaCore** for macOS (one file for both processors) is in `maacore-v6.23.5`; `core.yml` loads it among MAA's libraries before it may be published, on the Intel machine. Its crafting has not been tried on a Mac.
-- **Not tried on a Mac:** PlayCover, any emulator, the app's own update, the screen recording permission.
+- **退出 模拟器** ends a stand-in app after the whole list and not after a single run (a server test on GitHub's Mac).
+- **Not tried on a Mac:** PlayCover, a real emulator, the app's own update, the screen recording permission.
 
 The code is built and tested on Linux, Windows and macOS, with a stand-in for MaaCore (`crates/fake-maacore`). GitHub Actions runs this when started by hand, once a milestone is done, not on every push; in between, the tests, `cargo fmt` and clippy run on Linux before each commit. Windows and macOS with the real game need testers: a Windows PC with MuMu, LDPlayer, BlueStacks or the game's Windows client, and an Apple Silicon Mac with PlayCover.
 
