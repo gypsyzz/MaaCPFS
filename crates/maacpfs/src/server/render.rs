@@ -351,6 +351,8 @@ pub fn plan(config: &Value, library: PathBuf, installation: &Installation, folde
             let file = facts::plan_file(&folders.files, installation, name);
             task.params.insert("filename".into(), json!(file.to_string_lossy()));
         }
+        // The server of the drop reports is the client type's; a list from before 0.1.9 still names one.
+        task.params.remove("server");
         prepare::complete(&mut task, &client_type, &folders.files);
         if task.kind == "Mall" {
             super::mall::localise(&mut task.params, &client_type);
@@ -497,6 +499,7 @@ mod tests {
         let played = start(&mac);
         assert_eq!(played.resources.last(), Some(&folder.path().join("core/resource/platform_diff/iOS")));
         assert!(matches!(&played.connection, Connection::PlayCover { address, config } if address == "localhost:1717" && config == "MacBGR"));
+        let config_before = config.clone();
         let plan = plan(&config, "lib".into(), &installation, &folders, vec![task], None, None);
         assert_eq!(plan.gpu_ocr.as_deref(), Some("0"));
         let changed = |section: &str, change: Value| {
@@ -519,6 +522,11 @@ mod tests {
         assert_eq!(plan.options.touch_mode.as_deref(), Some("maatouch"));
         assert_eq!(plan.resources, [folder.path().join("core")]);
         assert_eq!(Value::Object(plan.tasks[0].params.clone()), json!({"client_type": "Official", "server": "CN"}));
+        // A list from before 0.1.9 names a server and a client type of its own: the settings count.
+        let mut japanese = config_before.clone();
+        japanese["client_type"] = json!("YoStarJP");
+        let old = Task { id: "o".into(), kind: "Recruit".into(), name: String::new(), params: json!({"server": "CN"}).as_object().unwrap().clone() };
+        assert_eq!(super::plan(&japanese, "lib".into(), &installation, &folders, vec![old], None, None).tasks[0].params["server"], "JP");
         let Connection::Adb { address, config, adb_path, .. } = plan.connection else { panic!() };
         assert_eq!((address.as_str(), adb_path.as_str()), ("127.0.0.1:5555", "adb"));
         assert_eq!(config, default_connection_config());

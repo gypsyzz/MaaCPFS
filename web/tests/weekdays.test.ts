@@ -34,6 +34,8 @@ test("the weekly tab is there only for task types with a weekly schedule", () =>
   assert.deepEqual(settingsTabs({type: "Fight", weekly_schedule: true}), ["general", "advanced", "weekdays"]);
   assert.deepEqual(settingsTabs({type: "StartUp", weekly_schedule: false}), ["general", "advanced"]);
   assert.deepEqual(settingsTabs({type: "Custom"}), ["general", "advanced"]);
+  assert.deepEqual(settingsTabs({type: "Award", fields: [{key: "mail", tab: "general"}]}), ["general"], "nothing under 高级设置");
+  assert.deepEqual(settingsTabs({type: "Depot", fields: []}), ["general"]);
   assert.deepEqual(settingsTabs({type: "Odd", weekly_schedule: "yes"}), ["general", "advanced"]);
   assert.deepEqual(settingsTabs(null), ["general", "advanced"], "no schema, or no task selected");
 });

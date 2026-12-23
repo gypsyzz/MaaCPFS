@@ -184,7 +184,7 @@
   "settings.connection.test_failed": "连接失败",
   "settings.connection.testing": "正在测试……",
   "settings.connection.test_ok": "连接正常",
-  "settings.game.client_type_help": "会填入开始唤醒、理智作战与退出游戏任务。",
+  "settings.game.client_type_help": "用于所有任务，掉落与公招数据上报的服务器也由它决定。",
   "settings.performance.gpu": "使用 GPU 加速推理",
   "settings.performance.gpu_help": "使用 GPU 推理能够以极低的 GPU 占用显著降低 CPU 的负担。不勾选时使用 CPU 进行 OCR。在下次启动 MaaCore 时生效。",
   "settings.performance.gpu_index": "GPU 编号",

@@ -114,74 +114,7 @@
     },
     "addable": true,
     "defaults": {},
-    "fields": [
-     {
-      "key": "client_type",
-      "kind": "enum",
-      "label": {
-       "zh": "客户端类型",
-       "en": "Client Type"
-      },
-      "help": {
-       "zh": "留空即可：总是使用「设置 → 运行设置」中的客户端类型。",
-       "en": "Leave it empty: the client type of Settings → Game Settings is always used."
-      },
-      "tab": "general",
-      "default": "",
-      "omit": "empty",
-      "options": [
-       {
-        "value": "",
-        "label": {
-         "zh": "使用设置中的客户端类型",
-         "en": "Use the client type from Settings"
-        }
-       },
-       {
-        "value": "Official",
-        "label": {
-         "zh": "官服",
-         "en": "Official (CN)"
-        }
-       },
-       {
-        "value": "Bilibili",
-        "label": {
-         "zh": "Bilibili服",
-         "en": "Bilibili"
-        }
-       },
-       {
-        "value": "txwy",
-        "label": {
-         "zh": "繁中服 (txwy)",
-         "en": "txwy"
-        }
-       },
-       {
-        "value": "YoStarEN",
-        "label": {
-         "zh": "国际服 (YostarEN)",
-         "en": "YostarEN"
-        }
-       },
-       {
-        "value": "YoStarJP",
-        "label": {
-         "zh": "日服 (YostarJP)",
-         "en": "YostarJP"
-        }
-       },
-       {
-        "value": "YoStarKR",
-        "label": {
-         "zh": "韩服 (YostarKR)",
-         "en": "YostarKR"
-        }
-       }
-      ]
-     }
-    ],
+    "fields": [],
     "weekly_schedule": false
    },
    "Copilot": {
@@ -812,117 +745,6 @@
       "default": false,
       "omit": "default",
       "local": true
-     },
-     {
-      "key": "server",
-      "kind": "enum",
-      "label": {
-       "zh": "服务器",
-       "en": "Server"
-      },
-      "help": {
-       "zh": "服务器，会影响掉落识别及上传。",
-       "en": "Server; affects drop recognition and upload."
-      },
-      "tab": "advanced",
-      "default": "CN",
-      "omit": "default",
-      "options": [
-       {
-        "value": "CN",
-        "label": {
-         "zh": "CN",
-         "en": "CN"
-        }
-       },
-       {
-        "value": "US",
-        "label": {
-         "zh": "US",
-         "en": "US"
-        }
-       },
-       {
-        "value": "JP",
-        "label": {
-         "zh": "JP",
-         "en": "JP"
-        }
-       },
-       {
-        "value": "KR",
-        "label": {
-         "zh": "KR",
-         "en": "KR"
-        }
-       }
-      ]
-     },
-     {
-      "key": "client_type",
-      "kind": "enum",
-      "label": {
-       "zh": "客户端类型",
-       "en": "Client Type"
-      },
-      "help": {
-       "zh": "用于游戏崩溃时重启并连回去继续刷。\n留空即可：总是使用「设置 → 运行设置」中的客户端类型。",
-       "en": "Used to restart the game and continue after a crash.\nLeave it empty: the client type of Settings → Game Settings is always used."
-      },
-      "tab": "advanced",
-      "default": "",
-      "omit": "empty",
-      "options": [
-       {
-        "value": "",
-        "label": {
-         "zh": "使用设置中的客户端类型",
-         "en": "Use the client type from Settings"
-        }
-       },
-       {
-        "value": "Official",
-        "label": {
-         "zh": "官服",
-         "en": "Official (CN)"
-        }
-       },
-       {
-        "value": "Bilibili",
-        "label": {
-         "zh": "Bilibili服",
-         "en": "Bilibili"
-        }
-       },
-       {
-        "value": "txwy",
-        "label": {
-         "zh": "繁中服 (txwy)",
-         "en": "txwy"
-        }
-       },
-       {
-        "value": "YoStarEN",
-        "label": {
-         "zh": "国际服 (YostarEN)",
-         "en": "YostarEN"
-        }
-       },
-       {
-        "value": "YoStarJP",
-        "label": {
-         "zh": "日服 (YostarJP)",
-         "en": "YostarJP"
-        }
-       },
-       {
-        "value": "YoStarKR",
-        "label": {
-         "zh": "韩服 (YostarKR)",
-         "en": "YostarKR"
-        }
-       }
-      ]
      },
      {
       "key": "report_to_penguin",
@@ -2930,51 +2752,6 @@
       "min": 60,
       "max": 540,
       "step": 10
-     },
-     {
-      "key": "server",
-      "kind": "enum",
-      "label": {
-       "zh": "服务器",
-       "en": "Server"
-      },
-      "help": {
-       "zh": "服务器，会影响上传。",
-       "en": "Server; affects upload."
-      },
-      "tab": "advanced",
-      "default": "CN",
-      "omit": "default",
-      "options": [
-       {
-        "value": "CN",
-        "label": {
-         "zh": "CN",
-         "en": "CN"
-        }
-       },
-       {
-        "value": "US",
-        "label": {
-         "zh": "US",
-         "en": "US"
-        }
-       },
-       {
-        "value": "JP",
-        "label": {
-         "zh": "JP",
-         "en": "JP"
-        }
-       },
-       {
-        "value": "KR",
-        "label": {
-         "zh": "KR",
-         "en": "KR"
-        }
-       }
-      ]
      },
      {
       "key": "report_to_penguin",
@@ -5777,72 +5554,6 @@
       "tab": "general",
       "default": false,
       "omit": "never"
-     },
-     {
-      "key": "client_type",
-      "kind": "enum",
-      "label": {
-       "zh": "客户端类型",
-       "en": "Client Type"
-      },
-      "help": {
-       "zh": "留空即可：总是使用「设置 → 运行设置」中的客户端类型。",
-       "en": "Leave it empty: the client type of Settings → Game Settings is always used."
-      },
-      "tab": "advanced",
-      "default": "",
-      "omit": "empty",
-      "options": [
-       {
-        "value": "",
-        "label": {
-         "zh": "使用设置中的客户端类型",
-         "en": "Use the client type from Settings"
-        }
-       },
-       {
-        "value": "Official",
-        "label": {
-         "zh": "官服",
-         "en": "Official (CN)"
-        }
-       },
-       {
-        "value": "Bilibili",
-        "label": {
-         "zh": "Bilibili服",
-         "en": "Bilibili"
-        }
-       },
-       {
-        "value": "txwy",
-        "label": {
-         "zh": "繁中服 (txwy)",
-         "en": "txwy"
-        }
-       },
-       {
-        "value": "YoStarEN",
-        "label": {
-         "zh": "国际服 (YostarEN)",
-         "en": "YostarEN"
-        }
-       },
-       {
-        "value": "YoStarJP",
-        "label": {
-         "zh": "日服 (YostarJP)",
-         "en": "YostarJP"
-        }
-       },
-       {
-        "value": "YoStarKR",
-        "label": {
-         "zh": "韩服 (YostarKR)",
-         "en": "YostarKR"
-        }
-       }
-      ]
      }
     ],
     "weekly_schedule": false
@@ -7219,7 +6930,7 @@
     "settings.connection.test_failed": "连接失败",
     "settings.connection.testing": "正在测试……",
     "settings.connection.test_ok": "连接正常",
-    "settings.game.client_type_help": "会填入开始唤醒、理智作战与退出游戏任务。",
+    "settings.game.client_type_help": "用于所有任务，掉落与公招数据上报的服务器也由它决定。",
     "settings.performance.gpu": "使用 GPU 加速推理",
     "settings.performance.gpu_help": "使用 GPU 推理能够以极低的 GPU 占用显著降低 CPU 的负担。不勾选时使用 CPU 进行 OCR。在下次启动 MaaCore 时生效。",
     "settings.performance.gpu_index": "GPU 编号",
@@ -7920,7 +7631,7 @@
     "settings.connection.test_failed": "Connection failed",
     "settings.connection.testing": "Testing…",
     "settings.connection.test_ok": "Connection OK",
-    "settings.game.client_type_help": "Copied into the Login, Combat and Exit Arknights tasks.",
+    "settings.game.client_type_help": "Used by every task; it also decides the server of the drop and recruitment reports.",
     "settings.performance.gpu": "Use GPU for inference acceleration",
     "settings.performance.gpu_help": "Using GPU inference can significantly reduce CPU load with minimal GPU usage. When unticked, OCR runs on the CPU. Takes effect the next time MaaCore starts.",
     "settings.performance.gpu_index": "GPU index",

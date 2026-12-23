@@ -676,51 +676,6 @@
       "step": 10
     },
     {
-      "key": "server",
-      "kind": "enum",
-      "label": {
-        "zh": "服务器",
-        "en": "Server"
-      },
-      "help": {
-        "zh": "服务器，会影响上传。",
-        "en": "Server; affects upload."
-      },
-      "tab": "advanced",
-      "default": "CN",
-      "omit": "default",
-      "options": [
-        {
-          "value": "CN",
-          "label": {
-            "zh": "CN",
-            "en": "CN"
-          }
-        },
-        {
-          "value": "US",
-          "label": {
-            "zh": "US",
-            "en": "US"
-          }
-        },
-        {
-          "value": "JP",
-          "label": {
-            "zh": "JP",
-            "en": "JP"
-          }
-        },
-        {
-          "value": "KR",
-          "label": {
-            "zh": "KR",
-            "en": "KR"
-          }
-        }
-      ]
-    },
-    {
       "key": "report_to_penguin",
       "kind": "bool",
       "label": {
