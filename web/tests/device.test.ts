@@ -4,7 +4,7 @@
 import assert from "./assert";
 import {test} from "vitest";
 
-import {CONTAINER_PROBLEMS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, containerChoices, emulatorPatch, extrasKind, hasEmulatorSection, onThisMachine, postActionKey, postActions, presetChoices, presetHelpKey, recordingNoteKey} from "../src/lib/device";
+import {CONTAINER_PROBLEMS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, containerChoices, emulatorPatch, extrasKind, hasContainerSection, hasEmulatorSection, onThisMachine, postActionKey, postActions, presetChoices, presetHelpKey, recordingNoteKey} from "../src/lib/device";
 
 test("with the preset Waydroid the page says that the address may stay empty", () => {
   assert.equal(addressPlaceholderKey("ADB"), "settings.connection.address_placeholder");
@@ -23,6 +23,12 @@ test("退出容器 is offered when there is something to stop, in the order of t
 test("a stored 退出容器 stays visible when there is nothing to stop", () => {
   assert.deepEqual(postActions("exit_container", "ADB", null), ["none", "exit_game", "exit_container"]);
   assert.deepEqual(postActions("exit_game", "ADB", null), ["none", "exit_game"]);
+});
+
+test("设置 → 容器 on Linux only: with a container in effect, or docker to choose one", () => {
+  const inEffect = {configured: true};
+  assert.deepEqual([[null, false], [null, true], [inEffect, false]].map(([container, available]) => hasContainerSection("linux", container, available as boolean)), [false, true, true]);
+  for (const system of ["windows", "macos"]) assert.equal(hasContainerSection(system, inEffect, true), false, system);
 });
 
 const T = {"settings.container.none": "None", "settings.container.not_found": " (not found)"};
@@ -92,7 +98,7 @@ test("the presets per system: Waydroid on Linux, the game's Windows client on Wi
   assert.deepEqual(presetChoices("windows", "Waydroid"), ["ADB", "PC", "Waydroid"]);
   assert.equal(presetHelpKey("PC", "windows"), "settings.connection.preset_help_pc");
   assert.equal(presetHelpKey("ADB", "windows"), "settings.connection.preset_help_windows");
-  assert.deepEqual(presetChoices("macos", "ADB"), ["ADB", "PlayCover"]);
+  assert.deepEqual(presetChoices("macos", "ADB"), ["PlayCover", "ADB"]);
   assert.equal(presetHelpKey("ADB", "macos"), "settings.connection.preset_help_macos");
   assert.equal(presetHelpKey("PlayCover", "macos"), "settings.connection.preset_help_playcover");
   assert.equal(addressPlaceholderKey("PlayCover"), "settings.connection.address_placeholder_playcover");

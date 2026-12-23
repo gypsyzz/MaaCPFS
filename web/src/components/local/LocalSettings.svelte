@@ -259,30 +259,33 @@
 
     <ProfilesSection {profiles} main={typeof settings.main === "string" ? settings.main : null} mainError={errors.main} multi={settings.multi_user === true} multiError={errors.multi_user} {ask} {save} onChanged={() => loadProfiles().then(() => fill("containers")).catch(() => {})} />
 
-    <LocalSection key="commands" folded>
-      <p class="help">{t("local.commands.help")}</p>
-      {#each PROGRAMS as [key, program] (key)}
-        <Row path={key} labelKey={`local.commands.${key}`} error={errors[key]}>
-          {#snippet children(id)}<input type="text" class="input mono" {id} autocomplete="off" spellcheck="false" placeholder={program} bind:value={texts[key]} onchange={() => saveText(key)} />{/snippet}
-        </Row>
-      {/each}
-      <h3 class="part-title">{t("local.commands.containers")}</h3>
-      <p class="help">{t("local.commands.containers_help")}</p>
-      {#if profiles.length}
-        {#each profiles as profile (profile.slug)}
-          {const id = $derived(`local-container-${profile.slug}`)}
-          {const error = $derived(errors[`containers.${profile.slug}`] || "")}
-          <div class="field setting" data-config-path={`containers.${profile.slug}`}>
-            <label class="field-label" for={id}>{profile.name || profile.slug}</label>
-            <div class="field-control"><input type="text" class="input mono" {id} autocomplete="off" spellcheck="false" placeholder={t("local.commands.no_container")} aria-invalid={error ? "true" : undefined} bind:value={containers[profile.slug]} onchange={saveContainers} /></div>
-            <p class="field-error" hidden={!error}>{error}</p>
-          </div>
+    <!-- docker, Waydroid and systemd-run are on Linux only. -->
+    {#if doc.system === "linux"}
+      <LocalSection key="commands" folded>
+        <p class="help">{t("local.commands.help")}</p>
+        {#each PROGRAMS as [key, program] (key)}
+          <Row path={key} labelKey={`local.commands.${key}`} error={errors[key]}>
+            {#snippet children(id)}<input type="text" class="input mono" {id} autocomplete="off" spellcheck="false" placeholder={program} bind:value={texts[key]} onchange={() => saveText(key)} />{/snippet}
+          </Row>
         {/each}
-      {:else}
-        <p class="muted">{t("local.profiles.none")}</p>
-      {/if}
-      <p class="field-error" data-config-path="containers" hidden={!errors.containers}>{errors.containers || ""}</p>
-    </LocalSection>
+        <h3 class="part-title">{t("local.commands.containers")}</h3>
+        <p class="help">{t("local.commands.containers_help")}</p>
+        {#if profiles.length}
+          {#each profiles as profile (profile.slug)}
+            {const id = $derived(`local-container-${profile.slug}`)}
+            {const error = $derived(errors[`containers.${profile.slug}`] || "")}
+            <div class="field setting" data-config-path={`containers.${profile.slug}`}>
+              <label class="field-label" for={id}>{profile.name || profile.slug}</label>
+              <div class="field-control"><input type="text" class="input mono" {id} autocomplete="off" spellcheck="false" placeholder={t("local.commands.no_container")} aria-invalid={error ? "true" : undefined} bind:value={containers[profile.slug]} onchange={saveContainers} /></div>
+              <p class="field-error" hidden={!error}>{error}</p>
+            </div>
+          {/each}
+        {:else}
+          <p class="muted">{t("local.profiles.none")}</p>
+        {/if}
+        <p class="field-error" data-config-path="containers" hidden={!errors.containers}>{errors.containers || ""}</p>
+      </LocalSection>
+    {/if}
 
     <LocalSection key="advanced" folded>
       <Row path="allowed_hosts" labelKey="local.advanced.allowed_hosts" helpKey="local.advanced.allowed_hosts_help" error={errors.allowed_hosts}>

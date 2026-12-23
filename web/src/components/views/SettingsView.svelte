@@ -7,7 +7,7 @@
   // config is taken (a `reload`), never while the reader types.
   import {onMount, tick, untrack} from "svelte";
   import {errorText, get, post} from "../../lib/api";
-  import {PLAYCOVER_SCREENCAPS, WINDOW_METHODS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, emulatorPatch, extrasKind, hasEmulatorSection, onThisMachine, presetChoices, presetHelpKey, recordingNoteKey} from "../../lib/device";
+  import {PLAYCOVER_SCREENCAPS, WINDOW_METHODS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, emulatorPatch, extrasKind, hasContainerSection, hasEmulatorSection, onThisMachine, presetChoices, presetHelpKey, recordingNoteKey} from "../../lib/device";
   import {formatTime, lang, setLang, t} from "../../lib/i18n.svelte";
   import {nextId} from "../../lib/ids";
   import type {LogStore} from "../../lib/log";
@@ -404,8 +404,7 @@
   let frame = 0;
   let resizer: ResizeObserver | null = null;
 
-  // 容器 is shown with a device container, or with docker to choose one (DESIGN 9.2).
-  const hasContainerSection = $derived(Boolean(runState.container || runState.containerAvailable));
+  const showsContainer = $derived(hasContainerSection(runState.system, runState.container, runState.containerAvailable));
   const showsStartup = $derived(hasEmulatorSection(runState.system, preset));
   // On a Mac an emulator is an app: other words for its path and arguments.
   const forMac = $derived(runState.system === "macos" ? "_macos" : "");
@@ -419,7 +418,7 @@
       toast(errorText(error), "error");
     }
   }
-  const navSections = $derived(SECTIONS.filter((section) => (section !== "container" || hasContainerSection) && (section !== "emulator" || showsStartup)));
+  const navSections = $derived(SECTIONS.filter((section) => (section !== "container" || showsContainer) && (section !== "emulator" || showsStartup)));
 
   // Where the sections are seen: the content's own box, or below the top bar when the window scrolls (narrow screens).
   function viewBox() {
@@ -513,7 +512,7 @@
   // After the content was built (again), or the container section came or went: watch the sections' sizes, mark one.
   $effect(() => {
     reloadKey;
-    hasContainerSection;
+    showsContainer;
     untrack(() => {
       observeSections();
       markSection();
@@ -769,13 +768,13 @@
             {/if}</div>
         </Section>
 
-        {#if hasContainerSection}
+        {#if showsContainer}
           <!-- The device's container: chosen among the Android containers docker finds, started before a run
                (DESIGN 9.2); 完成后 on 一键长草 stops it. -->
           <ContainerSection {value} {errors} {set} />
         {/if}
         {#if showsStartup}
-          <!-- 设置 → 启动设置 (SPEC 5.3), as in MAA's GUI: the emulator's program, started when the device does not answer. 完成后 on 一键长草 closes it. -->
+          <!-- 设置 → 启动设置 (SPEC 5.3), as in MAA's GUI: the emulator's program, started when the device does not answer. On Windows 完成后 on 一键长草 closes it. -->
           <Section key="emulator">
             <Row path="emulator.program" labelKey="settings.emulator.program" helpKey={owner ? `settings.emulator.program_help${forMac}` : LOCAL_ONLY} error={errors["emulator.program"]}>
               {#snippet children(id)}{@render text("emulator.program", id, `settings.emulator.program_placeholder${forMac}`, !owner)}{/snippet}
@@ -786,7 +785,7 @@
             <Row path="emulator.wait_seconds" labelKey="settings.emulator.wait" helpKey="settings.emulator.wait_help" error={errors["emulator.wait_seconds"]}>
               {#snippet children(id)}<input type="number" class="input input-number" {id} min="10" max="900" step="1" value={String(value("emulator.wait_seconds") ?? 120)} inputmode="numeric" oninput={wholeInput("emulator.wait_seconds", 10, 900)} />{/snippet}
             </Row>
-            <Check path="container.start" labelKey="settings.emulator.start" helpKey="settings.emulator.start_help" checked={value("container.start") === true} disabled={!emulatorSet} error={errors["container.start"]} onchange={(checked) => set("container.start", checked)} />
+            <Check path="container.start" labelKey="settings.emulator.start" helpKey={forMac ? undefined : "settings.emulator.start_help"} checked={value("container.start") === true} disabled={!emulatorSet} error={errors["container.start"]} onchange={(checked) => set("container.start", checked)} />
           </Section>
         {/if}
 

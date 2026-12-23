@@ -82,7 +82,7 @@ pub fn off_text(status: &Status) -> &'static str {
     } else if !status.initialized {
         "Waydroid is not initialized (waydroid init)"
     } else {
-        "Waydroid is not running; a run that uses the device starts it"
+        "Waydroid is not running; Link Start! starts it"
     }
 }
 

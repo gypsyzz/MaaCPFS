@@ -339,31 +339,6 @@ pub fn window_test(config: &Value) -> Value {
     json!({"ok": elevated && !found.is_empty() && cfg!(windows), "steps": steps})
 }
 
-/// The processes of a Mac app, by `ps -axo pid=,args=`: those whose program lies in its bundle.
-pub fn app_processes(ps: &str, app: &str) -> Vec<u32> {
-    let inside = format!("{}/Contents/", app.trim_end_matches('/'));
-    ps.lines().filter_map(|line| line.trim_start().split_once(' ')).filter(|(_, program)| program.trim_start().starts_with(&inside)).filter_map(|(pid, _)| pid.parse().ok()).collect()
-}
-
-/// A Mac app asked to quit: SIGTERM to its processes, which needs no permission of macOS, unlike Apple Events.
-async fn quit_app(app: &str) -> Result<Option<String>, String> {
-    let listed = || async { app_processes(&super::device::run(Path::new("/bin/ps"), &["-axo", "pid=,args="]).await.text(), app) };
-    let running = listed().await;
-    if running.is_empty() {
-        return Err(format!("no process of {app} is running"));
-    }
-    for pid in &running {
-        system::kill(*pid);
-    }
-    for _ in 0..40 {
-        if listed().await.is_empty() {
-            return Ok(Some(format!("{app} was closed")));
-        }
-        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
-    }
-    Err(format!("{app} did not close within 20 s"))
-}
-
 /// The emulator a profile's settings name: by its connection config, else by its program's file name.
 pub fn emulator_of(config: &Value) -> Option<Emulator> {
     Emulator::from_config(config["connection"]["config"].as_str().unwrap_or_default()).or_else(|| {
@@ -444,7 +419,7 @@ pub async fn prepare(profile: &super::profile::Profile, config: &Value) -> Resul
     Ok(())
 }
 
-/// After a run, or for 完成后: 退出: `adb disconnect`, then the emulator's own console stops its instance (MuMu,
+/// For 完成后: 退出 (on a Mac never, `container::closes`): `adb disconnect`, then the emulator's own console stops its instance (MuMu,
 /// LDPlayer, Nox, MEmu); BlueStacks and the rest by asking their window to close; else the process that listens on the
 /// address's port is ended, as MAA's GUI does.
 pub async fn stop(config: &Value) -> Result<Option<String>, String> {
@@ -453,9 +428,6 @@ pub async fn stop(config: &Value) -> Result<Option<String>, String> {
         && super::device::is_network_address(&address)
     {
         super::device::run(&adb, &["disconnect", &address]).await;
-    }
-    if cfg!(target_os = "macos") {
-        return quit_app(config["emulator"]["program"].as_str().unwrap_or_default().trim()).await;
     }
     let emulator = emulator_of(config);
     if let Some(emulator) = emulator {
@@ -803,14 +775,6 @@ mod tests {
         let serial = format!("emulator-{}", of(&running) - 1);
         drop(gone);
         assert_eq!(answering(&[&second, &first, &serial, "192.0.2.10:5555"]).await, [first, serial]);
-    }
-
-    #[test]
-    fn the_processes_of_a_mac_app() {
-        let ps =
-            "    1 /sbin/launchd\n  612 /Applications/BlueStacks.app/Contents/MacOS/BlueStacks --instance 1\n  640 /Applications/BlueStacks.app/Contents/Frameworks/x y\n  700 /Applications/BlueStacks.app.old/Contents/MacOS/BlueStacks\n  701 /usr/bin/grep /Applications/BlueStacks.app/Contents/\n";
-        assert_eq!(app_processes(ps, "/Applications/BlueStacks.app/"), [612, 640]);
-        assert!(app_processes(ps, "/Applications/MuMu.app").is_empty());
     }
 
     #[cfg(not(target_os = "macos"))]

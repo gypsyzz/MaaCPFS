@@ -284,8 +284,8 @@ impl App {
     pub async fn state_of(&self, profile: &Profile) -> Value {
         let next_timer = scheduler::next_of(profile).await;
         let config = profile.store.lock().await.config().clone();
-        let configured = !container::effective_name(&config, self.settings.containers.get(&profile.slug).map(String::as_str)).is_empty();
-        let container = json!({"configured": configured, "available": device::resolve(&self.settings.docker).is_some()});
+        let configured = !container::name_of(self, profile, &config).is_empty();
+        let container = json!({"configured": configured, "available": container::OFFERED && device::resolve(&self.settings.docker).is_some()});
         let capabilities = self.capabilities(profile, &config);
         let (next_update, update_failed) = (scheduler::next_update(profile, &config), scheduler::maa_update_failed(profile));
         let webui_latest = release::newer(&release::stored(&self.data));
@@ -326,7 +326,7 @@ impl App {
         };
         json!({
             "touch": ["tap", "swipe", "key"],
-            "device_power": container::device_of(self, profile, config).is_some(),
+            "device_power": container::closes(self, profile, config).is_some(),
             "core_patch": core_patch,
             "system": std::env::consts::OS,
             "kind": match config["connection"]["preset"].as_str() {
@@ -679,9 +679,10 @@ pub async fn start_queue_with(app: &Arc<App>, profile: &Arc<Profile>, restart_ga
     }
     let installed = install::installed(&app.data).ok_or_else(install::not_installed)?;
     let (tasks, mut warnings) = prepare_stock(plan.run.clone(), &installed, false)?;
-    let device_stops = container::device_of(app, profile, &config).is_some();
+    let device_stops = container::closes(app, profile, &config).is_some();
     if config["post_action"] == "exit_container" && !device_stops {
-        warnings.push("完成后: 退出容器: there is no container to stop (none is chosen under Settings → Container, and the preset is not Waydroid); the game is closed instead".to_owned());
+        let why = if container::OFFERED { "退出容器: there is no container to stop (none is chosen under Settings → Container, and the preset is not Waydroid)" } else { "退出 模拟器: this connection has no emulator that MaaCPFS closes" };
+        warnings.push(format!("完成后: {why}; the game is closed instead"));
     }
     let mut table = None;
     let mut crafting = |task: &Value, notes: &mut Vec<String>| stock::render(task, table.get_or_insert_with(|| resource::item_table(&installed.installation, &client_type)), notes);

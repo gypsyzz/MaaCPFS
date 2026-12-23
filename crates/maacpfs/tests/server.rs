@@ -805,7 +805,7 @@ fn option_sources() {
 }
 
 /// A stand-in docker with one Android container (`android-1`, stopped until `start`) and one that is not one.
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 fn fake_docker(folder: &std::path::Path) -> std::path::PathBuf {
     use std::os::unix::fs::PermissionsExt;
     let script = format!(
@@ -833,7 +833,7 @@ esac
     docker
 }
 
-#[cfg(unix)]
+#[cfg(target_os = "linux")]
 #[test]
 fn the_device_container() {
     let folder = tempfile::tempdir().unwrap();
@@ -856,7 +856,29 @@ fn the_device_container() {
     assert!(server.log_texts(&slug).contains(&"info container: the container setting was changed; now a container from the list".to_owned()));
     assert_eq!(server.get(&format!("/{slug}/api/state")).body["container"]["configured"], true);
 
-    // A run starts the container and waits for Android; 停止 during that wait ends the run before MaaCore starts.
+    // While it is off: a single task that needs the game open, and 牛杂, go straight to MaaCore and leave it off; 开始唤醒 starts it.
+    std::fs::create_dir_all(server.data.path().join("core/v0/resource/tasks")).unwrap();
+    std::fs::write(server.data.path().join("core/v0/resource/tasks/tasks.json"), json!({"GreenTicket@Store@Begin": {}}).to_string()).unwrap();
+    server.set_list(&slug, json!([{"type": "Custom", "name": "等一下", "params": {"task_names": ["Wait"], "sleep_ms": 200}}, {"type": "StartUp", "name": "", "params": {"start_game_enabled": true}}]));
+    let ids: Vec<Value> = server.get(&format!("/{slug}/api/queue")).body["tasks"].as_array().unwrap().iter().map(|task| task["id"].clone()).collect();
+    for body in [json!({"kind": "task", "id": ids[0]}), json!({"kind": "niuza", "value": "GreenTicket@Store@Begin"})] {
+        let started = server.send("POST", &format!("/{slug}/api/run"), body);
+        assert_eq!(started.status, 200, "{}", started.body);
+        assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0, "{:?}", server.log_texts(&slug));
+    }
+    assert!(!server.log_texts(&slug).iter().any(|line| line.contains("starting it") || line.contains("booted")), "{:?}", server.log_texts(&slug));
+    assert!(!folder.path().join("running").exists());
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": ids[1]})).status, 200);
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while !server.log_texts(&slug).contains(&"info container: not running; starting it".to_owned()) {
+        assert!(Instant::now() < deadline, "{:?}", server.log_texts(&slug));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    server.send("POST", &format!("/{slug}/api/stop"), json!({}));
+    server.wait_for(&slug, "idle");
+    let _ = std::fs::remove_file(folder.path().join("running"));
+
+    // The list starts the container and waits for Android; 停止 during that wait ends the run before MaaCore starts.
     server.set_list(&slug, json!([{"type": "Custom", "name": "等一下", "params": {"task_names": ["Wait"], "sleep_ms": 200}}]));
     assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -907,6 +929,22 @@ fn the_device_container() {
     assert_eq!((shot.status, shot.body["code"].clone()), (503, json!("container_off")), "{}", shot.body);
 }
 
+/// On Windows and a Mac no container is offered, and none is used, also with one in server.json.
+#[cfg(any(windows, target_os = "macos"))]
+#[test]
+fn no_container_as_the_device() {
+    let server = start_custom("http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| {
+        settings.docker = std::env::current_exe().unwrap().display().to_string();
+        settings.containers.insert("main".into(), "android-1".into());
+    });
+    let slug = server.add("张三");
+    let state = server.get(&format!("/{slug}/api/state")).body;
+    assert_eq!((state["container"].clone(), state["capabilities"]["device_power"].clone()), (json!({"configured": false, "available": false}), json!(false)));
+    let rev = server.get(&format!("/{slug}/api/config")).body["rev"].clone();
+    let refused = server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"container": {"name": "android-1"}}, "rev": rev}));
+    assert_eq!((refused.status, refused.body["field"].clone()), (400, json!("container.name")), "{}", refused.body);
+}
+
 /// Stand-ins for waydroid (its session at 192.0.2.10 while the file `running` exists), systemd-run and systemctl.
 #[cfg(unix)]
 fn fake_waydroid(folder: &std::path::Path) -> (std::path::PathBuf, std::path::PathBuf) {
@@ -946,9 +984,9 @@ fn waydroid_as_the_device() {
 
     // Off: said without asking adb, and never started for it.
     let shot = server.get(&format!("/{slug}/api/screenshot.png"));
-    assert_eq!((shot.status, shot.body["code"].clone(), shot.body["error"].clone()), (503, json!("container_off"), json!("Waydroid is not running; a run that uses the device starts it")), "{}", shot.body);
+    assert_eq!((shot.status, shot.body["code"].clone(), shot.body["error"].clone()), (503, json!("container_off"), json!("Waydroid is not running; Link Start! starts it")), "{}", shot.body);
     let tested = server.send("POST", &format!("/{slug}/api/connection/test"), json!({}));
-    assert_eq!(tested.body["steps"], json!([{"name": "waydroid", "ok": false, "detail": "Waydroid is not running; a run that uses the device starts it"}]));
+    assert_eq!(tested.body["steps"], json!([{"name": "waydroid", "ok": false, "detail": "Waydroid is not running; Link Start! starts it"}]));
     assert_eq!(server.send("POST", &format!("/{slug}/api/touch"), json!({"action": "key", "key": "back"})).status, 503);
     assert!(!folder.path().join("running").exists());
 

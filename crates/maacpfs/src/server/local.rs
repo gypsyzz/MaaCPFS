@@ -125,6 +125,7 @@ fn settings_doc(app: &App) -> Value {
     object.entry("multi_user").or_insert(json!(false));
     json!({
         "settings": stored,
+        "system": std::env::consts::OS,
         "password": app.password.read().expect("password lock").is_some(),
         "addresses": shown_addresses(),
         "remote": !is_loopback_host(&app.settings.host),

@@ -121,9 +121,18 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, mut start: 
     let context = Context { kind: start.kind, installation: installed.installation, client_type: config["client_type"].as_str().unwrap_or("Official").to_owned(), files: folders.files.clone(), facts, table: None, permits: permits.then(PermitWatch::default) };
     let (app, profile, mut config, library) = (app.clone(), profile.clone(), config.clone(), installed.library);
     let device = if DEVICE_KINDS.contains(&start.kind) { container::device_of(&app, &profile, &config) } else { None };
+    // Only the whole list (Link Start! or a timer) and a run that opens the game itself start the device: any other single
+    // task, 牛杂 and 自动战斗 begin at a place in the game that the player has opened, so they go straight to MaaCore (the user's choice, 2026-12-23).
+    let opens_game = start.tasks.iter().any(|task| task.kind == "StartUp" && task.params.get("start_game_enabled") == Some(&json!(true)));
+    let starts = start.kind == "queue" || opens_game;
     tokio::spawn(async move {
         // The device first (DESIGN 9.2, 9.5): started and waited for while the run shows as starting.
         let prepared = match device {
+            Some("waydroid") if !starts => {
+                config["connection"]["address"] = json!(app.waydroid.address(&device::stored_address(&config)).await);
+                Ok(())
+            }
+            Some(_) if !starts => Ok(()),
             Some("waydroid") => app.waydroid.prepare(&profile, device::adb_of(&config), &device::stored_address(&config)).await.map(|address| {
                 // Waydroid's own address when the settings have none.
                 config["connection"]["address"] = json!(address);
@@ -139,8 +148,7 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, mut start: 
                 let restart = start.tasks.first().is_some_and(|task| task.kind == "CloseDown" && task.id == "restart");
                 // Done here: MaaCore could close the game, but not open it again.
                 start.tasks.retain(|task| task.id != "restart");
-                let starts = start.tasks.iter().any(|task| task.kind == "StartUp" && task.params.get("start_game_enabled") == Some(&json!(true)));
-                playcover::prepare(&profile, &config, starts, restart).await
+                playcover::prepare(&profile, &config, opens_game, restart).await
             }
             _ => Ok(()),
         };
@@ -453,7 +461,7 @@ async fn finish(app: &Arc<App>, profile: &Arc<Profile>, kind: &'static str, code
         end_setup_hint(profile);
     }
     let config = profile.store.lock().await.config().clone();
-    let Some(device) = container::device_of(app, profile, &config) else { return };
+    let Some(device) = container::closes(app, profile, &config) else { return };
     // 完成后 on 一键长草: only after the whole list (Link Start! or a timer), never after 单次运行, 牛杂 or 自动战斗 (the user's
     // choice, 2026-12-22). And only when MaaCore ended by itself, whatever its exit code: after 停止 or a forced timer the
     // device stays on, as with MAA's GUI.

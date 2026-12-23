@@ -32,10 +32,10 @@ export function presetHelpKey(preset: string, system = "linux") {
   return preset === "Waydroid" ? "settings.connection.preset_help_waydroid" : "settings.connection.preset_help";
 }
 
-// The presets per system (SPEC 5.1): Waydroid on Linux, the game's Windows client (PC) on Windows, the iOS game under
-// PlayCover on a Mac; a stored one stays.
+// The presets per system (SPEC 5.1), the recommended first: Waydroid on Linux, the game's Windows client (PC) on Windows,
+// the iOS game under PlayCover on a Mac; a stored one stays.
 export function presetChoices(system, current) {
-  const list = system === "windows" ? ["ADB", "PC"] : system === "macos" ? ["ADB", "PlayCover"] : ["ADB", "Waydroid"];
+  const list = system === "windows" ? ["ADB", "PC"] : system === "macos" ? ["PlayCover", "ADB"] : ["ADB", "Waydroid"];
   return current && !list.includes(current) ? [...list, current] : list;
 }
 
@@ -55,6 +55,12 @@ export function recordingNoteKey(allowed: boolean | null, screencap: string, own
 // Whether 设置 → 启动设置 is there: for an emulator of this computer, on Windows and on a Mac (SPEC 5.3).
 export function hasEmulatorSection(system: string, preset: string) {
   return (system === "windows" || system === "macos") && preset !== "PC" && preset !== "PlayCover";
+}
+
+// Whether 设置 → 容器 is there (DESIGN 9.2): with a container in effect, or docker to choose one; on Linux only (the user's
+// choice, 2026-12-23: elsewhere an emulator, the PC client or PlayCover is the device).
+export function hasContainerSection(system: string, container: unknown, available: boolean) {
+  return system !== "windows" && system !== "macos" && Boolean(container || available);
 }
 
 // 完成后: 退出 容器 only when there is something to stop, a configured container (`container`, from /api/state) or the

@@ -2,7 +2,8 @@
 //! controller and scheduler): with the device in a Docker container (Redroid), a profile starts it before a run and
 //! waits for Android, and stops it some minutes after, as MAA does with an emulator on Windows. The container is chosen
 //! under 设置 → 容器 from the ones docker lists that look like an Android device; `server.json` may give a profile a
-//! default (`containers`). docker and adb run with argument lists, never a shell; the log never names the container.
+//! default (`containers`). On Linux only: elsewhere no container is offered or used, a player there has an emulator, the
+//! PC client or PlayCover (the user's choice, 2026-12-23). docker and adb run with argument lists, never a shell; the log never names the container.
 
 use std::{
     path::PathBuf,
@@ -26,7 +27,9 @@ const POLL: Duration = Duration::from_secs(2);
 const LONG_COMMAND: Duration = Duration::from_secs(60);
 pub const NAME_MAX: usize = 128;
 const ADB_PORT: u16 = 5555;
-pub const NOT_RUNNING: &str = "the device's container is not running; it is started before a run when that option is on under Settings → Container";
+pub const NOT_RUNNING: &str = "the device's container is not running; Link Start! starts it when that option is on under Settings → Container";
+/// Whether this system has containers as devices.
+pub const OFFERED: bool = !cfg!(any(windows, target_os = "macos"));
 
 /// A Docker container name: letters, digits, `_ . -`, starting with a letter or digit, at most 128.
 pub fn is_name(text: &str) -> bool {
@@ -208,8 +211,11 @@ fn adb_of(config: &Value) -> (Option<PathBuf>, String) {
     (device::adb_of(config), device::stored_address(config))
 }
 
-/// The profile's container in effect (DESIGN 9.2): `container.name`, else its default in server.json.
+/// The profile's container in effect (DESIGN 9.2): `container.name`, else its default in server.json; on Linux only.
 pub fn name_of(app: &App, profile: &Profile, config: &Value) -> String {
+    if !OFFERED {
+        return String::new();
+    }
     effective_name(config, app.settings.containers.get(&profile.slug).map(String::as_str))
 }
 
@@ -218,7 +224,7 @@ pub fn has_emulator(config: &Value) -> bool {
     cfg!(any(windows, target_os = "macos")) && config["connection"]["preset"] == "ADB" && super::emulator::is_here(config)
 }
 
-/// The device the server starts and stops (DESIGN 9.5): Waydroid with the preset Waydroid (a container is then left
+/// The device the server starts, and stops (`closes`; DESIGN 9.5): Waydroid with the preset Waydroid (a container is then left
 /// alone), else the container when there is one, else an emulator (Windows, macOS), else none.
 pub fn device_of(app: &App, profile: &Profile, config: &Value) -> Option<&'static str> {
     if config["connection"]["preset"] == "Waydroid" {
@@ -230,6 +236,12 @@ pub fn device_of(app: &App, profile: &Profile, config: &Value) -> Option<&'stati
     } else {
         None
     }
+}
+
+/// What 完成后: 退出 stops: the device, but on a Mac no emulator. There adb only connects; the way to play is PlayCover (the
+/// user's choice, 2026-12-23).
+pub fn closes(app: &App, profile: &Profile, config: &Value) -> Option<&'static str> {
+    device_of(app, profile, config).filter(|device| !(cfg!(target_os = "macos") && *device == "emulator"))
 }
 
 /// Makes the device usable before a run: starts the container if it is not running and waits until Android has booted
@@ -330,7 +342,7 @@ pub async fn not_running_note(app: &App, profile: &Profile, config: &Value) -> O
     matches!(running(app, &name).await, Ok(false)).then_some(NOT_RUNNING)
 }
 
-/// A run of the whole list has ended by itself (`device_of` its device): the device is stopped at once, as MAA's GUI closes the
+/// A run of the whole list has ended by itself (`closes` names its device): the device is stopped at once, as MAA's GUI closes the
 /// emulator (the user's choice, 2026-12-22; maa-webui waits some minutes first). It stays on when a timer's run is
 /// already waiting, which stops it in its turn, and when another run has started meanwhile. This is 完成后 on 一键长草,
 /// the only place it is chosen, as in MAA's GUI.
@@ -403,6 +415,9 @@ pub async fn check_change(app: &App, profile: &Profile, name: &Value) -> ApiResu
     };
     allowed()?;
     if let Some(name) = name.as_str().filter(|name| !name.is_empty()) {
+        if !OFFERED {
+            return Err(ApiError::invalid("containers are devices on Linux only", "container.name"));
+        }
         let (found, problem) = list(&app.settings.docker).await;
         if let Some(problem) = problem {
             return Err(ApiError::invalid(format!("the container cannot be checked: {}", problem_text(problem)), "container.name"));
