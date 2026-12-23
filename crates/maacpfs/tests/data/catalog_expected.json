@@ -1835,8 +1835,8 @@
        "en": "Blacklist"
       },
       "help": {
-       "zh": "不购买的商品，子串即可；列表中的商品名会自动换成客户端的语言，自己填写的需与客户端语言一致。信用交易所出售的干员始终不购买。",
-       "en": "Items that are not bought; a substring is enough. The names offered are turned into the client's language, your own have to be in it. The operators the store sells are never bought."
+       "zh": "不购买的商品，子串即可；列表中的商品名会自动换成客户端的语言，自己填写的需与客户端语言一致。信用交易所出售的干员也不购买；勾选「信用溢出时无视黑名单」时，信用溢出后两者都可能购买。",
+       "en": "Items that are not bought; a substring is enough. The names offered are turned into the client's language, your own have to be in it. The operators the store sells are not bought either; with the blacklist ignored when credit is full, both may be."
       },
       "tab": "advanced",
       "default": [],
