@@ -13,6 +13,7 @@ mod texts;
 mod tray;
 
 use std::{
+    collections::HashMap,
     path::{Path, PathBuf},
     process::ExitCode,
     sync::{
@@ -23,7 +24,7 @@ use std::{
 };
 
 use serde_json::Value;
-use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent, webview::DownloadEvent};
 
 /// The argument of a start with the system: the app starts in the tray.
 pub const HIDDEN: &str = "--hidden";
@@ -286,6 +287,37 @@ pub fn on_server<'a>(app: &'a AppHandle, label: &str, url: WebviewUrl) -> Webvie
             in_browser(&for_navigation, url);
             false
         })
+        .on_download({
+            // The place of each file under way: macOS does not name it again at the end.
+            let places = Mutex::new(HashMap::new());
+            move |window, event| {
+                let mut places = places.lock().expect("downloads lock");
+                match event {
+                    DownloadEvent::Requested { url, destination } => {
+                        let paths = window.app_handle().path();
+                        let Ok(folder) = paths.download_dir().or_else(|_| paths.home_dir()) else { return true };
+                        let _ = std::fs::create_dir_all(&folder);
+                        let name = destination.file_name().map_or_else(|| "MaaCPFS".into(), |name| name.to_string_lossy().into_owned());
+                        *destination = free_place(&folder, &name);
+                        places.insert(url.to_string(), destination.clone());
+                    }
+                    DownloadEvent::Finished { url, success, .. } => {
+                        // The file manager shows where it went; it may take its time to open.
+                        if let Some(file) = places.remove(url.as_str()).filter(|_| success) {
+                            std::thread::spawn(move || tauri_plugin_opener::reveal_item_in_dir(file));
+                        }
+                    }
+                    _ => {}
+                }
+                true
+            }
+        })
+}
+
+/// A path in the folder that no file has yet: `name.json`, `name (1).json` and so on.
+fn free_place(folder: &Path, name: &str) -> PathBuf {
+    let (stem, extension) = name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()).map_or((name, String::new()), |(stem, extension)| (stem, format!(".{extension}")));
+    (0..).map(|count| folder.join(if count == 0 { name.to_owned() } else { format!("{stem} ({count}){extension}") })).find(|place| !place.exists()).expect("numbers do not end")
 }
 
 pub fn show(app: &AppHandle) {
@@ -397,6 +429,20 @@ mod tests {
 
     fn start(arguments: &[&str]) -> Option<Start> {
         start_of(&arguments.iter().map(Into::into).collect::<Vec<_>>())
+    }
+
+    #[test]
+    fn a_download_never_replaces_a_file() {
+        let folder = std::env::temp_dir().join(format!("maacpfs-downloads-{}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        for expected in ["a.b.json", "a.b (1).json", "a.b (2).json"] {
+            let place = free_place(&folder, "a.b.json");
+            assert_eq!(place, folder.join(expected));
+            std::fs::write(place, "").unwrap();
+        }
+        std::fs::write(folder.join(".hidden"), "").unwrap();
+        assert_eq!(free_place(&folder, ".hidden"), folder.join(".hidden (1)"));
+        std::fs::remove_dir_all(folder).unwrap();
     }
 
     #[test]
