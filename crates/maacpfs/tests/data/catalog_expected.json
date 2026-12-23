@@ -4093,6 +4093,21 @@
       "max": 999999
      },
      {
+      "key": "stop_at_max_level",
+      "kind": "bool",
+      "label": {
+       "zh": "满级后自动停止",
+       "en": "Stop when max level is achieved"
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+       "key": "mode",
+       "eq": 0
+      }
+     },
+     {
       "key": "investment_enabled",
       "kind": "bool",
       "label": {
@@ -4808,21 +4823,6 @@
       "show_if": {
        "key": "mode",
        "eq": 7
-      }
-     },
-     {
-      "key": "stop_at_max_level",
-      "kind": "bool",
-      "label": {
-       "zh": "满级后自动停止",
-       "en": "Stop when max level is achieved"
-      },
-      "tab": "advanced",
-      "default": false,
-      "omit": "default",
-      "show_if": {
-       "key": "mode",
-       "eq": 0
       }
      },
      {
