@@ -163,5 +163,6 @@ The documents (the task list, the config) are plain objects that the forms chang
 - After a goal of a 干员培养 entry changes, or a row of an ordered list moves with its ↑ / ↓ buttons, the focus stays on that control; maa-webui rebuilt the row and lost it in the second case.
 - Alt+↑ / Alt+↓ on a task's name also shows that task's settings; maa-webui left the previously shown task's settings in the middle column.
 - When the settings are taken from the server again, the output panel of an MAA update in 更新设置 starts again from the same line, so a 清空 there is forgotten.
+- 牛杂 starts the entries that spend something in the game (活动商店, 绿票商店, 黄票商店, 生息演算商店, 自动提升潜能, 缺口材料合成) at once, as MAA's GUI does; maa-webui asks first.
 - After a failed request for 作业 summaries the list is not drawn again; maa-webui kept asking while the request failed.
 - 更新设置 shows the maa-cli version and 更新 maa-cli only when `GET /api/versions` names an installed maa-cli (`maa_cli` not empty): MaaCrossPlatform has none and refuses the target `cli` (SPEC 4.4).

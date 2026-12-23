@@ -13,7 +13,6 @@
   import {catalog, config, queue, runState, taskSchema} from "../../state/store.svelte";
   import {taskLabel} from "../../state/tasks";
   import {toast} from "../../state/ui.svelte";
-  import {confirmDialog} from "../dialogs";
   import Form from "../form/Form.svelte";
   import Icon from "../Icon.svelte";
   import IconButton from "../IconButton.svelte";
@@ -131,13 +130,6 @@
     return parts.join(" ");
   }
 
-  // 合成数量 of a `build: material_synthesis` entry (DESIGN 7.1): 0 when not set.
-  function craftCount(entry: any, options: any): number {
-    if (!entry || entry.build !== "material_synthesis" || !isObject(options)) return 0;
-    const count = options.count;
-    return Number.isInteger(count) && count > 0 ? count : 0;
-  }
-
   const start = $derived.by(() => {
     runTick;
     detailKey;
@@ -190,12 +182,6 @@
     const entry = selectedEntry();
     if (!entry || !entry.usable) return;
     const options = clone(optionsOf(entry));
-    if (entry.spends_currency) {
-      const count = craftCount(entry, options);
-      const message = count > 0 ? `${t("msg.confirm_spend")}\n\n${t("niuza.confirm_count", {count})}` : t("msg.confirm_spend");
-      const ok = await confirmDialog({titleKey: "niuza.confirm_title", message, okKey: "btn.link_start"});
-      if (!ok) return;
-    }
     starting = true;
     try {
       // A shared task runs from the list as it is stored: its edits are saved first (DESIGN 7.4).
