@@ -630,7 +630,7 @@ pub async fn start(app: &Arc<App>, profile: &Arc<Profile>, entry: &Value, option
     let fields: Vec<Value> = entry["fields"].as_array().cloned().unwrap_or_default();
     let params = task_params(&task_type, options, &fields, &files)?;
     let task = crate::protocol::Task { id: format!("niuza-{value}"), kind: task_type, name: String::new(), params };
-    run::start(app, profile, &config, Start { kind: "niuza", label: value, tasks: vec![task], lines: Vec::new() })
+    run::start(app, profile, &config, Start { kind: "niuza", label: value, tasks: vec![task], after: None, lines: Vec::new() })
 }
 
 #[cfg(test)]

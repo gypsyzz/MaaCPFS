@@ -88,8 +88,8 @@
         "en": "Base Configuration"
       },
       "help": {
-        "zh": "排班 JSON 文件路径。相对路径相对于 maa-cli 配置目录下的 infrast 子目录。",
-        "en": "Path of the schedule JSON file. A relative path is resolved against the infrast folder in the maa-cli config directory."
+        "zh": "选择内置的排班，或用「选择文件」添加自己的排班 JSON 文件。",
+        "en": "Choose a built-in schedule, or add your own schedule JSON file with Choose File."
       },
       "tab": "general",
       "default": "",
@@ -97,7 +97,8 @@
       "show_if": {
         "key": "mode",
         "eq": 10000
-      }
+      },
+      "options_from": "infrast_plans"
     },
     {
       "key": "plan_index",

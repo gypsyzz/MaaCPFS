@@ -38,6 +38,21 @@ pub struct Plan {
     pub connection: Connection,
     #[serde(default)]
     pub tasks: Vec<Task>,
+    /// What follows the tasks, unless the run was stopped.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<After>,
+}
+
+/// 完成后 as far as MaaCore does it: once all tasks have ended, as MAA's GUI does, not as one more task of the list.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct After {
+    /// Nothing of it when a task had an error.
+    pub skip_on_error: bool,
+    /// The device's home screen.
+    pub home: bool,
+    /// A task that closes the game.
+    pub close: Option<Task>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -90,7 +105,7 @@ pub struct Extras {
     pub settings: Map<String, Value>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Task {
     /// The server's own id of the task.
     pub id: String,

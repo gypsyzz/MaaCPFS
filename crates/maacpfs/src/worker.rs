@@ -171,11 +171,16 @@ fn work(plan: &Plan, shared: &Arc<Shared>, out: &Out) -> Result<i32, Failure> {
     set_options(&assistant, &plan.options, &plan.connection).map_err(failure(exit::NOT_LOADED))?;
     shared.set_assistant(Some(Arc::clone(&assistant)));
 
+    let append = |task: &Task| {
+        let params = Value::Object(task.params.clone()).to_string();
+        let name = if task.name.is_empty() { &task.kind } else { &task.name };
+        let task_id = assistant.append_task(&task.kind, &params).map_err(|_| Failure { code: exit::NOT_LOADED, why: format!("MaaCore refused the task {name} with the params {params}") })?;
+        out.send(FromWorker::Appended { id: task.id.clone(), task_id });
+        Ok(())
+    };
     // Before the connection, as maa-cli does: a task MaaCore refuses ends the run before the device is touched.
     for task in &plan.tasks {
-        let params = Value::Object(task.params.clone()).to_string();
-        let task_id = assistant.append_task(&task.kind, &params).map_err(|_| Failure { code: exit::NOT_LOADED, why: format!("MaaCore refused the task {} with the params {params}", if task.name.is_empty() { &task.kind } else { &task.name }) })?;
-        out.send(FromWorker::Appended { id: task.id.clone(), task_id });
+        append(task)?;
     }
     if stopped() {
         return Ok(exit::STOPPED);
@@ -190,6 +195,18 @@ fn work(plan: &Plan, shared: &Arc<Shared>, out: &Out) -> Result<i32, Failure> {
     }
     while !stopped() && (plan.mode == Mode::View || assistant.running()) {
         thread::sleep(Duration::from_millis(50));
+    }
+    if let Some(after) = plan.after.as_ref().filter(|after| !stopped() && !(after.skip_on_error && shared.task_error.load(Ordering::SeqCst))) {
+        if after.home {
+            assistant.back_to_home().map_err(failure(exit::TASK_ERROR))?;
+        }
+        if let Some(task) = &after.close {
+            append(task)?;
+            assistant.start().map_err(failure(exit::NOT_LOADED))?;
+            while !stopped() && assistant.running() {
+                thread::sleep(Duration::from_millis(50));
+            }
+        }
     }
     let code = match (stopped(), shared.task_error.load(Ordering::SeqCst)) {
         (true, _) => exit::STOPPED,

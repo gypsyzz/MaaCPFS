@@ -103,6 +103,7 @@ functions! {
     async_screencap = AsstAsyncScreencap(Handle, u8) -> i32;
     get_image = AsstGetImage(Handle, *mut c_void, u64) -> u64;
     get_uuid = AsstGetUUID(Handle, *mut c_char, u64) -> u64;
+    back_to_home = AsstBackToHome(Handle) -> u8;
     #[cfg(windows)]
     async_attach_window = AsstAsyncAttachWindow(Handle, *mut c_void, u64, u64, u64, u8) -> i32;
 }
@@ -289,6 +290,11 @@ impl Assistant {
 
     pub fn stop(&self) -> Result<()> {
         done(unsafe { (self.library.functions.stop)(self.raw()) }, "the stop")
+    }
+
+    /// The device's home screen (the game goes on in the background).
+    pub fn back_to_home(&self) -> Result<()> {
+        done(unsafe { (self.library.functions.back_to_home)(self.raw()) }, "the way back to the home screen")
     }
 
     pub fn running(&self) -> bool {

@@ -19,8 +19,8 @@
         "en": "Job file"
       },
       "help": {
-        "zh": "作业 JSON 文件路径，绝对、相对路径均可；相对路径相对于 maa-cli 配置目录下的 paradoxcopilot 子目录。\n与 ｢作业列表｣ 二选一。",
-        "en": "Path of the job JSON file, absolute or relative; a relative path is resolved against the paradoxcopilot folder in the maa-cli config directory.\nUse either this or the job list."
+        "zh": "作业 JSON 文件路径，绝对、相对路径均可；相对路径相对于该用户文件夹下的 files/paradoxcopilot。\n与 ｢作业列表｣ 二选一。",
+        "en": "Path of the job JSON file, absolute or relative; a relative path is resolved against files/paradoxcopilot in the user's folder.\nUse either this or the job list."
       },
       "tab": "general",
       "default": "",

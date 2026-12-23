@@ -81,7 +81,7 @@ test("router maps paths to views", () => {
   assert.equal(viewOfPath("/battle"), "battle");
   assert.equal(viewOfPath("/settings"), "settings");
   assert.equal(viewOfPath("/unknown"), "farm");
-  assert.deepEqual(VIEW_PATHS, {farm: "/farm", battle: "/battle", niuza: "/niuza", settings: "/settings"});
+  assert.deepEqual(VIEW_PATHS, {farm: "/farm", battle: "/battle", niuza: "/niuza", toolbox: "/toolbox", settings: "/settings"});
 });
 
 test("under a prefix the router reads and writes addresses with it", () => {
@@ -106,8 +106,8 @@ test("the side column (log, screenshot auto-refresh) is on every view but settin
   assert.equal(hasSideColumn("unknown"), false);
 });
 
-test("a view's name: the four views and nothing else", () => {
-  assert.deepEqual(VIEWS, ["farm", "battle", "niuza", "settings"]);
+test("a view's name: the five views and nothing else", () => {
+  assert.deepEqual(VIEWS, ["farm", "battle", "niuza", "toolbox", "settings"]);
   for (const view of VIEWS) assert.equal(isView(view), true, view);
   for (const other of ["", "Farm", "toString", "constructor", "__proto__", null, undefined, 3]) assert.equal(isView(other), false, String(other));
 });

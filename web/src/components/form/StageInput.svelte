@@ -8,12 +8,12 @@
   import {onMount} from "svelte";
   import {lang, t} from "../../lib/i18n.svelte";
   import {nextId} from "../../lib/ids";
-  import {dropParts, dropStock, stageNote, visibleStages} from "../../lib/stages";
+  import {dropParts, stageNote} from "../../lib/stages";
   import type {SuggestRow} from "../../lib/suggest";
   import {config, optionEvents, optionsDoc} from "../../state/store.svelte";
   import Suggest from "../Suggest.svelte";
-  import {optionLabel, rawText} from "./options";
-  import {noteText, stageText} from "./stagetext";
+  import {stageRows} from "./stagerows";
+  import {noteText} from "./stagetext";
   import type {Field} from "./types";
 
   let {value = $bindable(""), field, id, placeholder = undefined, oninput}: {value?: string; field: Field; id: string; placeholder?: string; oninput: (text: string) => void} = $props();
@@ -21,19 +21,7 @@
   let hide = $state(!(config.doc.ui && config.doc.ui.hide_closed_stages === false));
   const boxId = nextId("hide");
 
-  const rows: SuggestRow[] = $derived.by(() => {
-    lang();
-    const seen = new Set<string>();
-    const result: SuggestRow[] = [];
-    const add = (rowValue: string, text: string, stock: string) => {
-      if (seen.has(rowValue)) return;
-      seen.add(rowValue);
-      result.push({value: rowValue, text: text !== rowValue ? text : "", end: stock, endTitle: stock ? `${t("stages.inventory")} ${stock}` : ""});
-    };
-    for (const entry of visibleStages(doc, hide)) add(entry.value, stageText(entry), dropStock(doc, entry.value));
-    for (const option of field.options || []) add(rawText(option.value), optionLabel(option), "");
-    return result;
-  });
+  const rows: SuggestRow[] = $derived((lang(), stageRows(doc, hide, field)));
   // Each part of the line is kept whole where it wraps, so a narrow screen breaks it between items.
   const parts = $derived((lang(), dropParts(doc, value) || []));
   const note = $derived.by(() => {

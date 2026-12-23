@@ -21,8 +21,8 @@
         "en": "Job file"
       },
       "help": {
-        "zh": "作业 JSON 文件路径，绝对、相对路径均可；相对路径相对于 maa-cli 配置目录下的 ssscopilot 子目录。",
-        "en": "Path of the job JSON file, absolute or relative; a relative path is resolved against the ssscopilot folder in the maa-cli config directory."
+        "zh": "作业 JSON 文件路径，绝对、相对路径均可；相对路径相对于该用户文件夹下的 files/ssscopilot。",
+        "en": "Path of the job JSON file, absolute or relative; a relative path is resolved against files/ssscopilot in the user's folder."
       },
       "tab": "general",
       "default": "",

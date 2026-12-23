@@ -17,6 +17,7 @@ export const RULES: [string, string][] = [
   ["run (queue): {tasks:tasks}", "开始运行任务列表: {tasks}"],
   ["run (task): {tasks:tasks}", "单次运行: {tasks}"],
   ["run (niuza): {tasks:tasks}", "开始运行: {tasks}"],
+  ["run (tool): Recruit", "开始公招识别"],
   ["run ({kind}): {tasks:tasks}", "开始运行: {tasks}"],
   ["{task:task} Start", "开始任务: {task}"],
   ["{task:task} Completed", "完成任务: {task}"],
@@ -49,6 +50,13 @@ export const RULES: [string, string][] = [
   ["{what:line}; MaaCore was not started", "{what}；MaaCore 没有启动"],
   ["not scheduled for {day} (game day {date}), skipped: {tasks:tasks}", "{day}（游戏日 {date}）未安排，已跳过: {tasks}"],
   ["{task}: no task name, nothing to run; left out of this run", "{task}: 没有填写任务名，本次不运行"],
+  ["{task:tasks}: {stage} is not open today; {chosen} instead", "{task}: {stage} 今天未开放，改打 {chosen}"],
+  ["{task:tasks}: none of its stages is open today ({stages}); left out of this run", "{task}: 关卡今天都未开放（{stages}），本次不运行"],
+  ["{task:tasks}: {event} ends in less than 48 hours; 理智药 that expires within {n} days is used", "{task}: 「{event}」剩余不足 48 小时，使用 {n} 天内过期的理智药"],
+  ["{task:tasks}: friends have been visited already today; left out", "{task}: 今天已访问过好友，本次跳过"],
+  ["{task:tasks}: OF-1 has been fought already today; left out", "{task}: 今天已打过 OF-1，本次跳过"],
+  ["完成后: skipped, the run had an error", "任务出错，已跳过完成后动作"],
+  ["完成后: back to the home screen", "完成后: 返回主屏幕"],
   ["the changed tasks could not be fetched ({why}); the ones from before are used", "无法获取最新的任务资源（{why}），使用之前的版本"],
 
   // Connection.

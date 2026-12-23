@@ -8,7 +8,8 @@ use std::{
 
 use serde_json::{Value, json};
 
-use super::{doc, resource::ItemTable};
+use super::{doc, render::BUILTIN_PLAN, resource::ItemTable};
+use crate::prepare::Installation;
 
 pub const DEPOT_VERSION: i64 = 1;
 /// Items the GUI never adds from drops: furniture parts, carbon, EXP (ShouldExcludeItem); ids that are not numbers too.
@@ -164,8 +165,12 @@ pub fn base_shift(params: &Value) -> Option<BaseShift> {
     (mode == CUSTOM_MODE).then(|| BaseShift { filename: filename.to_owned(), plan_index: index })
 }
 
-/// The file as MaaCore gets it: an absolute path as it is, a relative one under the profile's `files/infrast/`.
-pub fn plan_file(files: &Path, filename: &str) -> PathBuf {
+/// The file as MaaCore gets it: an absolute path as it is, a relative one under the profile's `files/infrast/`, one of
+/// MaaCore's own (`builtin:`) in the installed version.
+pub fn plan_file(files: &Path, installation: &Installation, filename: &str) -> PathBuf {
+    if let Some(name) = filename.strip_prefix(BUILTIN_PLAN) {
+        return installation.plans_folder().join(Path::new(name).file_name().unwrap_or_default());
+    }
     let path = Path::new(filename);
     if path.is_absolute() { path.to_path_buf() } else { files.join("infrast").join(path) }
 }
@@ -216,8 +221,11 @@ fn without_comments(text: &str) -> String {
 pub fn read_plans(path: &Path) -> Result<Vec<Value>, String> {
     // The system's words, as Python's strerror: without Rust's " (os error 2)".
     let bytes = std::fs::read(path).map_err(|error| error.to_string().split(" (os error").next().unwrap_or_default().to_owned())?;
-    let text = String::from_utf8_lossy(&bytes);
-    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    parse_plans(&String::from_utf8_lossy(&bytes))
+}
+
+pub fn parse_plans(text: &str) -> Result<Vec<Value>, String> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let document: Value = serde_json::from_str(&without_comments(text)).map_err(|error| error.to_string())?;
     document["plans"].as_array().cloned().ok_or_else(|| "no list of plans in it".to_owned())
 }
@@ -235,9 +243,8 @@ pub enum Move {
 
 /// The move after the shift of an Infrast task completed (the GUI's IncreaseCustomInfrastPlanIndex): the next plan of its
 /// file, after the last one back to the first.
-pub fn next_plan(files: &Path, shift: &BaseShift) -> Move {
-    let path = plan_file(files, &shift.filename);
-    let plans = match read_plans(&path) {
+pub fn next_plan(path: &Path, shift: &BaseShift) -> Move {
+    let plans = match read_plans(path) {
         Ok(plans) => plans,
         Err(reason) => return Move::Warn(format!("base plan: cannot read {} ({reason}); plan_index stays at {}", path.display(), shift.plan_index)),
     };
@@ -274,9 +281,13 @@ impl RunFacts {
         if code != TASK_CHAIN_COMPLETED || details["taskchain"] != "Infrast" {
             return None;
         }
-        let task_id = i32::try_from(details["taskid"].as_i64()?).ok()?;
-        let id = self.appended.get(&task_id)?;
-        Some((id.clone(), self.shifts.get(id)?.clone()))
+        let id = self.list_task(details)?;
+        Some((id.to_owned(), self.shifts.get(id)?.clone()))
+    }
+
+    /// The list's id of the task a callback is about.
+    pub fn list_task(&self, details: &Value) -> Option<&str> {
+        self.appended.get(&i32::try_from(details["taskid"].as_i64()?).ok()?).map(String::as_str)
     }
 }
 
@@ -331,7 +342,7 @@ mod tests {
         std::fs::create_dir_all(folder.path().join("infrast")).unwrap();
         let text = "\u{feff}{\n// two shifts\n\"plans\": [{\"name\": \"早  班\"}, /* the other */ {\"name\": \"a // b\"}, {}]}";
         std::fs::write(folder.path().join("infrast/a.json"), text).unwrap();
-        let line = |index| match next_plan(folder.path(), &BaseShift { filename: "a.json".into(), plan_index: index }) {
+        let line = |index| match next_plan(&folder.path().join("infrast/a.json"), &BaseShift { filename: "a.json".into(), plan_index: index }) {
             Move::To { index, line } => format!("{index} {line}"),
             Move::Warn(text) => text,
             Move::Nothing => "nothing".into(),
@@ -340,7 +351,7 @@ mod tests {
         assert_eq!(line(2), "0 base plan: plan 2 is in place; the next base shift uses 早 班 (plan 0)");
         assert_eq!(line(3), "nothing");
         assert!(line(0).starts_with('1'));
-        let missing = next_plan(folder.path(), &BaseShift { filename: "b.json".into(), plan_index: 0 });
+        let missing = next_plan(&folder.path().join("infrast/b.json"), &BaseShift { filename: "b.json".into(), plan_index: 0 });
         assert!(
             matches!(&missing, Move::Warn(text) if text.ends_with("b.json (No such file or directory); plan_index stays at 0") || cfg!(windows)),
             "{}",

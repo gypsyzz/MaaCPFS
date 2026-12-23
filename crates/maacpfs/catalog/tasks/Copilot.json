@@ -23,8 +23,8 @@
         "en": "Job file"
       },
       "help": {
-        "zh": "作业 JSON 文件路径，绝对、相对路径均可；相对路径相对于 maa-cli 配置目录下的 copilot 子目录。\n与 ｢作业列表｣ 二选一。",
-        "en": "Path of the job JSON file, absolute or relative; a relative path is resolved against the copilot folder in the maa-cli config directory.\nUse either this or the job list."
+        "zh": "作业 JSON 文件路径，绝对、相对路径均可；相对路径相对于该用户文件夹下的 files/copilot。\n与 ｢作业列表｣ 二选一。",
+        "en": "Path of the job JSON file, absolute or relative; a relative path is resolved against files/copilot in the user's folder.\nUse either this or the job list."
       },
       "tab": "general",
       "default": "",
@@ -238,8 +238,8 @@
         "en": "Job List"
       },
       "help": {
-        "zh": "与 ｢作业文件｣ 二选一，同时存在时忽略本项。每项：filename（作业文件，建议绝对路径，maa-cli 不改写其中的相对路径）、nav_name_override（导航关卡名，可选）、is_raid（突袭模式，可选）。",
-        "en": "Use either this or the job file; ignored when the job file is set. Each item: filename (job file; prefer absolute paths, maa-cli does not rewrite relative ones here), nav_name_override (optional stage name for navigation), is_raid (optional challenge mode)."
+        "zh": "与 ｢作业文件｣ 二选一，同时存在时忽略本项。每项：filename（作业文件，请用绝对路径）、nav_name_override（导航关卡名，可选）、is_raid（突袭模式，可选）。",
+        "en": "Use either this or the job file; ignored when the job file is set. Each item: filename (job file; use an absolute path), nav_name_override (optional stage name for navigation), is_raid (optional challenge mode)."
       },
       "tab": "advanced",
       "default": null,

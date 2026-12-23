@@ -10,7 +10,7 @@ use super::{
     app::{App, end_setup_hint},
     container, device, emulator,
     error::{ApiError, ApiResult},
-    facts::{Move, PermitWatch, RunFacts, base_shift, next_plan},
+    facts::{Move, PermitWatch, RunFacts, base_shift, next_plan, plan_file},
     generated,
     install::{self, Held},
     log::Level,
@@ -18,17 +18,17 @@ use super::{
     profile::{Profile, RunInfo},
     render::{self, ProfileFolders},
     resource::{self, ItemTable},
-    scheduler, update,
+    scheduler, today, update,
 };
 use crate::{
     engine::{self, Event, Options, Phase},
     lines,
     prepare::Installation,
-    protocol::Task,
+    protocol::{After, Task},
 };
 
 /// The kinds of run that use the device (an update does not).
-pub const DEVICE_KINDS: &[&str] = &["queue", "task", "niuza"];
+pub const DEVICE_KINDS: &[&str] = &["queue", "task", "niuza", "tool"];
 
 /// What a profile holds while a run is active.
 pub struct Active {
@@ -89,6 +89,8 @@ pub struct Start {
     pub kind: &'static str,
     pub label: String,
     pub tasks: Vec<Task>,
+    /// What of 完成后 MaaCore does once the tasks have ended.
+    pub after: Option<After>,
     pub lines: Vec<(Level, String)>,
 }
 
@@ -196,7 +198,7 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, mut start: 
         if let Some(warning) = warning {
             profile.say(Level::Warn, &warning);
         }
-        let mut plan = render::plan(&config, library, &context.installation, &folders, start.tasks, device::adb_for(&config));
+        let mut plan = render::plan(&config, library, &context.installation, &folders, start.tasks, start.after, device::adb_for(&config));
         // The screenshot extras of MuMu and LDPlayer (Windows, SPEC 5.2); LDPlayer's asks for its instance's process.
         let ld_pid = match emulator::ldplayer_console(&config).filter(|(console, _)| console.is_file()) {
             Some((console, index)) => emulator::ldplayer_pid(&device::run(&console, &["list2"]).await.text(), index),
@@ -334,13 +336,26 @@ async fn message(profile: &Profile, context: &mut Context, code: i32, details: &
     if changed {
         profile.emit("depot", json!({}));
     }
+    let (scanned, warning) = profile.operbox.lock().expect("operators lock").message(code, details);
+    if let Some(warning) = warning {
+        profile.say(Level::Warn, &warning);
+    }
+    let recognised = context.kind == "tool" && super::toolbox::recruit_message(&mut profile.recruit.lock().expect("recruit lock"), code, details);
+    if changed || scanned || recognised {
+        profile.emit("toolbox", json!({}));
+    }
     if let Some(watch) = context.permits.as_mut()
         && watch.message(code, details)
     {
         take_permits(profile, watch, false);
     }
+    if let Some(param) = today::mall_step(code, details)
+        && let Some(id) = context.facts.list_task(details)
+    {
+        today::mall_done(profile, id, param, &context.client_type);
+    }
     if let Some((id, shift)) = context.facts.completed_shift(code, details) {
-        match next_plan(&context.files, &shift) {
+        match next_plan(&plan_file(&context.files, &context.installation, &shift.filename), &shift) {
             Move::To { index, line } => {
                 let moved = profile.store.lock().await.update_task(&id, |mut task| {
                     // Deleted, or changed while the run went on: the user's value stays.
@@ -461,11 +476,20 @@ async fn finish(app: &Arc<App>, profile: &Arc<Profile>, kind: &'static str, code
         end_setup_hint(profile);
     }
     let config = profile.store.lock().await.config().clone();
+    // 完成后: none of it after a task's error, when the user has ticked 任务出错时跳过.
+    let wanted = kind == "queue" && config["post_action"] != "none" && code.is_some() && !stopped;
+    if wanted && code != Some(0) && config["post_skip_on_error"] == true {
+        profile.say(Level::Warn, "完成后: skipped, the run had an error");
+        return;
+    }
+    if wanted && render::after(&config, false).is_some_and(|after| after.home) {
+        profile.say(Level::Info, "完成后: back to the home screen");
+    }
     let Some(device) = container::device_of(app, profile, &config) else { return };
     // 完成后 on 一键长草: only after the whole list (Link Start! or a timer), never after 单次运行, 牛杂 or 自动战斗 (the user's
     // choice, 2026-12-22). And only when MaaCore ended by itself, whatever its exit code: after 停止 or a forced timer the
     // device stays on, as with MAA's GUI.
-    if kind == "queue" && config["post_action"] == "exit_container" && code.is_some() && !stopped {
+    if wanted && config["post_action"] == "exit_container" {
         container::close(app, profile, config, device);
     }
 }

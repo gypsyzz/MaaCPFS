@@ -3,6 +3,7 @@
 
 pub mod app;
 pub mod auth;
+pub mod baseplans;
 pub mod catalog;
 pub mod config_cli;
 pub mod container;
@@ -33,6 +34,8 @@ pub mod selfupdate;
 pub mod stagedrops;
 pub mod stock;
 pub mod store;
+pub mod today;
+pub mod toolbox;
 pub mod update;
 pub mod versions;
 pub mod waydroid;

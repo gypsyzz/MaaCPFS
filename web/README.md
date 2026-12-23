@@ -40,7 +40,7 @@ Everything under `dist/static/` is served at `/static/` for every profile alike;
 |---|---|
 | `/` | the user selector (`selector.html`). As the gateway does (DESIGN 12.3): with exactly one profile, a 302 to its `/<slug>/farm` (the query kept) unless `?list` is in the query |
 | `/<slug>`, `/<slug>/` | 302 to `/<slug>/farm`, the query kept (the page also works there: it shows 一键长草 and keeps the address) |
-| `/<slug>/farm`, `/battle`, `/niuza`, `/settings` | one profile's page (`index.html`), the first view by the path |
+| `/<slug>/farm`, `/battle`, `/niuza`, `/toolbox`, `/settings` | one profile's page (`index.html`), the first view by the path |
 | `/<slug>/api/…` | that profile's API, DESIGN 8 |
 | `/api/instances` | `GET` the selector's states, `POST` 添加用户 (DESIGN 12.5) |
 | `/api/instances/enabled` | `POST` a box's timer switch (DESIGN 12.4) |
@@ -67,7 +67,7 @@ Each placeholder stands in an attribute value or in the text of `<title>`, never
 | `__MAACPFS_COLOR_SCHEME__` | `<meta name="color-scheme" content>` | `light dark` for `system`, else the theme (`light` or `dark`) |
 | `__MAACPFS_TITLE__` | `<title>` | `<display name> · MaaCPFS`, or `MaaCPFS` for a profile without one; the script sets the view's title once it runs |
 | `__MAACPFS_LANG__` | `<body data-lang>` | `zh` or `en`, the same language |
-| `__MAACPFS_VIEW__` | `<body data-initial-view>` | `farm`, `battle`, `niuza` or `settings`, by the path; `farm` for `/<slug>/` |
+| `__MAACPFS_VIEW__` | `<body data-initial-view>` | `farm`, `battle`, `niuza`, `toolbox` or `settings`, by the path; `farm` for `/<slug>/` |
 | `__MAACPFS_NAME__` | `<body data-instance-name>` | the profile's display name, may be empty (the badge then shows the catalog's `selector.main`) |
 | `__MAACPFS_PREFIX__` | `<body data-prefix>` | `/<slug>`; anything that does not match `^/[a-z0-9][a-z0-9_-]{0,31}$` counts as no prefix |
 | `__MAACPFS_VERSION__` | `<body data-version>` | the server's version, the same text as `version` in `GET /api/state`; when the two differ (an update) the page sends its edits and loads itself again; empty turns that off |
@@ -163,6 +163,7 @@ The documents (the task list, the config) are plain objects that the forms chang
 - After a goal of a 干员培养 entry changes, or a row of an ordered list moves with its ↑ / ↓ buttons, the focus stays on that control; maa-webui rebuilt the row and lost it in the second case.
 - Alt+↑ / Alt+↓ on a task's name also shows that task's settings; maa-webui left the previously shown task's settings in the middle column.
 - When the settings are taken from the server again, the output panel of an MAA update in 更新设置 starts again from the same line, so a 清空 there is forgotten.
+- 小工具 (公招识别, 干员识别, 仓库识别 with their results and exports), 候选关卡, the choice of a base plan file and 任务出错时跳过 are not in maa-webui.
 - 牛杂 starts the entries that spend something in the game (活动商店, 绿票商店, 黄票商店, 生息演算商店, 自动提升潜能, 缺口材料合成) at once, as MAA's GUI does; maa-webui asks first.
 - After a failed request for 作业 summaries the list is not drawn again; maa-webui kept asking while the request failed.
 - 更新设置 shows the maa-cli version and 更新 maa-cli only when `GET /api/versions` names an installed maa-cli (`maa_cli` not empty): MaaCrossPlatform has none and refuses the target `cli` (SPEC 4.4).

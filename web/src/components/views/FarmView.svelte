@@ -266,6 +266,7 @@
 
   // 完成后: 退出容器 only with something to stop (DESIGN 9.5).
   const postAction = $derived((void config.gen, config.doc.post_action || "none"));
+  const skipOnError = $derived((void config.gen, config.doc.post_skip_on_error === true));
   const postValues = $derived((void config.gen, postActions(postAction, config.doc.connection && config.doc.connection.preset, runState.container || runState.devicePower)));
 
   const noAdmin = $derived(runState.deviceKind === "window" && adminNoteKey(runState.elevation, onThisMachine(location.hostname)) !== null);
@@ -303,8 +304,9 @@
       const saved = await Promise.all([queue.flush(), config.flush()]);
       if (!saved.every(Boolean)) return;
       runState.fromResponse(await post("/api/run", {kind: "task", id: task.id}));
-    } catch (error) {
-      toast(errorText(error), "error");
+    } catch (error: any) {
+      if (error.body?.code === "no_open_stage") toast(t("farm.no_open_stage"), "warn");
+      else toast(errorText(error), "error");
     } finally {
       runningOnce = false;
     }
@@ -405,6 +407,7 @@
       <select class="input" id={postId} value={postAction} onchange={(event) => config.patch({post_action: event.currentTarget.value})}>
         {#each postValues as value (value)}<option {value}>{t(postActionKey(value, runState.system, runState.deviceKind))}</option>{/each}
       </select>
+      <label class="check check-small" title={t("post_action.skip_on_error_help")} hidden={postAction === "none"}><input type="checkbox" checked={skipOnError} onchange={(event) => config.patch({post_skip_on_error: event.currentTarget.checked})} /><span>{t("post_action.skip_on_error")}</span></label>
     </div>
     <button type="button" class={["btn", "btn-start", !idle && "is-stop"]} disabled={run.state === "stopping" || starting || runState.justEnded} onclick={startOrStop}><span>{t(idle ? "btn.link_start" : run.state === "stopping" ? "state.stopping" : "btn.stop")}</span></button>
   </section>

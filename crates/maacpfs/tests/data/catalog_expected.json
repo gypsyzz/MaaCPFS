@@ -123,8 +123,8 @@
        "en": "Client Type"
       },
       "help": {
-       "zh": "要关闭的客户端；为空时不执行。\n留空时由 maa-cli 按 ｢设置 - 运行设置｣ 中的客户端类型自动填入；maa-cli 运行时总会用该设置覆盖此项。",
-       "en": "The client to close; nothing is done when it is empty.\nLeave empty: maa-cli fills it in from the client type under ｢Settings - Game Settings｣, and overrides this value with that setting when it runs."
+       "zh": "留空即可：总是使用「设置 → 运行设置」中的客户端类型。",
+       "en": "Leave it empty: the client type of Settings → Game Settings is always used."
       },
       "tab": "general",
       "default": "",
@@ -209,8 +209,8 @@
        "en": "Job file"
       },
       "help": {
-       "zh": "作业 JSON 文件路径，绝对、相对路径均可；相对路径相对于 maa-cli 配置目录下的 copilot 子目录。\n与 ｢作业列表｣ 二选一。",
-       "en": "Path of the job JSON file, absolute or relative; a relative path is resolved against the copilot folder in the maa-cli config directory.\nUse either this or the job list."
+       "zh": "作业 JSON 文件路径，绝对、相对路径均可；相对路径相对于该用户文件夹下的 files/copilot。\n与 ｢作业列表｣ 二选一。",
+       "en": "Path of the job JSON file, absolute or relative; a relative path is resolved against files/copilot in the user's folder.\nUse either this or the job list."
       },
       "tab": "general",
       "default": "",
@@ -424,8 +424,8 @@
        "en": "Job List"
       },
       "help": {
-       "zh": "与 ｢作业文件｣ 二选一，同时存在时忽略本项。每项：filename（作业文件，建议绝对路径，maa-cli 不改写其中的相对路径）、nav_name_override（导航关卡名，可选）、is_raid（突袭模式，可选）。",
-       "en": "Use either this or the job file; ignored when the job file is set. Each item: filename (job file; prefer absolute paths, maa-cli does not rewrite relative ones here), nav_name_override (optional stage name for navigation), is_raid (optional challenge mode)."
+       "zh": "与 ｢作业文件｣ 二选一，同时存在时忽略本项。每项：filename（作业文件，请用绝对路径）、nav_name_override（导航关卡名，可选）、is_raid（突袭模式，可选）。",
+       "en": "Use either this or the job file; ignored when the job file is set. Each item: filename (job file; use an absolute path), nav_name_override (optional stage name for navigation), is_raid (optional challenge mode)."
       },
       "tab": "advanced",
       "default": null,
@@ -745,6 +745,27 @@
       }
      },
      {
+      "key": "candidate_stages",
+      "kind": "list",
+      "label": {
+       "zh": "候选关卡",
+       "en": "Candidate Stages"
+      },
+      "help": {
+       "zh": "「关卡指定」今天未开放时，按顺序改打第一个开放的候选关卡；都未开放时跳过本任务。\n最后放一个常驻关卡（如 1-7）即可保底。",
+       "en": "When the stage above is not open today, the first open one of these is fought instead, in order; the task is skipped when none is open.\nPut a stage that is always open (such as 1-7) last as a fallback."
+      },
+      "tab": "general",
+      "default": [],
+      "omit": "empty",
+      "options_from": "stages",
+      "local": true,
+      "placeholder": {
+       "zh": "例如 1-7",
+       "en": "e.g. 1-7"
+      }
+     },
+     {
       "key": "DrGrandet",
       "kind": "bool",
       "label": {
@@ -775,6 +796,22 @@
       "omit": "never",
       "min": 0,
       "max": 30
+     },
+     {
+      "key": "event_end_medicine",
+      "kind": "bool",
+      "label": {
+       "zh": "活动结束前 48H 吃当周过期理智药",
+       "en": "Use this week's expiring potions in an event's last 48 hours"
+      },
+      "help": {
+       "zh": "当前活动剩余不足 48 小时时，使用本周内过期的理智药。与上一项同时启用时，取范围较大的一个。",
+       "en": "When the current event has less than 48 hours left, sanity potions that expire this week are used. Together with the setting above, the wider range counts."
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "local": true
      },
      {
       "key": "server",
@@ -829,8 +866,8 @@
        "en": "Client Type"
       },
       "help": {
-       "zh": "用于游戏崩溃时重启并连回去继续刷。\n留空时由 maa-cli 按 ｢设置 - 运行设置｣ 中的客户端类型自动填入；maa-cli 运行时总会用该设置覆盖此项。",
-       "en": "Used to restart the game and continue after a crash.\nLeave empty: maa-cli fills it in from the client type under ｢Settings - Game Settings｣, and overrides this value with that setting when it runs."
+       "zh": "用于游戏崩溃时重启并连回去继续刷。\n留空即可：总是使用「设置 → 运行设置」中的客户端类型。",
+       "en": "Used to restart the game and continue after a crash.\nLeave it empty: the client type of Settings → Game Settings is always used."
       },
       "tab": "advanced",
       "default": "",
@@ -1047,8 +1084,8 @@
        "en": "Base Configuration"
       },
       "help": {
-       "zh": "排班 JSON 文件路径。相对路径相对于 maa-cli 配置目录下的 infrast 子目录。",
-       "en": "Path of the schedule JSON file. A relative path is resolved against the infrast folder in the maa-cli config directory."
+       "zh": "选择内置的排班，或用「选择文件」添加自己的排班 JSON 文件。",
+       "en": "Choose a built-in schedule, or add your own schedule JSON file with Choose File."
       },
       "tab": "general",
       "default": "",
@@ -1056,7 +1093,8 @@
       "show_if": {
        "key": "mode",
        "eq": 10000
-      }
+      },
+      "options_from": "infrast_plans"
      },
      {
       "key": "plan_index",
@@ -1619,6 +1657,26 @@
       "omit": "never"
      },
      {
+      "key": "visit_friends_once_a_day",
+      "kind": "bool",
+      "label": {
+       "zh": "访问好友一日只执行一次",
+       "en": "Visit Friends only once a day"
+      },
+      "help": {
+       "zh": "当天已经访问过时，之后的运行不再访问。",
+       "en": "Later runs of the same day leave it out once friends have been visited."
+      },
+      "tab": "general",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+       "key": "visit_friends",
+       "eq": true
+      },
+      "local": true
+     },
+     {
       "key": "credit_fight",
       "kind": "bool",
       "label": {
@@ -1632,6 +1690,26 @@
       "tab": "general",
       "default": false,
       "omit": "never"
+     },
+     {
+      "key": "credit_fight_once_a_day",
+      "kind": "bool",
+      "label": {
+       "zh": "OF-1 一日只执行一次",
+       "en": "OF-1 only once a day"
+      },
+      "help": {
+       "zh": "当天已经打过时，之后的运行不再打。",
+       "en": "Later runs of the same day leave it out once it has been fought."
+      },
+      "tab": "general",
+      "default": true,
+      "omit": "default",
+      "show_if": {
+       "key": "credit_fight",
+       "eq": true
+      },
+      "local": true
      },
      {
       "key": "formation_index",
@@ -1926,8 +2004,8 @@
        "en": "Job file"
       },
       "help": {
-       "zh": "作业 JSON 文件路径，绝对、相对路径均可；相对路径相对于 maa-cli 配置目录下的 paradoxcopilot 子目录。\n与 ｢作业列表｣ 二选一。",
-       "en": "Path of the job JSON file, absolute or relative; a relative path is resolved against the paradoxcopilot folder in the maa-cli config directory.\nUse either this or the job list."
+       "zh": "作业 JSON 文件路径，绝对、相对路径均可；相对路径相对于该用户文件夹下的 files/paradoxcopilot。\n与 ｢作业列表｣ 二选一。",
+       "en": "Path of the job JSON file, absolute or relative; a relative path is resolved against files/paradoxcopilot in the user's folder.\nUse either this or the job list."
       },
       "tab": "general",
       "default": "",
@@ -2538,6 +2616,21 @@
       "tab": "advanced",
       "default": false,
       "omit": "never"
+     },
+     {
+      "key": "force_refresh",
+      "kind": "bool",
+      "label": {
+       "zh": "无招聘许可时继续尝试刷新 Tags",
+       "en": "Keep refreshing Tags without recruitment permits"
+      },
+      "tab": "advanced",
+      "default": true,
+      "omit": "default",
+      "show_if": {
+       "key": "refresh",
+       "eq": true
+      }
      },
      {
       "key": "level3_recruitment_permit_reserve",
@@ -4855,8 +4948,8 @@
        "en": "BlackFlow strategy"
       },
       "help": {
-       "zh": "留空时按模式与是否投资推断。结局类取值仅用于刷等级模式；GUI 的 ｢目标结局｣ 对应 ending1–3。",
-       "en": "Empty infers it from the mode and investment setting. The ending values only apply to level farming; the GUI's ｢Target Ending｣ maps to ending1–3."
+       "zh": "「按模式推断」会根据策略和是否投资自动选择。三个结局仅用于刷等级。",
+       "en": "Infer from mode chooses by the strategy and the investment setting. The three endings are for level farming only."
       },
       "tab": "advanced",
       "default": "",
@@ -4872,29 +4965,29 @@
        {
         "value": "baby_animal",
         "label": {
-         "zh": "baby_animal：刷襁褓动物",
-         "en": "baby_animal: farm swaddled animals"
+         "zh": "刷襁褓动物",
+         "en": "Farm swaddled animals"
         }
        },
        {
         "value": "investment",
         "label": {
-         "zh": "investment：最快抵达固定普通商店投资",
-         "en": "investment: fastest route to the fixed shop for investing"
+         "zh": "最快抵达固定普通商店投资",
+         "en": "Fastest route to the fixed shop for investing"
         }
        },
        {
         "value": "burn_with_investment",
         "label": {
-         "zh": "burn_with_investment：投资后尽快抵达第三层并重开",
-         "en": "burn_with_investment: invest, then reach floor 3 and restart"
+         "zh": "投资后尽快抵达第三层并重开",
+         "en": "Invest, then reach floor 3 and restart"
         }
        },
        {
         "value": "burn",
         "label": {
-         "zh": "burn：尽快抵达第三层并重开",
-         "en": "burn: reach floor 3 and restart"
+         "zh": "尽快抵达第三层并重开",
+         "en": "Reach floor 3 and restart"
         }
        },
        {
@@ -5001,12 +5094,12 @@
       "key": "blackflow_start_animals",
       "kind": "list",
       "label": {
-       "zh": "襁褓动物（0–2 只）",
-       "en": "Swaddled animals (0–2)"
+       "zh": "襁褓动物",
+       "en": "Swaddled animals"
       },
       "help": {
-       "zh": "准备局要培育的襁褓动物，0 至 2 项，可重复，羽蛇最多一项；为空时准备局只需进入第三层。本模式下必填。",
-       "en": "Animals to raise in the preparation run: 0 to 2 entries, repeats allowed, at most one feathered serpent; empty only requires reaching floor 3. Required in this mode."
+       "zh": "准备局要培育的襁褓动物，可以重复，羽蛇最多一只。都不要求时，准备局只需进入第三层。",
+       "en": "The animals to raise in the preparation run; both may be the same, at most one feathered serpent. Without any, the run only has to reach floor 3."
       },
       "tab": "advanced",
       "default": [],
@@ -5052,7 +5145,17 @@
          "eq": 30003
         }
        ]
-      }
+      },
+      "slots": [
+       {
+        "zh": "第一只",
+        "en": "First"
+       },
+       {
+        "zh": "第二只",
+        "en": "Second"
+       }
+      ]
      },
      {
       "key": "blackflow_start_rewards",
@@ -5062,8 +5165,8 @@
        "en": "Desired Rewards"
       },
       "help": {
-       "zh": "位掩码，把想要的奖励对应的数值相加：1 未编号物；2 调查预付款；4 空间租赁；8 退行补偿；16 林间代步；32 巢寄生；64 襁褓天马；128 襁褓骏鹰；256 襁褓巨龙；512 襁褓九头蛇；1024 襁褓白泽；2048 襁褓金乌。后六项仅在要求了羽蛇时生效。为 0 且不凹实托邦时进入选择支援页即完成。",
-       "en": "Bitmask: add the values of the wanted rewards: 1 未编号物 (Unnumbered Item); 2 调查预付款 (Survey Advance); 4 空间租赁 (Space Lease); 8 退行补偿 (Regression Compensation); 16 林间代步 (Forest Ride); 32 巢寄生 (Brood Parasitism); 64 襁褓天马 (Swaddled Pegasus); 128 襁褓骏鹰 (Swaddled Hippogriff); 256 襁褓巨龙 (Swaddled Dragon); 512 襁褓九头蛇 (Swaddled Hydra); 1024 襁褓白泽 (Swaddled Bai Ze); 2048 襁褓金乌 (Swaddled Golden Crow). The last six only count when a feathered serpent is required. 0 without the floor-1 option finishes at the support page."
+       "zh": "勾选的全部算候选，开局出现任意一项就停下。鼠标停在选项上可查看效果。\n「羽蛇奖励」仅在襁褓动物中要求了羽蛇时生效。\n都不勾选且不凹实托邦时，进入选择支援页即完成。",
+       "en": "Everything ticked counts: the run stops when any of them appears at the start. Hover over one to see its effect.\nThe serpent rewards only count when a feathered serpent is required.\nWith nothing ticked and without the floor-1 option it finishes at the support page."
       },
       "tab": "advanced",
       "default": 0,
@@ -5081,7 +5184,165 @@
          "eq": 30003
         }
        ]
-      }
+      },
+      "flags": [
+       {
+        "value": 1,
+        "label": {
+         "zh": "未编号物",
+         "en": "Unnumbered Item"
+        },
+        "tip": {
+         "zh": "获得 1 件普通收藏品。",
+         "en": "获得 1 件普通收藏品。"
+        }
+       },
+       {
+        "value": 2,
+        "label": {
+         "zh": "调查预付款",
+         "en": "Survey Advance"
+        },
+        "tip": {
+         "zh": "获得 8 源石锭。",
+         "en": "获得 8 源石锭。"
+        }
+       },
+       {
+        "value": 4,
+        "label": {
+         "zh": "空间租赁",
+         "en": "Space Lease"
+        },
+        "tip": {
+         "zh": "消耗 6 源石锭，零件箱容量 +2。",
+         "en": "消耗 6 源石锭，零件箱容量 +2。"
+        }
+       },
+       {
+        "value": 8,
+        "label": {
+         "zh": "退行补偿",
+         "en": "Regression Compensation"
+        },
+        "tip": {
+         "zh": "消耗 2 目标生命值上限，获得 1 件随机收藏品。",
+         "en": "消耗 2 目标生命值上限，获得 1 件随机收藏品。"
+        }
+       },
+       {
+        "value": 16,
+        "label": {
+         "zh": "林间代步",
+         "en": "Forest Ride"
+        },
+        "tip": {
+         "zh": "获得 1 件加工品。",
+         "en": "获得 1 件加工品。"
+        }
+       },
+       {
+        "value": 32,
+        "label": {
+         "zh": "巢寄生",
+         "en": "Brood Parasitism"
+        },
+        "tip": {
+         "zh": "零件箱容量 -1，获得 1 件稀有收藏品。",
+         "en": "零件箱容量 -1，获得 1 件稀有收藏品。"
+        }
+       },
+       {
+        "value": 64,
+        "label": {
+         "zh": "襁褓天马",
+         "en": "Swaddled Pegasus"
+        },
+        "tip": {
+         "zh": "每一层额外获得 1 行动力。",
+         "en": "每一层额外获得 1 行动力。"
+        },
+        "group": {
+         "zh": "羽蛇奖励",
+         "en": "Serpent rewards"
+        }
+       },
+       {
+        "value": 128,
+        "label": {
+         "zh": "襁褓骏鹰",
+         "en": "Swaddled Hippogriff"
+        },
+        "tip": {
+         "zh": "初始额外获得 1 希望，前 2 层初始揭露全部视野。",
+         "en": "初始额外获得 1 希望，前 2 层初始揭露全部视野。"
+        },
+        "group": {
+         "zh": "羽蛇奖励",
+         "en": "Serpent rewards"
+        }
+       },
+       {
+        "value": 256,
+        "label": {
+         "zh": "襁褓巨龙",
+         "en": "Swaddled Dragon"
+        },
+        "tip": {
+         "zh": "前 2 层中所有敌人的最大生命值 -50%。",
+         "en": "前 2 层中所有敌人的最大生命值 -50%。"
+        },
+        "group": {
+         "zh": "羽蛇奖励",
+         "en": "Serpent rewards"
+        }
+       },
+       {
+        "value": 512,
+        "label": {
+         "zh": "襁褓九头蛇",
+         "en": "Swaddled Hydra"
+        },
+        "tip": {
+         "zh": "所有敌人的攻击和生命值 +30%；每次进入新层，我方单位攻击力和生命值 +10%。",
+         "en": "所有敌人的攻击和生命值 +30%；每次进入新层，我方单位攻击力和生命值 +10%。"
+        },
+        "group": {
+         "zh": "羽蛇奖励",
+         "en": "Serpent rewards"
+        }
+       },
+       {
+        "value": 1024,
+        "label": {
+         "zh": "襁褓白泽",
+         "en": "Swaddled Bai Ze"
+        },
+        "tip": {
+         "zh": "临时招募干员的出现概率提升。",
+         "en": "临时招募干员的出现概率提升。"
+        },
+        "group": {
+         "zh": "羽蛇奖励",
+         "en": "Serpent rewards"
+        }
+       },
+       {
+        "value": 2048,
+        "label": {
+         "zh": "襁褓金乌",
+         "en": "Swaddled Golden Crow"
+        },
+        "tip": {
+         "zh": "进入第三层血色空脉时获得 3 个随机收藏品。",
+         "en": "进入第三层血色空脉时获得 3 个随机收藏品。"
+        },
+        "group": {
+         "zh": "羽蛇奖励",
+         "en": "Serpent rewards"
+        }
+       }
+      ]
      },
      {
       "key": "blackflow_start_utopia",
@@ -5369,8 +5630,8 @@
        "en": "Job file"
       },
       "help": {
-       "zh": "作业 JSON 文件路径，绝对、相对路径均可；相对路径相对于 maa-cli 配置目录下的 ssscopilot 子目录。",
-       "en": "Path of the job JSON file, absolute or relative; a relative path is resolved against the ssscopilot folder in the maa-cli config directory."
+       "zh": "作业 JSON 文件路径，绝对、相对路径均可；相对路径相对于该用户文件夹下的 files/ssscopilot。",
+       "en": "Path of the job JSON file, absolute or relative; a relative path is resolved against files/ssscopilot in the user's folder."
       },
       "tab": "general",
       "default": "",
@@ -5528,8 +5789,8 @@
        "en": "Client Type"
       },
       "help": {
-       "zh": "留空时由 maa-cli 按 ｢设置 - 运行设置｣ 中的客户端类型自动填入；maa-cli 运行时总会用该设置覆盖此项。",
-       "en": "Leave empty: maa-cli fills it in from the client type under ｢Settings - Game Settings｣, and overrides this value with that setting when it runs."
+       "zh": "留空即可：总是使用「设置 → 运行设置」中的客户端类型。",
+       "en": "Leave it empty: the client type of Settings → Game Settings is always used."
       },
       "tab": "advanced",
       "default": "",
@@ -5978,8 +6239,8 @@
        "en": "Video file"
       },
       "help": {
-       "zh": "视频的文件路径，绝对、相对路径均可；相对路径相对于 maa-cli 配置目录下的 videorecognition 子目录。",
-       "en": "Path of the video file, absolute or relative; a relative path is resolved against the videorecognition folder in the maa-cli config directory."
+       "zh": "视频的文件路径，绝对、相对路径均可；相对路径相对于该用户文件夹下的 files/videorecognition。",
+       "en": "Path of the video file, absolute or relative; a relative path is resolved against files/videorecognition in the user's folder."
       },
       "tab": "general",
       "default": "",
@@ -6779,6 +7040,7 @@
     "nav.farm": "一键长草",
     "nav.battle": "自动战斗",
     "nav.niuza": "牛杂",
+    "nav.toolbox": "小工具",
     "nav.settings": "设置",
     "btn.link_start": "Link Start!",
     "btn.stop": "停止",
@@ -6799,6 +7061,9 @@
     "btn.enable": "开启",
     "post_action.label": "完成后",
     "post_action.none": "无动作",
+    "post_action.back_home": "返回主屏幕",
+    "post_action.skip_on_error": "任务出错时跳过",
+    "post_action.skip_on_error_help": "勾选后，若任务列表中有一个或多个任务出错，将跳过以上动作。",
     "post_action.exit_game": "退出 明日方舟",
     "post_action.exit_container": "退出 容器",
     "tab.general": "常规设置",
@@ -6853,6 +7118,7 @@
     "farm.no_selection": "未选择任务",
     "farm.no_selection_help": "在左侧选择一个任务以编辑其设置。",
     "farm.nothing_today": "按周计划，今天（游戏时间{day}）没有要运行的任务，未启动。",
+    "farm.no_open_stage": "「关卡指定」和「候选关卡」今天都未开放，未启动。",
     "farm.no_tasks": "任务列表为空，点击下方 + 添加。",
     "farm.rename_prompt": "请输入新的任务名称（留空则显示任务类型）：",
     "farm.rename_title": "重命名任务",
@@ -6874,11 +7140,13 @@
     "form.minutes_down": "减少分钟",
     "form.minutes_up": "增加分钟",
     "form.one_per_line": "每行一项",
+    "form.slot_none": "不要求",
     "form.pick_suggestion": "选择或输入一项后添加",
     "info.permits": "招聘许可：{count}（{when}）",
     "stages.inventory": "库存",
     "stages.show_list": "显示关卡列表",
     "stages.hide_closed": "下拉框中隐藏当日不开放关卡",
+    "stages.add_candidate": "添加候选",
     "stages.open_days": "{days}开放",
     "stages.opens_at": "{time} 开放",
     "stages.unusable": "不可用：{reason}",
@@ -7387,12 +7655,56 @@
     "conn.step.maatools": "MaaTools",
     "conn.step.maatools_version": "MaaTools 版本",
     "conn.step.screen_recording": "屏幕录制权限",
-    "settings.playcover.screencap_help": "需要屏幕录制权限；游戏窗口不可最小化、全屏，也不可移到其他显示器或桌面。"
+    "settings.playcover.screencap_help": "需要屏幕录制权限；游戏窗口不可最小化、全屏，也不可移到其他显示器或桌面。",
+    "infrast.no_file": "未选择",
+    "infrast.builtin": "内置配置",
+    "infrast.own": "自己的文件",
+    "infrast.choose_file": "选择文件",
+    "infrast.unnamed_plan": "未命名",
+    "infrast.not_a_plan": "这不是基建排班文件：其中没有 plans 列表。",
+    "infrast.bad_file": "无法读取此文件：{reason}",
+    "toolbox.recruit": "公招识别",
+    "toolbox.operbox": "干员识别",
+    "toolbox.depot": "仓库识别",
+    "toolbox.recruit_tip": "请先手动打开游戏的公招 Tags 界面，再开始识别。\n只识别并选择 Tags，不会确认招募；与「一键长草」的自动公招是两个独立的功能。",
+    "toolbox.operbox_tip": "识别已拥有的干员及其精英化、等级和潜能。\n特别关注会影响识别准确率，如有特别关注的干员识别错误请自行判断。",
+    "toolbox.depot_tip": "识别仓库中的材料数量。「理智作战」关卡旁显示的库存使用这份数据，之后按掉落和合成更新。",
+    "toolbox.start": "开始识别",
+    "toolbox.result": "识别结果",
+    "toolbox.no_combination": "没有识别到 Tag 组合。",
+    "toolbox.none_yet": "还没有识别结果。",
+    "toolbox.new": "未拥有",
+    "toolbox.max": "满潜",
+    "toolbox.scanned_at": "识别时间：{time}",
+    "toolbox.export_to": "导出为",
+    "toolbox.copy": "复制",
+    "toolbox.download": "下载文件",
+    "toolbox.copied": "已复制到剪切板",
+    "toolbox.copy_failed": "无法复制到剪切板，请改用「下载文件」。",
+    "toolbox.own": "已拥有：{count} 名",
+    "toolbox.missing": "未拥有：{count} 名",
+    "toolbox.elite": "精{elite} {level}",
+    "toolbox.oper_title": "精英化 {elite}，等级 {level}，潜能 {potential}",
+    "toolbox.export.arkplanner": "企鹅物流刷图规划",
+    "toolbox.export.lolicon": "明日方舟工具箱",
+    "toolbox.export.json": "JSON",
+    "toolbox.export.markdown": "Markdown",
+    "toolbox.export.csv": "CSV",
+    "toolbox.head.name": "干员",
+    "toolbox.head.id": "ID",
+    "toolbox.head.rarity": "星级",
+    "toolbox.head.elite": "精英化等级",
+    "toolbox.head.level": "等级",
+    "toolbox.head.own": "是否拥有",
+    "toolbox.head.potential": "潜能",
+    "toolbox.yes": "是",
+    "toolbox.no": "否"
    },
    "en": {
     "nav.farm": "Farming",
     "nav.battle": "Auto battle",
     "nav.niuza": "Useful Tasks",
+    "nav.toolbox": "Toolbox",
     "nav.settings": "Settings",
     "btn.link_start": "Link Start!",
     "btn.stop": "Stop",
@@ -7413,6 +7725,9 @@
     "btn.enable": "Enable",
     "post_action.label": "Then",
     "post_action.none": "Do Nothing",
+    "post_action.back_home": "Back to the home screen",
+    "post_action.skip_on_error": "Skip when a task fails",
+    "post_action.skip_on_error_help": "When ticked, nothing of this is done if one or more tasks of the list had an error.",
     "post_action.exit_game": "Exit Arknights",
     "post_action.exit_container": "Exit Container",
     "tab.general": "General",
@@ -7467,6 +7782,7 @@
     "farm.no_selection": "No task selected",
     "farm.no_selection_help": "Select a task on the left to edit its settings.",
     "farm.nothing_today": "No enabled task is scheduled for today ({day}, game time); nothing was started.",
+    "farm.no_open_stage": "None of the stages of this task is open today; nothing was started.",
     "farm.no_tasks": "The task list is empty; use + below to add one.",
     "farm.rename_prompt": "Please enter a new task name (empty shows the task type):",
     "farm.rename_title": "Rename Task",
@@ -7488,11 +7804,13 @@
     "form.minutes_down": "Fewer minutes",
     "form.minutes_up": "More minutes",
     "form.one_per_line": "One item per line",
+    "form.slot_none": "Any",
     "form.pick_suggestion": "Pick or type an item, then add it",
     "info.permits": "Recruitment permits: {count} ({when})",
     "stages.inventory": "Inv:",
     "stages.show_list": "Show the stage list",
     "stages.hide_closed": "Hide today's not open stages",
+    "stages.add_candidate": "Add Candidate",
     "stages.open_days": "open {days}",
     "stages.opens_at": "opens {time}",
     "stages.unusable": "unusable: {reason}",
@@ -8001,7 +8319,50 @@
     "conn.step.maatools": "MaaTools",
     "conn.step.maatools_version": "MaaTools version",
     "conn.step.screen_recording": "Screen recording permission",
-    "settings.playcover.screencap_help": "Needs the screen recording permission; the game's window must not be minimised, full screen, or on another display or desktop."
+    "settings.playcover.screencap_help": "Needs the screen recording permission; the game's window must not be minimised, full screen, or on another display or desktop.",
+    "infrast.no_file": "Not selected",
+    "infrast.builtin": "Built-in",
+    "infrast.own": "Your files",
+    "infrast.choose_file": "Choose File",
+    "infrast.unnamed_plan": "Unnamed",
+    "infrast.not_a_plan": "This is no base schedule: it has no list of plans.",
+    "infrast.bad_file": "This file cannot be read: {reason}",
+    "toolbox.recruit": "Recruitment Recognition",
+    "toolbox.operbox": "Operator Recognition",
+    "toolbox.depot": "Depot Recognition",
+    "toolbox.recruit_tip": "Open the Tags of a recruitment slot in the game first.\nIt recognises and selects the tags but never confirms the recruitment; it has nothing to do with the Auto Recruit task.",
+    "toolbox.operbox_tip": "Recognises the operators you own with their elite phase, level and potential.\nOperators marked as Special Focus may be recognised wrongly.",
+    "toolbox.depot_tip": "Recognises how many materials the depot has. The stock shown beside the stages of Combat comes from here; drops and crafts change it afterwards.",
+    "toolbox.start": "Start",
+    "toolbox.result": "Result",
+    "toolbox.no_combination": "No tag combination was found.",
+    "toolbox.none_yet": "No result yet.",
+    "toolbox.new": "NEW",
+    "toolbox.max": "MAX",
+    "toolbox.scanned_at": "Recognised: {time}",
+    "toolbox.export_to": "Export as",
+    "toolbox.copy": "Copy",
+    "toolbox.download": "Download",
+    "toolbox.copied": "Copied to the clipboard",
+    "toolbox.copy_failed": "The clipboard cannot be used; use Download instead.",
+    "toolbox.own": "Owned: {count}",
+    "toolbox.missing": "Not owned: {count}",
+    "toolbox.elite": "E{elite} {level}",
+    "toolbox.oper_title": "Elite {elite}, level {level}, potential {potential}",
+    "toolbox.export.arkplanner": "Penguin Stats planner",
+    "toolbox.export.lolicon": "Arknights Toolbox",
+    "toolbox.export.json": "JSON",
+    "toolbox.export.markdown": "Markdown",
+    "toolbox.export.csv": "CSV",
+    "toolbox.head.name": "Operator",
+    "toolbox.head.id": "ID",
+    "toolbox.head.rarity": "Rarity",
+    "toolbox.head.elite": "Elite",
+    "toolbox.head.level": "Level",
+    "toolbox.head.own": "Owned",
+    "toolbox.head.potential": "Potential",
+    "toolbox.yes": "Yes",
+    "toolbox.no": "No"
    }
   },
   "problems": []

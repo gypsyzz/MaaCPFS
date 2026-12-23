@@ -15,14 +15,16 @@ test("with the preset Waydroid the page says that the address may stay empty", (
 });
 
 test("退出容器 is offered when there is something to stop, in the order of the GUI", () => {
-  assert.deepEqual(postActions("none", "ADB", null), ["none", "exit_game"]);
-  assert.deepEqual(postActions("none", "ADB", {configured: true}), ["none", "exit_game", "exit_container"]);
-  assert.deepEqual(postActions("exit_game", "Waydroid", null), ["none", "exit_game", "exit_container"]);
+  assert.deepEqual(postActions("none", "ADB", null), ["none", "back_home", "exit_game"]);
+  assert.deepEqual(postActions("none", "PC", null), ["none", "exit_game"], "no home screen to go back to");
+  assert.deepEqual(postActions("back_home", "PlayCover", null), ["none", "back_home", "exit_game"], "a stored one stays");
+  assert.deepEqual(postActions("none", "ADB", {configured: true}), ["none", "back_home", "exit_game", "exit_container"]);
+  assert.deepEqual(postActions("exit_game", "Waydroid", null), ["none", "back_home", "exit_game", "exit_container"]);
 });
 
 test("a stored 退出容器 stays visible when there is nothing to stop", () => {
-  assert.deepEqual(postActions("exit_container", "ADB", null), ["none", "exit_game", "exit_container"]);
-  assert.deepEqual(postActions("exit_game", "ADB", null), ["none", "exit_game"]);
+  assert.deepEqual(postActions("exit_container", "ADB", null), ["none", "back_home", "exit_game", "exit_container"]);
+  assert.deepEqual(postActions("exit_game", "ADB", null), ["none", "back_home", "exit_game"]);
 });
 
 test("设置 → 容器 on Linux only: with a container in effect, or docker to choose one", () => {

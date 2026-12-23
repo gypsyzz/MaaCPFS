@@ -47,6 +47,12 @@ fn report_server(client_type: &str) -> Option<&'static str> {
 }
 
 impl Installation {
+    /// MaaCore's own plan files of 基建换班: those of the downloaded resources when they bring any, else the release's.
+    pub fn plans_folder(&self) -> PathBuf {
+        let of = |base: &Path| base.join("resource").join("custom_infrast");
+        [&self.changed, &self.hot].into_iter().map(|base| of(base)).find(|folder| folder.is_dir()).unwrap_or_else(|| of(&self.core))
+    }
+
     /// The resource folders in MaaCore's order (SPEC 3.1): the common ones, those of the client type, those of the
     /// platform when the game is not Android's (`iOS` for PlayCover, `PC` for the Windows client), and last our own
     /// (`own`), so nothing overrides them. Folders that do not exist are left out.

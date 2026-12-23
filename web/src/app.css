@@ -1990,6 +1990,169 @@ p.field-drops .drop-part {
   white-space: nowrap;
 }
 
+/* 候选关卡, 自定义基建配置文件 and the choices of a number (components/form) ---------------------------------------------- */
+
+.stage-list {
+  margin: 0 0 6px;
+  list-style: none;
+}
+
+.stage-row {
+  border-radius: var(--radius);
+}
+
+.stage-row.dragging {
+  position: relative;
+  z-index: 2;
+  background: var(--bg);
+  box-shadow: var(--shadow);
+}
+
+.stage-line {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.stage-line .suggest-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.stage-row .field-note {
+  margin: 2px 34px 4px 26px;
+}
+
+.plan-file,
+.slots {
+  display: flex;
+  gap: 6px;
+}
+
+.plan-file .input,
+.slots .input {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.plan-file .btn {
+  flex: none;
+}
+
+.flag-group {
+  margin: 8px 0 4px;
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+/* 小工具 ------------------------------------------------------------------------------------------------------------ */
+
+.tool-export {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.tool-export-to {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.view-toolbox .niuza-options {
+  margin-top: 14px;
+}
+
+.tool-export .input {
+  width: auto;
+}
+
+.tool-result {
+  padding-bottom: 16px;
+}
+
+.combination {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+
+.combination-tags,
+.opers {
+  margin: 0;
+}
+
+.rarity {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.rarity-level {
+  flex: none;
+  width: 28px;
+  padding-top: 3px;
+  color: var(--text-2);
+}
+
+.oper {
+  display: inline-block;
+  margin: 2px 0;
+  padding: 1px 8px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.oper b {
+  margin-left: 6px;
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--text-2);
+}
+
+.oper[data-level="6"] {
+  border-color: var(--warn);
+}
+
+.oper[data-level="5"],
+.oper[data-level="1"] {
+  border-color: var(--primary-line);
+}
+
+.depot-items {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 6px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.depot-items li {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.depot-items span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.copy-area {
+  position: fixed;
+  top: 0;
+  left: -100vw;
+}
+
 /* 牛杂 ------------------------------------------------------------------------------------------------------------- */
 
 .entry-panel {

@@ -23,7 +23,7 @@ pub const OWN_TASK_TYPES: &[&str] = &["StockCraft"];
 pub const CONNECTION_PRESETS: &[&str] = &["ADB", "Waydroid", "PC", "PlayCover"];
 pub const TOUCH_MODES: &[&str] = &["ADB", "MiniTouch", "MaaTouch", "MaaFwAdb"];
 pub const CLIENT_TYPES: &[&str] = &["Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR"];
-pub const POST_ACTIONS: &[&str] = &["none", "exit_game", "exit_container"];
+pub const POST_ACTIONS: &[&str] = &["none", "back_home", "exit_game", "exit_container"];
 pub const UI_LANGS: &[&str] = &["zh", "en"];
 pub const UI_THEMES: &[&str] = &["system", "light", "dark"];
 pub const UPDATE_INTERVAL_HOURS: (i64, i64) = (1, 168);
@@ -32,7 +32,7 @@ pub const SHOT_INTERVAL_SECONDS: (i64, i64) = (1, 60);
 /// The GUI's default list, seeded on first start: type and whether it is ticked.
 pub const DEFAULT_QUEUE: &[(&str, bool)] = &[("StartUp", true), ("Fight", true), ("Recruit", true), ("Infrast", true), ("Mall", true), ("Award", true), ("Roguelike", false), ("Reclamation", false)];
 
-const TOP_KEYS: &[&str] = &["version", "connection", "instance_options", "static_options", "client_type", "post_action", "timers", "niuza", "updates", "container", "emulator", "window", "playcover", "ui"];
+const TOP_KEYS: &[&str] = &["version", "connection", "instance_options", "static_options", "client_type", "post_action", "post_skip_on_error", "timers", "niuza", "updates", "container", "emulator", "window", "playcover", "recruit_calc", "ui"];
 const SECTIONS: &[(&str, &[&str])] = &[
     ("connection", &["preset", "adb_path", "address", "config"]),
     ("instance_options", &["touch_mode", "deployment_with_pause", "adb_lite_enabled", "kill_adb_on_exit"]),
@@ -44,6 +44,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
     ("emulator", &["mumu_extras", "mumu_path", "mumu_bridge", "mumu_index", "ld_extras", "ld_path", "ld_index", "program", "args", "wait_seconds"]),
     ("window", &["screencap", "mouse", "keyboard"]),
     ("playcover", &["screencap"]),
+    ("recruit_calc", &["select", "set_time", "time_3", "time_4", "show_potential"]),
     ("ui", &["lang", "theme", "hide_closed_stages", "shot_interval"]),
 ];
 /// Keys older versions stored: dropped on load instead of failing validation; the API still rejects them.
@@ -75,6 +76,8 @@ pub fn default_config() -> Value {
         "static_options": {"gpu_ocr": null},
         "client_type": "Official",
         "post_action": "none",
+        // 任务出错时跳过: nothing of `post_action` when a task had an error.
+        "post_skip_on_error": false,
         "timers": {"force": false, "items": timers},
         "niuza": {"selected": "SS@Store@Begin", "selected_battle": "Copilot", "options": {}},
         "updates": {"auto": false, "interval_hours": 24},
@@ -87,6 +90,8 @@ pub fn default_config() -> Value {
         // AnchoredTouch, SendMessage).
         "window": {"screencap": 2, "mouse": 1024, "keyboard": 2},
         "playcover": {"screencap": super::playcover::SCREENCAPS[0]},
+        // 公招识别 of 小工具, as MAA's GUI has it at first.
+        "recruit_calc": {"select": [3, 4, 5, 6], "set_time": true, "time_3": 540, "time_4": 540, "show_potential": true},
         "ui": {"lang": "zh", "theme": "system", "hide_closed_stages": true, "shot_interval": 3},
     })
 }
@@ -125,6 +130,7 @@ pub fn validate_config(config: &Value) -> ApiResult<()> {
     }
     doc::choice(&top["client_type"], "client_type", CLIENT_TYPES)?;
     doc::choice(&top["post_action"], "post_action", POST_ACTIONS)?;
+    doc::boolean(&top["post_skip_on_error"], "post_skip_on_error")?;
 
     let timers = &top["timers"];
     doc::boolean(&timers["force"], "timers.force")?;
@@ -180,6 +186,19 @@ pub fn validate_config(config: &Value) -> ApiResult<()> {
         }
     }
     doc::choice(&top["playcover"]["screencap"], "playcover.screencap", super::playcover::SCREENCAPS)?;
+    let recruit = &top["recruit_calc"];
+    let select = recruit["select"].as_array().filter(|levels| levels.iter().all(|level| in_range(level, (3, 6))));
+    if select.is_none() {
+        return Err(ApiError::invalid("recruit_calc.select must be a list of the levels 3 to 6", "recruit_calc.select"));
+    }
+    for key in ["set_time", "show_potential"] {
+        doc::boolean(&recruit[key], &format!("recruit_calc.{key}"))?;
+    }
+    for key in ["time_3", "time_4"] {
+        if !doc::whole(&recruit[key]).is_some_and(|minutes| (60..=540).contains(&minutes) && minutes % 10 == 0) {
+            return Err(ApiError::invalid(format!("recruit_calc.{key} must be 60 to 540 minutes in steps of 10"), format!("recruit_calc.{key}")));
+        }
+    }
     doc::choice(&top["ui"]["lang"], "ui.lang", UI_LANGS)?;
     doc::choice(&top["ui"]["theme"], "ui.theme", UI_THEMES)?;
     doc::boolean(&top["ui"]["hide_closed_stages"], "ui.hide_closed_stages")?;

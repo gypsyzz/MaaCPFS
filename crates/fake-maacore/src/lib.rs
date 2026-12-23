@@ -234,6 +234,12 @@ unsafe extern "system" fn AsstStop(handle: *mut c_void) -> u8 {
 }
 
 #[unsafe(no_mangle)]
+unsafe extern "system" fn AsstBackToHome(_: *mut c_void) -> u8 {
+    log("back_to_home");
+    1
+}
+
+#[unsafe(no_mangle)]
 unsafe extern "system" fn AsstRunning(handle: *mut c_void) -> u8 {
     u8::from(unsafe { core(handle) }.running.load(Ordering::SeqCst))
 }

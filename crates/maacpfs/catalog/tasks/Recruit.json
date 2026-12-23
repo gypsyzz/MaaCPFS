@@ -359,6 +359,21 @@
       "omit": "never"
     },
     {
+      "key": "force_refresh",
+      "kind": "bool",
+      "label": {
+        "zh": "无招聘许可时继续尝试刷新 Tags",
+        "en": "Keep refreshing Tags without recruitment permits"
+      },
+      "tab": "advanced",
+      "default": true,
+      "omit": "default",
+      "show_if": {
+        "key": "refresh",
+        "eq": true
+      }
+    },
+    {
       "key": "level3_recruitment_permit_reserve",
       "kind": "int",
       "label": {

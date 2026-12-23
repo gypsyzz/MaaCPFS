@@ -310,6 +310,12 @@ impl Server {
         std::fs::write(self.data.path().join("core/current"), "v0").unwrap();
     }
 
+    /// These settings changed.
+    fn set_config(&self, slug: &str, config: Value) -> Answer {
+        let rev = self.get(&format!("/{slug}/api/config")).body["rev"].clone();
+        self.send("PUT", &format!("/{slug}/api/config"), json!({"config": config, "rev": rev}))
+    }
+
     /// The list replaced by these tasks.
     fn set_list(&self, slug: &str, tasks: Value) -> Value {
         let rev = self.get(&format!("/{slug}/api/queue")).body["rev"].clone();
@@ -372,6 +378,101 @@ fn a_list_runs_pauses_and_ends() {
     assert_eq!((idle.status, idle.body["error"].clone()), (409, json!("cannot pause: no task is running")));
     assert_eq!(server.send("POST", &format!("/{slug}/api/pause"), json!({"paused": false})).status, 200);
     assert_eq!(server.send("POST", &format!("/{slug}/api/pause"), json!({"paused": 1})).body["field"], "paused");
+}
+
+/// The list as today makes of it: a stage that is open, what is done once a day, and 完成后 as far as MaaCore does it.
+#[test]
+fn the_list_of_the_day() {
+    let server = start();
+    let slug = server.add("张三");
+    server.install_fake();
+    let calls = || std::fs::read_to_string(server.data.path().join(format!("profiles/{slug}/state/calls.log"))).unwrap_or_default();
+    let run = |post: Value| {
+        assert_eq!(server.set_config(&slug, post).status, 200);
+        let _ = std::fs::remove_file(server.data.path().join(format!("profiles/{slug}/state/calls.log")));
+        let started = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"}));
+        assert_eq!(started.status, 200, "{}", started.body);
+        server.wait_for(&slug, "idle")
+    };
+    let visited = json!([[20002, {"taskchain": "Mall", "taskid": 2, "subtask": "ProcessTask", "details": {"task": "VisitNextBlack"}}], [20002, {"taskchain": "Mall", "taskid": 2, "subtask": "ProcessTask", "details": {"task": "Mall@StageDrops-Stars-3"}}]]);
+    server.set_list(
+        &slug,
+        json!([
+            {"type": "Fight", "name": "作战", "params": {"stage": "1-7", "candidate_stages": ["CE-6"], "event_end_medicine": true}},
+            {"type": "Mall", "params": {"visit_friends": true, "visit_friends_once_a_day": true, "credit_fight": true, "messages": visited}},
+            {"type": "Recruit", "params": {"refresh": true, "force_refresh": false}},
+        ]),
+    );
+    run(json!({"post_action": "back_home", "post_skip_on_error": true}));
+    let first = calls();
+    assert!(first.contains(r#""stage":"1-7""#) && !first.contains("candidate_stages") && !first.contains("event_end_medicine") && !first.contains("once_a_day"), "MaaCore gets none of our own settings: {first}");
+    assert!(first.contains(r#""visit_friends":true"#) && first.contains(r#""credit_fight":true"#) && first.contains(r#""force_refresh":false"#), "{first}");
+    assert_eq!(first.matches("back_to_home").count(), 1, "{first}");
+    let state: Value = serde_json::from_str(&std::fs::read_to_string(server.data.path().join(format!("profiles/{slug}/state.json"))).unwrap()).unwrap();
+    assert_eq!(state["mall_done"].as_object().unwrap().values().next().unwrap().as_object().unwrap().len(), 2, "{state}");
+    run(json!({}));
+    let second = calls();
+    assert!(second.contains(r#""visit_friends":false"#) && second.contains(r#""credit_fight":false"#), "once a day: {second}");
+    let texts = server.log_texts(&slug);
+    assert!(texts.contains(&"info 完成后: back to the home screen".to_owned()) && texts.contains(&"info Mall: friends have been visited already today; left out".to_owned()), "{texts:?}");
+
+    // A task with an error: nothing of 完成后, whether the home screen or the end of the game.
+    let close = |error: bool| {
+        server.set_list(&slug, json!([{"type": "Award", "params": {"error": error}}]));
+        run(json!({"post_action": "exit_game"}));
+        calls().matches("CloseDown").count()
+    };
+    assert_eq!((close(true), close(false)), (0, 1));
+    run(json!({"post_action": "back_home"}));
+    assert_eq!(calls().matches("back_to_home").count(), 1);
+    server.set_list(&slug, json!([{"type": "Award", "params": {"error": true}}]));
+    run(json!({}));
+    assert_eq!(calls().matches("back_to_home").count(), 0);
+    assert!(server.log_texts(&slug).contains(&"warn 完成后: skipped, the run had an error".to_owned()));
+    run(json!({"post_skip_on_error": false}));
+    assert_eq!(calls().matches("back_to_home").count(), 1, "not ticked: whatever happened");
+}
+
+/// 小工具: a run of its own, its result kept; and the files of 自定义基建配置.
+#[test]
+fn the_toolbox_and_the_base_plans() {
+    let server = start();
+    let slug = server.add("张三");
+    server.install_fake();
+    assert_eq!(server.get(&format!("/{slug}/api/toolbox")).body, json!({"recruit": null, "operbox": null, "depot": null}));
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "tool", "value": "gacha"})).body["field"], "value");
+    let bad = server.set_config(&slug, json!({"recruit_calc": {"time_3": 65}}));
+    assert_eq!((bad.status, bad.body["field"].clone()), (400, json!("recruit_calc.time_3")));
+    assert_eq!(server.set_config(&slug, json!({"recruit_calc": {"select": [4, 5], "time_4": 460}})).status, 200);
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "tool", "value": "recruit"})).body["kind"], "tool");
+    server.wait_for(&slug, "idle");
+    let calls = std::fs::read_to_string(server.data.path().join(format!("profiles/{slug}/state/calls.log"))).unwrap();
+    assert!(calls.contains(r#""confirm":[-1]"#) && calls.contains(r#""select":[4,5]"#) && calls.contains(r#""times":0"#) && calls.contains(r#""4":460"#) && calls.contains(r#""server":"CN""#), "{calls}");
+    // The same result from a task of the list.
+    let found = json!([[20003, {"taskchain": "OperBox", "what": "OperBoxInfo", "details": {"done": true, "own_opers": [{"id": "a", "name": "煌", "rarity": 6, "elite": 2, "level": 90, "potential": 6, "own": true}], "all_opers": [{"id": "a", "name": "煌", "name_en": "Blaze", "rarity": 6}, {"id": "b", "name": "年", "rarity": 6}]}}]]);
+    server.set_list(&slug, json!([{"type": "OperBox", "params": {"messages": found}}]));
+    server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"}));
+    server.wait_for(&slug, "idle");
+    let results = server.get(&format!("/{slug}/api/toolbox")).body;
+    assert_eq!((results["operbox"]["own"][0]["name_en"].clone(), results["operbox"]["missing"].clone()), (json!("Blaze"), json!([{"id": "b", "name": "年", "rarity": 6}])), "{results}");
+    assert_eq!(server.get(&format!("/{slug}/toolbox")).status, 200);
+
+    // 基建换班: MaaCore's own plans and the user's, by names that outlive an update.
+    let plans = server.data.path().join("core/v0/resource/custom_infrast");
+    std::fs::create_dir_all(&plans).unwrap();
+    std::fs::write(plans.join("243_layout_3_times_a_day.json"), r#"{"plans": [{"name": "早班"}, {"name": "晚班"}]}"#).unwrap();
+    assert_eq!(server.send("POST", &format!("/{slug}/api/infrast/files"), json!({"name": "a.json", "text": "{}"})).body["code"], "not_a_plan");
+    assert_eq!(server.send("POST", &format!("/{slug}/api/infrast/files"), json!({"name": "a.json", "text": "{\"plans\": [{}]}"})).body, json!({"value": "a.json", "plans": [""]}));
+    let listed = server.get(&format!("/{slug}/api/options/infrast_plans")).body;
+    assert_eq!(listed["options"].as_array().unwrap().iter().map(|file| file["value"].clone()).collect::<Vec<_>>(), [json!("builtin:243_layout_3_times_a_day.json"), json!("a.json")]);
+    let shift = json!([[10002, {"taskchain": "Infrast", "taskid": 1}]]);
+    let list = server.set_list(&slug, json!([{"type": "Infrast", "params": {"mode": 10000, "filename": "builtin:243_layout_3_times_a_day.json", "messages": shift}}]));
+    server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": list["tasks"][0]["id"]}));
+    server.wait_for(&slug, "idle");
+    let calls = std::fs::read_to_string(server.data.path().join(format!("profiles/{slug}/state/calls.log"))).unwrap();
+    assert!(calls.contains(&plans.join("243_layout_3_times_a_day.json").to_string_lossy().replace('\\', "\\\\")), "{calls}");
+    let stored = server.get(&format!("/{slug}/api/queue")).body["tasks"][0]["params"].clone();
+    assert_eq!((stored["filename"].clone(), stored["plan_index"].clone()), (json!("builtin:243_layout_3_times_a_day.json"), json!(1)), "the next plan, the name kept");
 }
 
 #[test]

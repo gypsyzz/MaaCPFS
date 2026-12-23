@@ -23,7 +23,7 @@ use serde_json::{Value, json};
 use tokio_stream::{Stream, StreamExt, wrappers::BroadcastStream};
 
 use super::{
-    auth,
+    auth, baseplans,
     catalog::Catalog,
     container, copilot, device, doc, emulator,
     error::{ApiError, ApiResult},
@@ -37,7 +37,7 @@ use super::{
     run::{self, Start},
     scheduler, selfupdate, stagedrops, stock,
     store::{self, TASK_TYPES},
-    update, versions, waydroid,
+    today, toolbox, update, versions, waydroid,
 };
 
 pub const MAX_PROFILES: usize = 32;
@@ -633,7 +633,12 @@ async fn run_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>
         Some("queue") => start_queue(&app, &profile).await?,
         Some("task") => start_task(&app, &profile, body.get("id")).await?,
         Some("niuza") => start_niuza(&app, &profile, body.get("value"), body.get("options")).await?,
-        _ => return Err(ApiError::invalid("kind must be 'queue', 'task' or 'niuza'", "kind")),
+        Some("tool") => {
+            let config = profile.store.lock().await.config().clone();
+            let tool = toolbox::task(body["value"].as_str().unwrap_or_default(), &config)?;
+            run::start(&app, &profile, &config, Start { kind: "tool", label: tool.kind.clone(), tasks: vec![tool], after: None, lines: Vec::new() })?
+        }
+        _ => return Err(ApiError::invalid("kind must be 'queue', 'task', 'niuza' or 'tool'", "kind")),
     };
     Ok(axum::Json(object).into_response())
 }
@@ -686,7 +691,9 @@ pub async fn start_queue_with(app: &Arc<App>, profile: &Arc<Profile>, restart_ga
         return Err(refusal);
     }
     let installed = install::installed(&app.data).ok_or_else(install::not_installed)?;
-    let (tasks, mut warnings) = prepare_stock(plan.run.clone(), &installed, false)?;
+    let adjusted = today::adjust(app, profile, plan.run.clone(), &client_type).await?;
+    let (tasks, mut warnings) = prepare_stock(adjusted.tasks, &installed, false)?;
+    warnings.extend(adjusted.left_out.into_iter().map(|why| format!("{why}; left out of this run")));
     let device_stops = container::device_of(app, profile, &config).is_some();
     if config["post_action"] == "exit_container" && !device_stops {
         let why = if container::OFFERED { "退出容器: there is no container to stop (none is chosen under Settings → Container, and the preset is not Waydroid)" } else { "退出 模拟器: this connection has no emulator that MaaCPFS closes" };
@@ -703,10 +710,9 @@ pub async fn start_queue_with(app: &Arc<App>, profile: &Arc<Profile>, restart_ga
     let entries = render::queue_tasks(&config, &tasks, app.catalog, restart_game, device_stops, &mut empty, &mut crafting);
     let label = tasks.iter().filter(|task| render::nothing_to_do(task).is_none()).map(render::task_label).collect::<Vec<_>>().join(", ");
     let mut lines: Vec<(Level, String)> = warnings.into_iter().chain(empty).map(|text| (Level::Warn, text)).collect();
-    if let Some(skipped) = plan.skipped_line() {
-        lines.push((Level::Info, skipped));
-    }
-    run::start(app, profile, &config, Start { kind: "queue", label, tasks: entries, lines })
+    lines.extend(adjusted.lines.into_iter().chain(plan.skipped_line()).map(|text| (Level::Info, text)));
+    let after = render::after(&config, device_stops);
+    run::start(app, profile, &config, Start { kind: "queue", label, tasks: entries, after, lines })
 }
 
 /// 单次运行: one task of the list, whatever its weekdays and its tick.
@@ -726,8 +732,12 @@ async fn start_task(app: &Arc<App>, profile: &Arc<Profile>, id: Option<&Value>) 
     let installed = install::installed(&app.data).ok_or_else(install::not_installed)?;
     let mut task = task;
     task["enabled"] = json!(true);
-    let (tasks, _) = prepare_stock(vec![task.clone()], &installed, true)?;
     let client_type = config["client_type"].as_str().unwrap_or("Official").to_owned();
+    let adjusted = today::adjust(app, profile, vec![task.clone()], &client_type).await?;
+    if let Some(why) = adjusted.left_out.into_iter().next() {
+        return Err(ApiError::invalid(why, "params.stage").code("no_open_stage"));
+    }
+    let (tasks, _) = prepare_stock(adjusted.tasks, &installed, true)?;
     let mut notes = Vec::new();
     let mut crafting = |task: &Value, notes: &mut Vec<String>| stock::render(task, &resource::item_table(&installed.installation, &client_type), notes);
     let mut single = config.clone();
@@ -736,8 +746,8 @@ async fn start_task(app: &Arc<App>, profile: &Arc<Profile>, id: Option<&Value>) 
     if entries.is_empty() {
         return Err(ApiError::invalid(notes.join("; "), "type"));
     }
-    let lines = notes.into_iter().map(|note| (Level::Warn, note)).collect();
-    run::start(app, profile, &config, Start { kind: "task", label: render::task_label(&task), tasks: entries, lines })
+    let lines = notes.into_iter().map(|note| (Level::Warn, note)).chain(adjusted.lines.into_iter().map(|line| (Level::Info, line))).collect();
+    run::start(app, profile, &config, Start { kind: "task", label: render::task_label(&task), tasks: entries, after: None, lines })
 }
 
 /// The entries of 牛杂 and 自动战斗 for a profile's client type; `force`: fetch the activity list now.
@@ -812,7 +822,7 @@ async fn start_niuza(app: &Arc<App>, profile: &Arc<Profile>, value: Option<&Valu
         task.params = render::sent_params(&task.params, fields);
     }
     let lines = if count > 0 { vec![(Level::Info, format!("number to craft: {count}, in batches read back from the page (MaaCPFS's crafting code)"))] } else { Vec::new() };
-    run::start(app, profile, &config, Start { kind: "niuza", label: value, tasks: vec![task], lines })
+    run::start(app, profile, &config, Start { kind: "niuza", label: value, tasks: vec![task], after: None, lines })
 }
 
 async fn copilot_load(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {
@@ -840,6 +850,10 @@ async fn options(State(app): State<Arc<App>>, UrlPath((slug, source)): UrlPath<(
             })
             .await
             .unwrap_or_else(|_| json!({"options": [], "available": false}))
+        }
+        "infrast_plans" => {
+            let files = render::ProfileFolders::of(&profile.folder).files;
+            tokio::task::spawn_blocking(move || baseplans::list(&files, installation.as_ref().map(|(installation, _)| installation))).await.unwrap_or_else(|_| json!({"options": []}))
         }
         "stages" => {
             let client_type = profile.store.lock().await.config()["client_type"].as_str().unwrap_or("Official").to_owned();
@@ -876,6 +890,28 @@ async fn options(State(app): State<Arc<App>>, UrlPath((slug, source)): UrlPath<(
         _ => return Err(ApiError::not_found(format!("unknown option source '{source}'"))),
     };
     Ok(axum::Json(answer).into_response())
+}
+
+/// The results of 公招识别, 干员识别 and 仓库识别.
+async fn toolbox_get(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    let client_type = profile.store.lock().await.config()["client_type"].as_str().unwrap_or("Official").to_owned();
+    let answer = tokio::task::spawn_blocking(move || {
+        let installation = install::installed(&app.data).map(|installed| installed.installation);
+        let recruit = profile.recruit.lock().expect("recruit lock").clone();
+        toolbox::answer(&recruit, &profile.operbox.lock().expect("operators lock"), &profile.depot.lock().expect("depot lock"), installation.as_ref(), &client_type)
+    })
+    .await
+    .map_err(|_| ApiError::new(500, "the results could not be read"))?;
+    Ok(axum::Json(answer).into_response())
+}
+
+async fn infrast_file(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    let body = body(&bytes)?;
+    doc::object(&body, "", Some(&["name", "text"]), &["name", "text"])?;
+    let (name, text) = (doc::string(&body["name"], "name")?, doc::string(&body["text"], "text")?);
+    Ok(axum::Json(baseplans::save(&render::ProfileFolders::of(&profile.folder).files, name, text)?).into_response())
 }
 
 async fn containers(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
@@ -1343,7 +1379,7 @@ async fn profile_view(State(app): State<Arc<App>>, UrlPath((slug, view)): UrlPat
     let Ok(profile) = app.profile(&slug) else {
         return ApiError::not_found("no such profile").into_response();
     };
-    if !["farm", "battle", "niuza", "settings"].contains(&view.as_str()) {
+    if !["farm", "battle", "niuza", "toolbox", "settings"].contains(&view.as_str()) {
         return ApiError::not_found("not found").into_response();
     }
     let config = profile.store.lock().await.config().clone();
@@ -1386,6 +1422,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/{slug}/api/pause", post(pause_request))
         .route("/{slug}/api/niuza", get(niuza_get))
         .route("/{slug}/api/niuza/refresh", post(niuza_refresh))
+        .route("/{slug}/api/infrast/files", post(infrast_file))
+        .route("/{slug}/api/toolbox", get(toolbox_get))
         .route("/{slug}/api/copilot/load", post(copilot_load))
         .route("/{slug}/api/copilot/summary", get(copilot_summary))
         .route("/{slug}/api/containers", get(containers))

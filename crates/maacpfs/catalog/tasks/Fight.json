@@ -234,6 +234,27 @@
       }
     },
     {
+      "key": "candidate_stages",
+      "kind": "list",
+      "label": {
+        "zh": "候选关卡",
+        "en": "Candidate Stages"
+      },
+      "help": {
+        "zh": "「关卡指定」今天未开放时，按顺序改打第一个开放的候选关卡；都未开放时跳过本任务。\n最后放一个常驻关卡（如 1-7）即可保底。",
+        "en": "When the stage above is not open today, the first open one of these is fought instead, in order; the task is skipped when none is open.\nPut a stage that is always open (such as 1-7) last as a fallback."
+      },
+      "tab": "general",
+      "default": [],
+      "omit": "empty",
+      "options_from": "stages",
+      "local": true,
+      "placeholder": {
+        "zh": "例如 1-7",
+        "en": "e.g. 1-7"
+      }
+    },
+    {
       "key": "DrGrandet",
       "kind": "bool",
       "label": {
@@ -264,6 +285,22 @@
       "omit": "never",
       "min": 0,
       "max": 30
+    },
+    {
+      "key": "event_end_medicine",
+      "kind": "bool",
+      "label": {
+        "zh": "活动结束前 48H 吃当周过期理智药",
+        "en": "Use this week's expiring potions in an event's last 48 hours"
+      },
+      "help": {
+        "zh": "当前活动剩余不足 48 小时时，使用本周内过期的理智药。与上一项同时启用时，取范围较大的一个。",
+        "en": "When the current event has less than 48 hours left, sanity potions that expire this week are used. Together with the setting above, the wider range counts."
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "local": true
     },
     {
       "key": "server",
@@ -318,8 +355,8 @@
         "en": "Client Type"
       },
       "help": {
-        "zh": "用于游戏崩溃时重启并连回去继续刷。\n留空时由 maa-cli 按 ｢设置 - 运行设置｣ 中的客户端类型自动填入；maa-cli 运行时总会用该设置覆盖此项。",
-        "en": "Used to restart the game and continue after a crash.\nLeave empty: maa-cli fills it in from the client type under ｢Settings - Game Settings｣, and overrides this value with that setting when it runs."
+        "zh": "用于游戏崩溃时重启并连回去继续刷。\n留空即可：总是使用「设置 → 运行设置」中的客户端类型。",
+        "en": "Used to restart the game and continue after a crash.\nLeave it empty: the client type of Settings → Game Settings is always used."
       },
       "tab": "advanced",
       "default": "",

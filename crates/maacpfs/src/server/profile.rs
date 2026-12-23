@@ -82,6 +82,7 @@ impl ProfileState {
             "setup_hint": setup_hint,
             "last_auto_update": stored.get("last_auto_update").cloned().unwrap_or(Value::Null),
             "last_update_ok_at": stored.get("last_update_ok_at").cloned().unwrap_or(Value::Null),
+            "mall_done": stored.get("mall_done").filter(|done| done.is_object()).cloned().unwrap_or_else(|| json!({})),
         });
         let state = Self { path, doc };
         if stored != state.doc {
@@ -128,6 +129,10 @@ pub struct Profile {
     pub run: StdMutex<RunInfo>,
     /// The depot stock (`depot.json`).
     pub depot: StdMutex<super::facts::Depot>,
+    /// The operators of the last 干员识别 (`operbox.json`).
+    pub operbox: StdMutex<super::toolbox::OperBox>,
+    /// The last result of 公招识别.
+    pub recruit: StdMutex<Value>,
     /// The recruitment permits (`permits.json`).
     pub permits: StdMutex<super::facts::Permits>,
     /// The 作业 files (`copilot/`) and prts.plus.
@@ -158,6 +163,8 @@ impl Profile {
         warnings.extend(depot_warning);
         let (permits, permits_warning) = super::facts::Permits::load(folder.join("permits.json"));
         warnings.extend(permits_warning);
+        let (operbox, operbox_warning) = super::toolbox::OperBox::load(folder.join("operbox.json"));
+        warnings.extend(operbox_warning);
         let (events, _) = broadcast::channel(1024);
         let profile = Arc::new(Profile {
             slug: slug.to_owned(),
@@ -169,6 +176,8 @@ impl Profile {
             state: StdMutex::new(ProfileState::load(folder, ran_before)),
             run: StdMutex::new(RunInfo::default()),
             depot: StdMutex::new(depot),
+            operbox: StdMutex::new(operbox),
+            recruit: StdMutex::new(Value::Null),
             permits: StdMutex::new(permits),
             deferred: StdMutex::new(None),
             shots: Mutex::new(super::device::Shots::default()),

@@ -1896,8 +1896,8 @@
         "en": "BlackFlow strategy"
       },
       "help": {
-        "zh": "留空时按模式与是否投资推断。结局类取值仅用于刷等级模式；GUI 的 ｢目标结局｣ 对应 ending1–3。",
-        "en": "Empty infers it from the mode and investment setting. The ending values only apply to level farming; the GUI's ｢Target Ending｣ maps to ending1–3."
+        "zh": "「按模式推断」会根据策略和是否投资自动选择。三个结局仅用于刷等级。",
+        "en": "Infer from mode chooses by the strategy and the investment setting. The three endings are for level farming only."
       },
       "tab": "advanced",
       "default": "",
@@ -1913,29 +1913,29 @@
         {
           "value": "baby_animal",
           "label": {
-            "zh": "baby_animal：刷襁褓动物",
-            "en": "baby_animal: farm swaddled animals"
+            "zh": "刷襁褓动物",
+            "en": "Farm swaddled animals"
           }
         },
         {
           "value": "investment",
           "label": {
-            "zh": "investment：最快抵达固定普通商店投资",
-            "en": "investment: fastest route to the fixed shop for investing"
+            "zh": "最快抵达固定普通商店投资",
+            "en": "Fastest route to the fixed shop for investing"
           }
         },
         {
           "value": "burn_with_investment",
           "label": {
-            "zh": "burn_with_investment：投资后尽快抵达第三层并重开",
-            "en": "burn_with_investment: invest, then reach floor 3 and restart"
+            "zh": "投资后尽快抵达第三层并重开",
+            "en": "Invest, then reach floor 3 and restart"
           }
         },
         {
           "value": "burn",
           "label": {
-            "zh": "burn：尽快抵达第三层并重开",
-            "en": "burn: reach floor 3 and restart"
+            "zh": "尽快抵达第三层并重开",
+            "en": "Reach floor 3 and restart"
           }
         },
         {
@@ -2042,12 +2042,12 @@
       "key": "blackflow_start_animals",
       "kind": "list",
       "label": {
-        "zh": "襁褓动物（0–2 只）",
-        "en": "Swaddled animals (0–2)"
+        "zh": "襁褓动物",
+        "en": "Swaddled animals"
       },
       "help": {
-        "zh": "准备局要培育的襁褓动物，0 至 2 项，可重复，羽蛇最多一项；为空时准备局只需进入第三层。本模式下必填。",
-        "en": "Animals to raise in the preparation run: 0 to 2 entries, repeats allowed, at most one feathered serpent; empty only requires reaching floor 3. Required in this mode."
+        "zh": "准备局要培育的襁褓动物，可以重复，羽蛇最多一只。都不要求时，准备局只需进入第三层。",
+        "en": "The animals to raise in the preparation run; both may be the same, at most one feathered serpent. Without any, the run only has to reach floor 3."
       },
       "tab": "advanced",
       "default": [],
@@ -2093,7 +2093,17 @@
             "eq": 30003
           }
         ]
-      }
+      },
+      "slots": [
+        {
+          "zh": "第一只",
+          "en": "First"
+        },
+        {
+          "zh": "第二只",
+          "en": "Second"
+        }
+      ]
     },
     {
       "key": "blackflow_start_rewards",
@@ -2103,8 +2113,8 @@
         "en": "Desired Rewards"
       },
       "help": {
-        "zh": "位掩码，把想要的奖励对应的数值相加：1 未编号物；2 调查预付款；4 空间租赁；8 退行补偿；16 林间代步；32 巢寄生；64 襁褓天马；128 襁褓骏鹰；256 襁褓巨龙；512 襁褓九头蛇；1024 襁褓白泽；2048 襁褓金乌。后六项仅在要求了羽蛇时生效。为 0 且不凹实托邦时进入选择支援页即完成。",
-        "en": "Bitmask: add the values of the wanted rewards: 1 未编号物 (Unnumbered Item); 2 调查预付款 (Survey Advance); 4 空间租赁 (Space Lease); 8 退行补偿 (Regression Compensation); 16 林间代步 (Forest Ride); 32 巢寄生 (Brood Parasitism); 64 襁褓天马 (Swaddled Pegasus); 128 襁褓骏鹰 (Swaddled Hippogriff); 256 襁褓巨龙 (Swaddled Dragon); 512 襁褓九头蛇 (Swaddled Hydra); 1024 襁褓白泽 (Swaddled Bai Ze); 2048 襁褓金乌 (Swaddled Golden Crow). The last six only count when a feathered serpent is required. 0 without the floor-1 option finishes at the support page."
+        "zh": "勾选的全部算候选，开局出现任意一项就停下。鼠标停在选项上可查看效果。\n「羽蛇奖励」仅在襁褓动物中要求了羽蛇时生效。\n都不勾选且不凹实托邦时，进入选择支援页即完成。",
+        "en": "Everything ticked counts: the run stops when any of them appears at the start. Hover over one to see its effect.\nThe serpent rewards only count when a feathered serpent is required.\nWith nothing ticked and without the floor-1 option it finishes at the support page."
       },
       "tab": "advanced",
       "default": 0,
@@ -2122,7 +2132,165 @@
             "eq": 30003
           }
         ]
-      }
+      },
+      "flags": [
+        {
+          "value": 1,
+          "label": {
+            "zh": "未编号物",
+            "en": "Unnumbered Item"
+          },
+          "tip": {
+            "zh": "获得 1 件普通收藏品。",
+            "en": "获得 1 件普通收藏品。"
+          }
+        },
+        {
+          "value": 2,
+          "label": {
+            "zh": "调查预付款",
+            "en": "Survey Advance"
+          },
+          "tip": {
+            "zh": "获得 8 源石锭。",
+            "en": "获得 8 源石锭。"
+          }
+        },
+        {
+          "value": 4,
+          "label": {
+            "zh": "空间租赁",
+            "en": "Space Lease"
+          },
+          "tip": {
+            "zh": "消耗 6 源石锭，零件箱容量 +2。",
+            "en": "消耗 6 源石锭，零件箱容量 +2。"
+          }
+        },
+        {
+          "value": 8,
+          "label": {
+            "zh": "退行补偿",
+            "en": "Regression Compensation"
+          },
+          "tip": {
+            "zh": "消耗 2 目标生命值上限，获得 1 件随机收藏品。",
+            "en": "消耗 2 目标生命值上限，获得 1 件随机收藏品。"
+          }
+        },
+        {
+          "value": 16,
+          "label": {
+            "zh": "林间代步",
+            "en": "Forest Ride"
+          },
+          "tip": {
+            "zh": "获得 1 件加工品。",
+            "en": "获得 1 件加工品。"
+          }
+        },
+        {
+          "value": 32,
+          "label": {
+            "zh": "巢寄生",
+            "en": "Brood Parasitism"
+          },
+          "tip": {
+            "zh": "零件箱容量 -1，获得 1 件稀有收藏品。",
+            "en": "零件箱容量 -1，获得 1 件稀有收藏品。"
+          }
+        },
+        {
+          "value": 64,
+          "label": {
+            "zh": "襁褓天马",
+            "en": "Swaddled Pegasus"
+          },
+          "tip": {
+            "zh": "每一层额外获得 1 行动力。",
+            "en": "每一层额外获得 1 行动力。"
+          },
+          "group": {
+            "zh": "羽蛇奖励",
+            "en": "Serpent rewards"
+          }
+        },
+        {
+          "value": 128,
+          "label": {
+            "zh": "襁褓骏鹰",
+            "en": "Swaddled Hippogriff"
+          },
+          "tip": {
+            "zh": "初始额外获得 1 希望，前 2 层初始揭露全部视野。",
+            "en": "初始额外获得 1 希望，前 2 层初始揭露全部视野。"
+          },
+          "group": {
+            "zh": "羽蛇奖励",
+            "en": "Serpent rewards"
+          }
+        },
+        {
+          "value": 256,
+          "label": {
+            "zh": "襁褓巨龙",
+            "en": "Swaddled Dragon"
+          },
+          "tip": {
+            "zh": "前 2 层中所有敌人的最大生命值 -50%。",
+            "en": "前 2 层中所有敌人的最大生命值 -50%。"
+          },
+          "group": {
+            "zh": "羽蛇奖励",
+            "en": "Serpent rewards"
+          }
+        },
+        {
+          "value": 512,
+          "label": {
+            "zh": "襁褓九头蛇",
+            "en": "Swaddled Hydra"
+          },
+          "tip": {
+            "zh": "所有敌人的攻击和生命值 +30%；每次进入新层，我方单位攻击力和生命值 +10%。",
+            "en": "所有敌人的攻击和生命值 +30%；每次进入新层，我方单位攻击力和生命值 +10%。"
+          },
+          "group": {
+            "zh": "羽蛇奖励",
+            "en": "Serpent rewards"
+          }
+        },
+        {
+          "value": 1024,
+          "label": {
+            "zh": "襁褓白泽",
+            "en": "Swaddled Bai Ze"
+          },
+          "tip": {
+            "zh": "临时招募干员的出现概率提升。",
+            "en": "临时招募干员的出现概率提升。"
+          },
+          "group": {
+            "zh": "羽蛇奖励",
+            "en": "Serpent rewards"
+          }
+        },
+        {
+          "value": 2048,
+          "label": {
+            "zh": "襁褓金乌",
+            "en": "Swaddled Golden Crow"
+          },
+          "tip": {
+            "zh": "进入第三层血色空脉时获得 3 个随机收藏品。",
+            "en": "进入第三层血色空脉时获得 3 个随机收藏品。"
+          },
+          "group": {
+            "zh": "羽蛇奖励",
+            "en": "Serpent rewards"
+          }
+        }
+      ]
     },
     {
       "key": "blackflow_start_utopia",

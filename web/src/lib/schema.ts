@@ -268,3 +268,13 @@ export function configPatch(path, value) {
 export function fieldsOfTab(fields, tab) {
   return (fields || []).filter((field) => (field.tab || "general") === tab);
 }
+
+// An `int` whose bits are choices (`flags`): whether one is on in the stored number, and the number with it on or off.
+export function flagSet(sum: unknown, flag: number): boolean {
+  return Number.isInteger(sum) && ((sum as number) & flag) !== 0;
+}
+
+export function withFlag(sum: unknown, flag: number, on: boolean): number {
+  const whole = Number.isInteger(sum) && (sum as number) > 0 ? (sum as number) : 0;
+  return on ? whole | flag : whole & ~flag;
+}

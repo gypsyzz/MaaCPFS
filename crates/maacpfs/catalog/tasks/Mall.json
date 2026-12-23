@@ -38,6 +38,26 @@
       "omit": "never"
     },
     {
+      "key": "visit_friends_once_a_day",
+      "kind": "bool",
+      "label": {
+        "zh": "访问好友一日只执行一次",
+        "en": "Visit Friends only once a day"
+      },
+      "help": {
+        "zh": "当天已经访问过时，之后的运行不再访问。",
+        "en": "Later runs of the same day leave it out once friends have been visited."
+      },
+      "tab": "general",
+      "default": false,
+      "omit": "default",
+      "show_if": {
+        "key": "visit_friends",
+        "eq": true
+      },
+      "local": true
+    },
+    {
       "key": "credit_fight",
       "kind": "bool",
       "label": {
@@ -51,6 +71,26 @@
       "tab": "general",
       "default": false,
       "omit": "never"
+    },
+    {
+      "key": "credit_fight_once_a_day",
+      "kind": "bool",
+      "label": {
+        "zh": "OF-1 一日只执行一次",
+        "en": "OF-1 only once a day"
+      },
+      "help": {
+        "zh": "当天已经打过时，之后的运行不再打。",
+        "en": "Later runs of the same day leave it out once it has been fought."
+      },
+      "tab": "general",
+      "default": true,
+      "omit": "default",
+      "show_if": {
+        "key": "credit_fight",
+        "eq": true
+      },
+      "local": true
     },
     {
       "key": "formation_index",

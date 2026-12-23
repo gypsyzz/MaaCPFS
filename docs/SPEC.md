@@ -265,6 +265,8 @@ The rule that the game is never started by itself stays: an emulator or containe
 | 一键长草: list, forms, 单次运行, Link Start!, 停止, 周计划, 完成后, import of a maa-cli task file | unchanged; runs go to a worker |
 | 定时执行, 强制定时启动, timer switch per profile | unchanged |
 | 自动战斗: 作业 by code from prts.plus, 肉鸽 and the other modes with shared settings | unchanged |
+| 小工具: 公招识别, 干员识别, 仓库识别 (`server/toolbox.rs`, `GET /api/toolbox`, runs of the kind `tool`), with the export formats of MAA's GUI; not in maa-webui (the user's choice, 2026-12-23) | on every system |
+| What the list makes of the day (`server/today.rs`, the same choice): 候选关卡 of 理智作战 (the first open one), 活动结束前 48H 吃当周过期理智药, 一日只执行一次 of 信用收支; 完成后: 返回主屏幕 and 任务出错时跳过, which the worker does after the list (`after` in the run file) | on every system; 返回主屏幕 on Android only |
 | 牛杂: shops, 自动提升潜能, 干员培养, 缺口材料合成, event entries | unchanged |
 | 库存合成, 合成数量, 双芯片 and their operator rules | on every system with the patched MaaCore; greyed with MAA's own (section 9) |
 | Screenshot, taps, swipes, 返回键, 仅查看, 暂停任务 / 继续任务 | unchanged on adb devices; tap only on PlayCover and the Windows client (5.4) |

@@ -39,6 +39,7 @@ impl Fixture {
             options: InstanceOptions { touch_mode: Some("maatouch".into()), adb_lite_enabled: Some(true), kill_adb_on_exit: Some(false), client_type: Some("Official".into()), ..Default::default() },
             connection: Connection::Adb { adb_path: "adb".into(), address: "127.0.0.1:5555".into(), config: "General".into(), extras: None },
             tasks,
+            after: None,
         };
         let mut options = Options::new(env!("CARGO_BIN_EXE_maacpfs").into(), folder.path().join("run"));
         options.stop_limit = Duration::from_secs(10);

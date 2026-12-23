@@ -7,10 +7,10 @@ use std::path::{Path, PathBuf};
 use jiff::{Timestamp, ToSpan, tz::Offset};
 use serde_json::{Map, Value, json};
 
-use super::{catalog::Catalog, error::ApiError, store::is_task_type};
+use super::{catalog::Catalog, error::ApiError, facts, store::is_task_type};
 use crate::{
     prepare::{self, Installation},
-    protocol::{Connection, InstanceOptions, Mode, Plan, Task},
+    protocol::{After, Connection, InstanceOptions, Mode, Plan, Task},
 };
 
 pub const NO_TASK_ENABLED: &str = "no task is enabled";
@@ -199,7 +199,8 @@ pub fn sent_params(params: &Map<String, Value>, fields: &[Value]) -> Map<String,
     let mut result = params;
     for field in fields {
         let key = field["key"].as_str().unwrap_or_default();
-        let hidden = field.get("show_if").is_some_and(|condition| !condition_true(condition, &whole, fields));
+        // `local`: a setting for MaaCPFS itself (today.rs).
+        let hidden = field["local"] == true || field.get("show_if").is_some_and(|condition| !condition_true(condition, &whole, fields));
         let omitted = get_path(&whole, key).is_some_and(|value| is_omitted(field, value));
         if hidden || omitted {
             remove_path(&mut result, key);
@@ -240,6 +241,20 @@ fn close_down(id: &str) -> Task {
     Task { id: id.to_owned(), kind: "CloseDown".into(), name: String::new(), params: Map::new() }
 }
 
+/// 完成后 退出明日方舟, or 退出容器 when nothing stops the device.
+fn closes_game(config: &Value, device_stops: bool) -> bool {
+    config["post_action"] == "exit_game" || (config["post_action"] == "exit_container" && !device_stops)
+}
+
+/// The part of 完成后 that follows the list (`protocol::After`): 返回主屏幕, not for the PC client or PlayCover, which have
+/// none; and with 任务出错时跳过 the end of the game too, which is a task of the list otherwise.
+pub fn after(config: &Value, device_stops: bool) -> Option<After> {
+    let skip_on_error = config["post_skip_on_error"] == true;
+    let home = config["post_action"] == "back_home" && !matches!(config["connection"]["preset"].as_str(), Some("PC" | "PlayCover"));
+    let close = (skip_on_error && closes_game(config, device_stops)).then(|| close_down("close-down"));
+    (home || close.is_some()).then_some(After { skip_on_error, home, close })
+}
+
 /// The tasks of a list run: the given ones (the caller passes those of the game day) in order, without the ones that
 /// run nothing (`notes` says which), a 库存合成 task as `stock` makes it, then a CloseDown for 完成后 退出明日方舟
 /// (or 退出容器 when nothing stops the device); `restart_game` (a timed start with `timers.force`): a CloseDown first,
@@ -257,8 +272,7 @@ pub fn queue_tasks(config: &Value, tasks: &[Value], catalog: &Catalog, restart_g
         }
         entries.push(task_entry(task, catalog));
     }
-    let close = config["post_action"] == "exit_game" || (config["post_action"] == "exit_container" && !device_stops);
-    if close && entries.last().is_none_or(|task| task.kind != "CloseDown") {
+    if closes_game(config, device_stops) && config["post_skip_on_error"] != true && entries.last().is_none_or(|task| task.kind != "CloseDown") {
         entries.push(close_down("close-down"));
     }
     if restart_game {
@@ -295,10 +309,14 @@ fn default_connection_config() -> &'static str {
     }
 }
 
+/// A plan file of 基建换班 that comes with MaaCore (`resource/custom_infrast/`), by its name after this prefix: the folder
+/// changes with every version.
+pub const BUILTIN_PLAN: &str = "builtin:";
+
 /// The plan for the engine: the connection and options of the settings, the resource layers, the tasks completed with
 /// what the client type needs.
 /// `adb`: the one `device::adb_of` found, which MaaCore then uses too; else the setting as it is.
-pub fn plan(config: &Value, library: PathBuf, installation: &Installation, folders: &ProfileFolders, tasks: Vec<Task>, adb: Option<PathBuf>) -> Plan {
+pub fn plan(config: &Value, library: PathBuf, installation: &Installation, folders: &ProfileFolders, tasks: Vec<Task>, after: Option<After>, adb: Option<PathBuf>) -> Plan {
     let client_type = config["client_type"].as_str().unwrap_or("Official").to_owned();
     let connection = &config["connection"];
     let text = |value: &Value| value.as_str().unwrap_or_default().trim().to_owned();
@@ -320,17 +338,20 @@ pub fn plan(config: &Value, library: PathBuf, installation: &Installation, folde
         kill_adb_on_exit: flag("kill_adb_on_exit"),
         client_type: Some(client_type.clone()),
     };
-    let tasks = tasks
-        .into_iter()
-        .map(|mut task| {
-            prepare::complete(&mut task, &client_type, &folders.files);
-            // MaaCore cannot start the game's Windows client: asked to, 开始唤醒 fails at once (seen 2026-12-22).
-            if connection["preset"] == "PC" && task.kind == "StartUp" {
-                task.params.insert("start_game_enabled".into(), json!(false));
-            }
-            task
-        })
-        .collect();
+    let complete = |mut task: Task| {
+        if task.kind == "Infrast"
+            && let Some(name) = task.params.get("filename").and_then(Value::as_str).filter(|name| name.starts_with(BUILTIN_PLAN))
+        {
+            let file = facts::plan_file(&folders.files, installation, name);
+            task.params.insert("filename".into(), json!(file.to_string_lossy()));
+        }
+        prepare::complete(&mut task, &client_type, &folders.files);
+        // MaaCore cannot start the game's Windows client: asked to, 开始唤醒 fails at once (seen 2026-12-22).
+        if connection["preset"] == "PC" && task.kind == "StartUp" {
+            task.params.insert("start_game_enabled".into(), json!(false));
+        }
+        task
+    };
     Plan {
         mode: Mode::Run,
         library,
@@ -355,7 +376,8 @@ pub fn plan(config: &Value, library: PathBuf, installation: &Installation, folde
         } else {
             Connection::Adb { adb_path, address: text(&connection["address"]), config: config_name, extras: None }
         },
-        tasks,
+        tasks: tasks.into_iter().map(complete).collect(),
+        after: after.map(|after| After { close: after.close.map(complete), ..after }),
     }
 }
 
@@ -442,7 +464,7 @@ mod tests {
         // The game's Windows client: attached by its window, never started by 开始唤醒.
         let start = |config: &Value| {
             let task = Task { id: "s".into(), kind: "StartUp".into(), name: String::new(), params: json!({"start_game_enabled": true}).as_object().unwrap().clone() };
-            plan(config, "lib".into(), &installation, &folders, vec![task], None)
+            plan(config, "lib".into(), &installation, &folders, vec![task], None, None)
         };
         assert_eq!(start(&config).tasks[0].params["start_game_enabled"], true);
         let mut pc = config.clone();
@@ -461,7 +483,7 @@ mod tests {
         let played = start(&mac);
         assert_eq!(played.resources.last(), Some(&folder.path().join("core/resource/platform_diff/iOS")));
         assert!(matches!(&played.connection, Connection::PlayCover { address, config } if address == "localhost:1717" && config == "MacBGR"));
-        let plan = plan(&config, "lib".into(), &installation, &folders, vec![task], None);
+        let plan = plan(&config, "lib".into(), &installation, &folders, vec![task], None, None);
         assert_eq!(plan.gpu_ocr.as_deref(), Some("0"));
         assert_eq!(plan.options.touch_mode.as_deref(), Some("maatouch"));
         assert_eq!(plan.resources, [folder.path().join("core")]);

@@ -1,7 +1,7 @@
 // What the page offers for the device (DESIGN 9.2, 9.5, 11): the texts of the connection rows that depend on the preset, the choices
 // of 完成后 and those of 设置 → 容器. Kept apart from the views so that the tests can check them without a browser.
 
-export const POST_ACTIONS = ["none", "exit_game", "exit_container"];
+export const POST_ACTIONS = ["none", "back_home", "exit_game", "exit_container"];
 
 // Waydroid's address may stay empty: the server then looks it up (`waydroid status`). One that is filled in is used as it is.
 export function addressPlaceholderKey(preset) {
@@ -64,9 +64,14 @@ export function hasContainerSection(system: string, container: unknown, availabl
 }
 
 // 完成后: 退出 容器 only when there is something to stop, a configured container (`container`, from /api/state) or the
-// preset Waydroid. A stored value stays in the list, so the select shows what is saved (the server then closes the game).
+// preset Waydroid; 返回主屏幕 only for Android. A stored value stays in the list, so the select shows what is saved.
 export function postActions(current, preset, container) {
-  return POST_ACTIONS.filter((value) => value !== "exit_container" || Boolean(container) || preset === "Waydroid" || current === value);
+  const fits = (value: string) => {
+    if (value === "exit_container") return Boolean(container) || preset === "Waydroid";
+    if (value === "back_home") return preset !== "PC" && preset !== "PlayCover";
+    return true;
+  };
+  return POST_ACTIONS.filter((value) => fits(value) || current === value);
 }
 
 // 设置 → 容器 (DESIGN 9.2): why docker could not be asked (GET /api/containers `problem`), each with its line under the select.
