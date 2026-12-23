@@ -83,7 +83,9 @@ fn start_custom(activity_url: &str, copilot_url: &str, change: impl FnOnce(&mut 
         });
     });
     let handle = started.recv().unwrap();
-    let agent = ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).timeout_global(Some(Duration::from_secs(10))).build().into();
+    // No connection is used twice: the server closes one whose request body it did not need (停止), and ureq, unlike a
+    // browser, does not try again on a new one.
+    let agent = ureq::Agent::config_builder().http_status_as_error(false).max_redirects(0).max_idle_connections(0).timeout_global(Some(Duration::from_secs(10))).build().into();
     Server { base: format!("http://127.0.0.1:{port}"), app, handle, agent, data }
 }
 
@@ -1117,9 +1119,11 @@ fn the_device_container() {
 
     // The list starts the container and waits for Android; 停止 during that wait ends the run before MaaCore starts.
     server.set_list(&slug, json!([{"type": "Custom", "name": "等一下", "params": {"task_names": ["Wait"], "sleep_ms": 200}}]));
+    // The run before may have come as far: only what is new counts.
+    let before = server.log_texts(&slug).len();
     assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !server.log_texts(&slug).iter().any(|line| line.contains("booted; waiting another 10 s")) {
+    while !server.log_texts(&slug).iter().skip(before).any(|line| line.contains("booted; waiting another 10 s")) {
         assert!(Instant::now() < deadline, "{:?}", server.log_texts(&slug));
         std::thread::sleep(Duration::from_millis(50));
     }
