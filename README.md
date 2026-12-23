@@ -2,10 +2,10 @@
 
 # MaaCrossPlatform
 
-MaaCrossPlatform 是围绕 [MaaCore](https://github.com/MaaAssistantArknights/MaaAssistantArknights) 的跨平台程序：本地服务 + 桌面应用 + 可从其他设备打开的网页。目标是在 Linux、Windows 和 macOS 上提供 [maa-webui](https://github.com/gypsyzz/maa-webui) 的全部功能，不依赖 maa-cli。仓库、程序和文件名仍为 MaaCPFS（`maacpfs`）。
+MaaCrossPlatform 是围绕 [MaaCore](https://github.com/MaaAssistantArknights/MaaAssistantArknights) 的跨平台程序：本地服务 + 桌面应用 + 可从其他设备打开的网页。目标是在 Linux、Windows 和 macOS 上提供原版 MAA 的全部功能。仓库、程序和文件名仍为 MaaCPFS（`maacpfs`）。
 
 > [!WARNING]
-> 开发初期，还不能日常使用。目前有运行引擎和打过补丁的 MaaCore（见下）。需要现成的网页界面，请用 maa-webui（仅 Linux）。
+> 开发初期，还不能日常使用。各系统的进度见下。
 
 **本项目不是 MAA 团队的作品，与 MAA 团队没有合作关系。** 使用 MaaCore 须遵守 [MAA 用户协议](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/dev-v2/terms-of-service.md)。
 
@@ -14,7 +14,7 @@ MaaCrossPlatform 是围绕 [MaaCore](https://github.com/MaaAssistantArknights/Ma
 - **服务**：保存设置、定时、日志，管理 MaaCore 的更新，提供网页和接口。
 - **工作进程**：每次运行启动一个，直接加载 MaaCore，运行结束即退出；MaaCore 崩溃不影响服务。
 - **应用**（Tauri）：窗口和托盘图标，以及不应该从网络上修改的设置。
-- **网页**：用 Svelte 重写，功能与 maa-webui 的网页相同。
+- **网页**：用 Svelte 编写，布局参照 MAA 的桌面版。
 
 合成数量、库存合成等 MaaCore 本身没有的功能，由一个很小的补丁加入 MaaCore，每个 MAA 版本自动重新打补丁并编译。也可以使用 MAA 官方的 MaaCore，只是没有这些功能。
 
@@ -59,12 +59,10 @@ cargo test --workspace
 
 应用（`crates/maacpfs-app`，Tauri 2）需要 WebKitGTK 4.1、libayatana-appindicator3 和 librsvg 的开发文件（Debian 和 Ubuntu 上为 `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev`）。`cargo build -p maacpfs-app` 编译程序；在 `crates/maacpfs-app` 中运行 `npx @tauri-apps/cli@2 build` 生成 AppImage 和 `.deb`。
 
-从 maa-webui 迁移：`maacpfs migrate <maa-webui 目录>` 把各实例复制为用户（所有定时器关闭），把网关地址写入 `server.json`，并列出需要停用的 systemd 单元；不改动原目录。加 `--adopt-core` 则直接使用 maa-cli 安装的 MaaCore，不再下载。
-
-目前可以直接运行 maa-webui 生成的任务列表（不经过 maa-cli）：
+也可以不启动服务，直接运行 maa-cli 格式的任务列表（配置目录中的 `profiles/default.json` 和 `tasks/run.json`），使用 maa-cli 安装的 MaaCore，但不经过 maa-cli：
 
 ```sh
-target/release/maacpfs run --maa-config <maa-webui>/data/maa --maa-data ~/.local/share/maa --maa-cache ~/.cache/maa --state <日志和缓存目录>
+target/release/maacpfs run --maa-config <配置目录> --maa-data ~/.local/share/maa --maa-cache ~/.cache/maa --state <日志和缓存目录>
 ```
 
 运行时可以在标准输入中输入 `pause`、`resume`、`stop`、`screencap <文件>`。

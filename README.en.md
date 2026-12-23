@@ -2,10 +2,10 @@
 
 # MaaCrossPlatform
 
-MaaCrossPlatform is a cross-platform program around [MaaCore](https://github.com/MaaAssistantArknights/MaaAssistantArknights): a local server, a desktop app and a web page that other devices can open. The aim is every function of [maa-webui](https://github.com/gypsyzz/maa-webui) on Linux, Windows and macOS, without maa-cli. The repository, the program and its files are still named MaaCPFS (`maacpfs`).
+MaaCrossPlatform is a cross-platform program around [MaaCore](https://github.com/MaaAssistantArknights/MaaAssistantArknights): a local server, a desktop app and a web page that other devices can open. The aim is every function of the original MAA on Linux, Windows and macOS. The repository, the program and its files are still named MaaCPFS (`maacpfs`).
 
 > [!WARNING]
-> Early development, not ready for daily use. So far there are the engine and the patched MaaCore (see below). For a working web page, use maa-webui (Linux only).
+> Early development, not ready for daily use. The progress on each system is below.
 
 **This project is not made by the MAA team and does not work with it.** The use of MaaCore is subject to [MAA's terms](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/dev-v2/terms-of-service.md).
 
@@ -14,7 +14,7 @@ MaaCrossPlatform is a cross-platform program around [MaaCore](https://github.com
 - **Server**: keeps the settings, timers and log, updates MaaCore, serves the page and its interface.
 - **Worker**: one per run. It loads MaaCore itself and ends with the run; a crash of MaaCore leaves the server alone.
 - **App** (Tauri): a window, a tray icon, and the settings that must not be changed over the network.
-- **Page**: written again in Svelte, with the functions of maa-webui's page.
+- **Page**: written in Svelte, laid out like MAA's desktop program.
 
 Functions MaaCore does not have, such as a craft count and stock crafting, come from a very small patch that is put on each MAA release and built automatically. MaaCore as MAA publishes it works too, without those functions.
 
@@ -59,12 +59,10 @@ cargo test --workspace
 
 The app (`crates/maacpfs-app`, Tauri 2) needs the development files of WebKitGTK 4.1, libayatana-appindicator3 and librsvg (on Debian and Ubuntu: `libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev`). `cargo build -p maacpfs-app` builds the program; `npx @tauri-apps/cli@2 build` in `crates/maacpfs-app` builds the AppImage and the `.deb`.
 
-Moving from maa-webui: `maacpfs migrate <maa-webui checkout>` copies its instances into profiles, with every timer switched off, puts its gateway's address into `server.json` and names the systemd units to stop; nothing in the checkout is changed. With `--adopt-core` MaaCore as maa-cli installed it is used in place instead of downloaded.
-
-What can be run today is a task list as maa-webui writes it, without maa-cli:
+A task list in maa-cli's format (`profiles/default.json` and `tasks/run.json` in a config folder) can also be run without the server, with the MaaCore that maa-cli installed but without maa-cli itself:
 
 ```sh
-target/release/maacpfs run --maa-config <maa-webui>/data/maa --maa-data ~/.local/share/maa --maa-cache ~/.cache/maa --state <folder for logs and caches>
+target/release/maacpfs run --maa-config <config folder> --maa-data ~/.local/share/maa --maa-cache ~/.cache/maa --state <folder for logs and caches>
 ```
 
 While it runs, `pause`, `resume`, `stop` and `screencap <file>` can be typed on the standard input.
