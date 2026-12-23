@@ -34,7 +34,7 @@ function start() {
   Object.assign(server, {tasks: structuredClone(TASKS), rev: 1, puts: [], hold: null, late: null});
   queue.set({tasks: structuredClone(TASKS), rev: "1"});
   const moved: string[][] = [];
-  const off = queue.on("plan_index", (ids) => moved.push(ids));
+  const off = queue.on("server_change", (changes: {id: string}[]) => moved.push(changes.map((change) => change.id)));
   const reloads: boolean[] = [];
   const offReload = queue.on("reload", () => reloads.push(true));
   return {moved, reloads, off: () => (off(), offReload())};

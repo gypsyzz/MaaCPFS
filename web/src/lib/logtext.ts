@@ -55,6 +55,8 @@ export const RULES: [string, string][] = [
   ["{task:tasks}: {event} ends in less than 48 hours; 理智药 that expires within {n} days is used", "{task}: 「{event}」剩余不足 48 小时，使用 {n} 天内过期的理智药"],
   ["{task:tasks}: the event of {stage} is over; the current or last stage instead", "{task}: {stage} 的活动已结束，改打当前/上次关卡"],
   ["{task:tasks}: {fight:tasks} fights the current or last stage; OF-1 left out", "{task}: 「{fight}」的关卡为当前/上次，不再借助战打 OF-1"],
+  ["{task:tasks}: up to {n} 源石 for this run only; the list is back at 0", "{task}: 本次最多使用源石 {n} 个；仅生效一次，列表中已恢复为 0"],
+  ["{task:tasks}: 使用源石 could not be set back to 0: {why}", "{task}: 使用源石无法恢复为 0: {why}"],
   ["{task:tasks}: friends have been visited already today; left out", "{task}: 今天已访问过好友，本次跳过"],
   ["{task:tasks}: OF-1 has been fought already today; left out", "{task}: 今天已打过 OF-1，本次跳过"],
   ["完成后: skipped, the run had an error", "任务出错，已跳过完成后动作"],

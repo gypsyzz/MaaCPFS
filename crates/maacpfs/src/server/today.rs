@@ -11,7 +11,9 @@ use super::{
     app::App,
     doc,
     error::{ApiError, ApiResult},
-    install, niuza, options,
+    install,
+    log::Level,
+    niuza, options,
     profile::Profile,
     render::{game_day, task_label},
 };
@@ -20,6 +22,8 @@ use super::{
 pub const CANDIDATES: &str = "candidate_stages";
 /// 理智作战: 活动结束前 48H 吃当周过期理智药.
 pub const EVENT_END: &str = "event_end_medicine";
+/// 理智作战: 允许使用源石保存状态; without it 使用源石 counts for one run.
+pub const KEEP_STONE: &str = "stone_keep";
 /// 理智作战: 过期活动关卡重置为, `current` (当前/上次) or `keep`.
 pub const EXPIRED: &str = "expired_stage";
 /// 信用收支, by the param it switches off: the setting, its default (the GUI's), what is written in the log, and the
@@ -181,6 +185,32 @@ pub async fn adjust(app: &Arc<App>, profile: &Profile, tasks: Vec<Value>, all: &
         adjusted.tasks.push(task);
     }
     Ok(adjusted)
+}
+
+/// 使用源石 of the tasks a run has just started with goes back to 0 in the list, unless 允许使用源石保存状态 is ticked: as in
+/// MAA's GUI, where the tick is gone after a run. At the start, so that no run that breaks off leaves it on.
+pub async fn stone_once(profile: &Profile, tasks: &[Value]) {
+    let mut changed = false;
+    for task in tasks.iter().filter(|task| task["type"] == "Fight" && task["params"][KEEP_STONE] != true && doc::whole(&task["params"]["stone"]).is_some_and(|stone| stone > 0)) {
+        let result = profile.store.lock().await.update_task(task["id"].as_str().unwrap_or_default(), |mut stored| {
+            // Another number typed since: the user's own.
+            (stored["params"]["stone"] == task["params"]["stone"]).then(|| {
+                stored["params"]["stone"] = json!(0);
+                stored
+            })
+        });
+        match result {
+            Ok(true) => {
+                changed = true;
+                profile.say(Level::Info, &format!("{}: up to {} 源石 for this run only; the list is back at 0", task_label(task), task["params"]["stone"]));
+            }
+            Ok(false) => {}
+            Err(error) => profile.say(Level::Warn, &format!("{}: 使用源石 could not be set back to 0: {}", task_label(task), error.message)),
+        }
+    }
+    if changed {
+        profile.emit("queue", json!({}));
+    }
 }
 
 /// The param of 信用收支 this callback says has been done.

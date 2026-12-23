@@ -11,7 +11,7 @@
 import {errorText, get, post, put} from "../lib/api";
 import {t} from "../lib/i18n.svelte";
 import {clone, jsonEqual} from "../lib/paths";
-import {applyPlanIndex, planIndexChanges} from "../lib/rebase";
+import {applyChanges, serverChanges} from "../lib/rebase";
 import {mergeConfig} from "../lib/schema";
 import {setSaveState, toast} from "./ui.svelte";
 
@@ -306,25 +306,25 @@ class QueueStore extends Emitter {
     }
   }
 
-  // The server's queue, when it differs from `base` only in plan_index values (DESIGN 9.6): its rev and those values are
-  // taken, the page's own edits kept, and `plan_index` names the tasks whose number changed. False when it differs in more.
+  // The server's queue, when it differs from `base` only in what the server changes by itself (lib/rebase.ts): its rev and
+  // those values are taken, the page's own edits kept, and `server_change` names them. False when it differs in more.
   async rebase(): Promise<boolean> {
     const doc = await get("/api/queue");
     if (doc.rev === this.rev) return true;
-    const changes = planIndexChanges(this.base, this.tasks, doc.tasks);
+    const changes = serverChanges(this.base, this.tasks, doc.tasks);
     if (!changes) return false;
-    applyPlanIndex(this.tasks, changes);
+    applyChanges(this.tasks, changes);
     this.rev = doc.rev;
     this.base = clone(doc.tasks);
     if (changes.length) {
       this.gen += 1;
-      this.emit("plan_index", changes.map((change) => change.id));
+      this.emit("server_change", changes);
     }
     return true;
   }
 
-  // The server has changed the queue (`queue` on the event stream: another page saved, or a base plan moved on, DESIGN
-  // 9.6), or the stream was lost for a while: after any save in flight, take its plan_index values and rev, keeping
+  // The server has changed the queue (`queue` on the event stream: another page saved, or it changed a value by itself,
+  // lib/rebase.ts), or the stream was lost for a while: after any save in flight, take those values and its rev, keeping
   // unsaved edits. When it differs in more (another page saved) and nothing is unsaved, take its document.
   sync() {
     return this.saver.exclusive(async () => {

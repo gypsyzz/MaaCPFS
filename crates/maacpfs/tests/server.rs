@@ -572,6 +572,38 @@ fn scripts_and_a_device_that_answers_late() {
     assert_eq!((bad.status, bad.body["field"].clone()), (400, json!("run.limit_minutes")));
 }
 
+/// 使用源石 counts for one run, unless 允许使用源石保存状态 is ticked.
+#[test]
+fn originite_for_one_run() {
+    let server = start();
+    let slug = server.add("张三");
+    server.install_fake();
+    let calls = || std::fs::read_to_string(server.data.path().join(format!("profiles/{slug}/state/calls.log"))).unwrap_or_default();
+    let stones = || server.get(&format!("/{slug}/api/queue")).body["tasks"].as_array().unwrap().iter().map(|task| task["params"]["stone"].as_i64().unwrap()).collect::<Vec<_>>();
+    let list = json!([
+        {"type": "Fight", "name": "一", "params": {"stage": "1-7", "stone": 3}},
+        {"type": "Fight", "name": "二", "params": {"stage": "1-7", "stone": 5, "stone_keep": true}},
+        {"type": "Fight", "name": "三", "enabled": false, "params": {"stage": "1-7", "stone": 7}},
+    ]);
+    let saved = server.set_list(&slug, list);
+    let run = |body: Value| {
+        let _ = std::fs::remove_file(server.data.path().join(format!("profiles/{slug}/state/calls.log")));
+        let started = server.send("POST", &format!("/{slug}/api/run"), body);
+        assert_eq!(started.status, 200, "{}", started.body);
+        server.wait_for(&slug, "idle");
+    };
+    run(json!({"kind": "queue"}));
+    let first = calls();
+    assert!(first.contains(r#""stone":3"#) && first.contains(r#""stone":5"#) && !first.contains("stone_keep") && !first.contains(r#""stone":7"#), "{first}");
+    assert_eq!(stones(), [0, 5, 7], "one that did not run keeps its number");
+    assert!(server.log_texts(&slug).contains(&"info 一: up to 3 源石 for this run only; the list is back at 0".to_owned()), "{:?}", server.log_texts(&slug));
+    run(json!({"kind": "queue"}));
+    assert!(calls().contains(r#""stone":0"#) && calls().contains(r#""stone":5"#));
+    run(json!({"kind": "task", "id": saved["tasks"][2]["id"]}));
+    assert!(calls().contains(r#""stone":7"#));
+    assert_eq!(stones(), [0, 5, 0], "单次运行 counts as one");
+}
+
 /// 小工具: a run of its own, its result kept; and the files of 自定义基建配置.
 #[test]
 fn the_toolbox_and_the_base_plans() {

@@ -727,7 +727,9 @@ pub async fn start_queue_with(app: &Arc<App>, profile: &Arc<Profile>, restart_ga
     let mut lines: Vec<(Level, String)> = warnings.into_iter().chain(empty).map(|text| (Level::Warn, text)).collect();
     lines.extend(adjusted.lines.into_iter().chain(plan.skipped_line()).map(|text| (Level::Info, text)));
     let after = render::after(&config, device_stops);
-    run::start(app, profile, &config, Start { kind: "queue", label, tasks: entries, after, lines })
+    let started = run::start(app, profile, &config, Start { kind: "queue", label, tasks: entries, after, lines })?;
+    today::stone_once(profile, &tasks).await;
+    Ok(started)
 }
 
 /// 单次运行: one task of the list, whatever its weekdays and its tick.
@@ -762,7 +764,9 @@ async fn start_task(app: &Arc<App>, profile: &Arc<Profile>, id: Option<&Value>) 
         return Err(ApiError::invalid(notes.join("; "), "type"));
     }
     let lines = notes.into_iter().map(|note| (Level::Warn, note)).chain(adjusted.lines.into_iter().map(|line| (Level::Info, line))).collect();
-    run::start(app, profile, &config, Start { kind: "task", label: render::task_label(&task), tasks: entries, after: None, lines })
+    let started = run::start(app, profile, &config, Start { kind: "task", label: render::task_label(&task), tasks: entries, after: None, lines })?;
+    today::stone_once(profile, &tasks).await;
+    Ok(started)
 }
 
 /// The entries of 牛杂 and 自动战斗 for a profile's client type; `force`: fetch the activity list now.

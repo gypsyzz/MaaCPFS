@@ -489,8 +489,8 @@
        "en": "Use Originium"
       },
       "help": {
-       "zh": "最大使用源石数量，0 为不使用。",
-       "en": "Maximum number of Originite Prime used; 0 uses none."
+       "zh": "最大使用源石数量，0 为不使用。默认仅生效一次，运行后恢复为 0，见高级设置。",
+       "en": "Maximum number of Originite Prime used; 0 uses none. By default for one run only, then 0 again; see Advanced."
       },
       "tab": "general",
       "default": 0,
@@ -745,6 +745,26 @@
       "help": {
        "zh": "当前活动剩余不足 48 小时时，使用本周内过期的理智药。与上一项同时启用时，取范围较大的一个。",
        "en": "When the current event has less than 48 hours left, sanity potions that expire this week are used. Together with the setting above, the wider range counts."
+      },
+      "tab": "advanced",
+      "default": false,
+      "omit": "default",
+      "local": true
+     },
+     {
+      "key": "stone_keep",
+      "kind": "bool",
+      "label": {
+       "zh": "允许使用源石保存状态",
+       "en": "Save ｢Use Originium｣"
+      },
+      "help": {
+       "zh": "默认「使用源石」仅生效一次；勾选后其数量将保存，每次运行（包括定时执行）都会使用。",
+       "en": "By default ｢Use Originium｣ is effective only once; when ticked, its number is kept and used by every run, timers included."
+      },
+      "ask": {
+       "zh": "该功能属于危险功能。按下「确认」键即视为你了解并愿意承担可能出现的风险。",
+       "en": "This function is considered dangerous. Pressing the “Confirm” button indicates that you understand and are willing to accept the potential risks."
       },
       "tab": "advanced",
       "default": false,

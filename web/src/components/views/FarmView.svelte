@@ -8,6 +8,7 @@
   import {L, lang, t, weekdayName} from "../../lib/i18n.svelte";
   import {nextId} from "../../lib/ids";
   import {clone, isObject} from "../../lib/paths";
+  import type {ServerChange} from "../../lib/rebase";
   import {fieldsOfTab} from "../../lib/schema";
   import {entrySharing, newTaskParams} from "../../lib/shared";
   import {WEEKDAYS, settingsTabs} from "../../lib/weekdays";
@@ -331,9 +332,9 @@
       queue.on("change", () => {
         if (!active) stale = true;
       }),
-      // The server moved a base plan on (DESIGN 9.6): only that number of the open form changes.
-      queue.on("plan_index", (ids: string[]) => {
-        if (form && selectedId && ids.includes(selectedId)) form.refreshField("plan_index");
+      // The server moved a base plan on (DESIGN 9.6), or 使用源石 back to 0: only that number of the open form changes.
+      queue.on("server_change", (changes: ServerChange[]) => {
+        for (const {id, key} of changes) if (form && id === selectedId) form.refreshField(key);
       }),
     ];
     return () => offs.forEach((off) => off());
