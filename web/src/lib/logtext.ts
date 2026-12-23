@@ -42,6 +42,8 @@ export const RULES: [string, string][] = [
   ["MaaCPFS restarts for its update", "MaaCPFS 即将重启以完成更新"],
   ["the worker ended with code {code}", "运行进程异常结束，代码 {code}"],
   ["the worker was ended", "运行进程已被结束"],
+  ["more output of this kind is left out: {text}", "同类输出不再显示: {text}"],
+  ["OperBox: only {n} operators this time, {m} the last time; if the list was scrolled, start again from the game's main screen", "干员识别: 本次只识别到 {n} 名，上次为 {m} 名；如果干员列表已被滑动，请回到游戏主界面后重新识别"],
   ["the worker did not answer within {n} s", "运行进程在 {n} 秒内没有响应"],
   ["the worker did not end within {n} s; ending it by force", "运行进程在 {n} 秒内没有结束，正在强制结束"],
   ["cannot start the worker: {why}", "无法启动运行进程: {why}"],

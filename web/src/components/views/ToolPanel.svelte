@@ -5,9 +5,10 @@
   import {errorText, get} from "../../lib/api";
   import {formatTime, lang, t} from "../../lib/i18n.svelte";
   import {byRarity, exported, EXPORTS, itemName, operName, RECRUIT_FIELDS, recruitRows, type Tool} from "../../lib/toolbox";
-  import {config} from "../../state/store.svelte";
+  import {config, runState} from "../../state/store.svelte";
   import {toast} from "../../state/ui.svelte";
   import Form from "../form/Form.svelte";
+  import Icon from "../Icon.svelte";
 
   // `active`: whether 牛杂 is the page that is shown.
   let {tool, active}: {tool: Tool; active: boolean} = $props();
@@ -87,6 +88,8 @@
 
 <div class="panel-head"><h2 class="panel-title">{t(`toolbox.${tool}`)}</h2></div>
 <div class="tip">{t(`toolbox.${tool}_tip`)}</div>
+<!-- MaaCore's pictures of these pages are the mobile game's (tried on a PC, 2026-12-23). -->
+{#if tool !== "recruit" && runState.deviceKind === "window"}<p class="notice notice-warn"><Icon name="warn" size={16} /><span>{t("toolbox.not_on_pc")}</span></p>{/if}
 {#if loadError}<p class="error-text">{loadError}</p>{/if}
 {#if tool === "recruit"}
   <div class="niuza-options">

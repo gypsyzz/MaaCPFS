@@ -6,6 +6,7 @@ pub mod import;
 pub mod lines;
 pub mod mute;
 pub mod platform;
+pub mod pointer;
 pub mod prepare;
 pub mod protocol;
 mod report;

@@ -28,6 +28,7 @@ use crate::{
     lines,
     mute::Mute,
     platform::KeepAwake,
+    pointer::Pointer,
     prepare::Installation,
     protocol::{After, Connection, Task, msg},
 };
@@ -448,6 +449,11 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
         Connection::Window { window, .. } if context.config["window"]["mute"] == true => Some(Mute::start(*window)),
         _ => None,
     };
+    // AnchoredTouch moves the pointer onto the game.
+    let _pointer = match &plan.connection {
+        Connection::Window { window, mouse, .. } if *mouse == emulator::ANCHORED_TOUCH => Some(Pointer::start(*window)),
+        _ => None,
+    };
     let (run, mut events) = match engine::start(plan, options).await {
         Ok(started) => started,
         Err(error) => {
@@ -504,8 +510,8 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
                     });
                 }
                 Some(Event::Message { code, details }) => {
-                    if code == msg::ALL_TASKS_COMPLETED {
-                        // The game has its sound back before 完成后 closes it.
+                    if code == msg::ALL_TASKS_COMPLETED || (code == msg::TASK_CHAIN_START && details["taskchain"] == "CloseDown") {
+                        // The game has its sound back before a task or 完成后 closes it: Windows remembers the state.
                         mute.take();
                     }
                     if code == msg::CONNECTION_INFO

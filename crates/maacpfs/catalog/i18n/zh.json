@@ -631,6 +631,7 @@
   "toolbox.recruit_tip": "请先手动打开游戏的公招 Tags 界面，再开始识别。\n只识别并选择 Tags，不会确认招募；与「一键长草」的自动公招是两个独立的功能。",
   "toolbox.operbox_tip": "识别已拥有的干员及其精英化、等级和潜能。\n特别关注会影响识别准确率，如有特别关注的干员识别错误请自行判断。",
   "toolbox.depot_tip": "识别仓库中的材料数量。「理智作战」关卡旁显示的库存使用这份数据，之后按掉落和合成更新。",
+  "toolbox.not_on_pc": "PC 端的界面与模拟器不同，MAA 目前无法在 PC 端识别干员和仓库，「库存合成」也因此无法使用。请用模拟器识别。",
   "toolbox.start": "开始识别",
   "toolbox.result": "识别结果",
   "toolbox.no_combination": "没有识别到 Tag 组合。",

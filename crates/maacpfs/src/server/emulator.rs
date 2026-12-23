@@ -281,10 +281,16 @@ pub fn extras(config: &Value, ld_pid: Option<u32>) -> Option<Extras> {
 /// MaaCore's connection config for real phones, screenshots and power control by its own program on the device.
 pub const ARPS: &str = "ARPS";
 
+/// The connection config in use; none for the PC client and PlayCover, whatever an adb device had before.
+fn adb_config(config: &Value) -> &str {
+    let connection = &config["connection"];
+    if matches!(connection["preset"].as_str(), Some("PC" | "PlayCover")) { "" } else { connection["config"].as_str().unwrap_or_default().trim() }
+}
+
 /// The touch mode the connection settings call for instead of the one that is set: MuMu's own with 触控增强, and never
 /// MaaFwAdb with ARPS, which does not work with it.
 pub fn touch_mode(config: &Value) -> Option<&'static str> {
-    let name = config["connection"]["config"].as_str().unwrap_or_default().trim();
+    let name = adb_config(config);
     if Emulator::from_config(name) == Some(Emulator::MuMu) && config["emulator"]["mumu_extras"] == true && config["emulator"]["mumu_touch"] == true {
         return Some("MumuExtras");
     }
@@ -296,7 +302,7 @@ pub fn touch_mode(config: &Value) -> Option<&'static str> {
 pub fn check_enhancements(config: &Value, message: &Value) -> Option<(super::log::Level, &'static str, bool)> {
     use super::log::Level;
     let (settings, details) = (&config["emulator"], &message["details"]);
-    let name = config["connection"]["config"].as_str().unwrap_or_default().trim();
+    let name = adb_config(config);
     match message["what"].as_str()? {
         "FastestWayToScreencap" => {
             let method = details["method"].as_str()?;
@@ -350,6 +356,9 @@ pub fn game_window_title(client_type: &str) -> &'static str {
     }
 }
 
+/// AnchoredTouch of [`MOUSE_METHODS`].
+pub const ANCHORED_TOUCH: u64 = 1024;
+
 /// The methods the GUI offers for the window, by MaaCore's numbers, our default first: FramePool (WGC), PrintWindow,
 /// ScreenDC, DesktopDup of the window; AnchoredTouch, PostMessage with the cursor's position, Seize, PostMessage with the window's
 /// position; SendMessage, PostMessage, Seize. The GUI's own defaults (PrintWindow, PostMessage with the window's
@@ -357,7 +366,7 @@ pub fn game_window_title(client_type: &str) -> &'static str {
 /// window, which PrintWindow does not see. FramePool with AnchoredTouch works and leaves the pointer alone; ScreenDC too,
 /// but it copies the screen, so whatever covers the game is what it sees (tried on a real PC, 2026-12-22).
 pub const SCREENCAP_METHODS: &[u64] = &[2, 16, 32, 8];
-pub const MOUSE_METHODS: &[u64] = &[1024, 64, 1, 256];
+pub const MOUSE_METHODS: &[u64] = &[ANCHORED_TOUCH, 64, 1, 256];
 pub const KEYBOARD_METHODS: &[u64] = &[2, 4, 1];
 
 /// The methods a run attaches with: the profile's `window` settings; with the window's position for the mouse the
@@ -953,6 +962,19 @@ mod tests {
             assert_eq!(game_window(&json!({})), Err("the game's Windows client works only on Windows".to_owned()));
             assert_eq!(window_test(&json!({}))["ok"], false);
         }
+    }
+
+    #[test]
+    fn the_emulators_enhancements_are_its_own() {
+        let mut config = json!({"connection": {"preset": "ADB", "config": "MuMuEmulator12"}, "emulator": {"mumu_extras": true, "mumu_touch": true}});
+        let said = json!({"what": "FastestWayToScreencap", "details": {"method": "FramePool", "cost": 9}});
+        assert_eq!(check_enhancements(&config, &said).map(|(_, text, stops)| (text, stops)), Some(("MuMu's screenshot enhancement is not in effect", false)));
+        assert_eq!(touch_mode(&config), Some("MumuExtras"));
+        config["connection"]["preset"] = json!("PC");
+        assert!(check_enhancements(&config, &said).is_none(), "still set for the emulator used before");
+        assert_eq!(touch_mode(&config), None);
+        let phone = json!({"connection": {"preset": "ADB", "config": "ARPS"}});
+        assert!(check_enhancements(&phone, &said).unwrap().2, "a phone's run ends");
     }
 
     #[test]

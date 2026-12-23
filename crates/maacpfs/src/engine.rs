@@ -1,6 +1,7 @@
 //! One run, seen from the server: start a worker, follow it, pause it, stop it (SPEC 3.2).
 
 use std::{
+    collections::HashMap,
     io,
     path::{Path, PathBuf},
     process::Stdio,
@@ -478,13 +479,46 @@ async fn greet(stream: TcpStream, token: &str) -> Option<(Lines, OwnedWriteHalf)
     }
 }
 
+/// How many lines of one kind a program's output puts into the log.
+const SAME_OUTPUT: u32 = 3;
+
+/// Output that repeats itself with other numbers (MuMu's library writes two lines for every touch) is not for the log.
+#[derive(Default)]
+struct Repeats(HashMap<String, u32>);
+
+impl Repeats {
+    /// The line as it goes into the log: itself, once that more of its kind is left out, then nothing.
+    fn pass(&mut self, text: String) -> Option<String> {
+        let mut kind = String::new();
+        for char in text.chars().take(120) {
+            match char {
+                '0'..='9' if kind.ends_with('#') => {}
+                '0'..='9' => kind.push('#'),
+                _ => kind.push(char),
+            }
+        }
+        if self.0.len() > 1000 {
+            self.0.clear();
+        }
+        let count = self.0.entry(kind).or_default();
+        *count = count.saturating_add(1);
+        match *count {
+            ..=SAME_OUTPUT => Some(text),
+            count if count == SAME_OUTPUT + 1 => Some(format!("more output of this kind is left out: {}", text.chars().take(60).collect::<String>())),
+            _ => None,
+        }
+    }
+}
+
 /// What the worker or MaaCore prints, a log line each.
 async fn read_output(stream: impl AsyncRead + Unpin, output: mpsc::UnboundedSender<Line>) {
     let mut reader = BufReader::new(stream);
-    let mut raw = Vec::new();
+    let (mut raw, mut repeats) = (Vec::new(), Repeats::default());
     while matches!(reader.read_until(b'\n', &mut raw).await, Ok(1..)) {
         let text = plain(&String::from_utf8_lossy(&raw));
-        if !text.is_empty() {
+        if !text.is_empty()
+            && let Some(text) = repeats.pass(text)
+        {
             let _ = output.send(Line::info(text));
         }
         raw.clear();
@@ -529,6 +563,14 @@ mod tests {
     #[test]
     fn output_loses_colours_and_control_characters() {
         assert_eq!(plain("\u{1b}[31mred\u{1b}[0m\tand\u{7} more \r\n"), "red\tand more");
+    }
+
+    #[test]
+    fn output_that_repeats_itself_is_left_out() {
+        let mut repeats = Repeats::default();
+        let lines: Vec<String> = (0..500).filter_map(|n| repeats.pass(format!("x: {n}, y: {}, width: 1280", n * 7 + 5))).collect();
+        assert_eq!(lines, ["x: 0, y: 5, width: 1280", "x: 1, y: 12, width: 1280", "x: 2, y: 19, width: 1280", "more output of this kind is left out: x: 3, y: 26, width: 1280"]);
+        assert_eq!(repeats.pass("something else 4".into()).as_deref(), Some("something else 4"));
     }
 
     #[test]

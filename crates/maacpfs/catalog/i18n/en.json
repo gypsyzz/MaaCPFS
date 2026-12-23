@@ -631,6 +631,7 @@
   "toolbox.recruit_tip": "Open the Tags of a recruitment slot in the game first.\nIt recognises and selects the tags but never confirms the recruitment; it has nothing to do with the Auto Recruit task.",
   "toolbox.operbox_tip": "Recognises the operators you own with their elite phase, level and potential.\nOperators marked as Special Focus may be recognised wrongly.",
   "toolbox.depot_tip": "Recognises how many materials the depot has. The stock shown beside the stages of Combat comes from here; drops and crafts change it afterwards.",
+  "toolbox.not_on_pc": "The PC client's pages differ from the mobile game's: MAA cannot recognise operators and the depot there yet, which 库存合成 (Stock Crafting) needs as well. Use an emulator for it.",
   "toolbox.start": "Start",
   "toolbox.result": "Result",
   "toolbox.no_combination": "No tag combination was found.",
