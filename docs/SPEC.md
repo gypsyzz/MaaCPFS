@@ -267,7 +267,7 @@ The rule that the game is never started by itself stays: an emulator or containe
 | 自动战斗: 作业 by code from prts.plus, 肉鸽 and the other modes with shared settings | unchanged |
 | 牛杂: shops, 自动提升潜能, 干员培养, 缺口材料合成, event entries | unchanged |
 | 库存合成, 合成数量, 双芯片 and their operator rules | on every system with the patched MaaCore; greyed with MAA's own (section 9) |
-| Screenshot, taps, swipes, 返回键, 仅查看, 暂停 / 继续 | unchanged on adb devices; tap only on PlayCover and the Windows client (5.4) |
+| Screenshot, taps, swipes, 返回键, 仅查看, 暂停任务 / 继续任务 | unchanged on adb devices; tap only on PlayCover and the Windows client (5.4) |
 | Log, 清空, event stream | unchanged; the lines are written from callbacks |
 | Depot stock, drops, 招聘许可, next base plan, longer waits | unchanged for the user; simpler inside (3.3) |
 | 账号切换, client types, GPU OCR | unchanged |

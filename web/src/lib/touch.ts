@@ -1,5 +1,5 @@
 // Touch input on the screenshot (DESIGN 9.3): where a pointer lands on the picture, what a gesture sends, and when
-// nothing may be sent; and the panel's 暂停 / 继续 button (9.8). No DOM here; the tests run it without a browser.
+// nothing may be sent; and the panel's 暂停任务 / 继续任务 button (9.8). No DOM here; the tests run it without a browser.
 
 export const MOVE_SLOP_PX = 8; // displayed pixels a press may move and still be a tap or a long press
 export const LONG_PRESS_MS = 500; // held this long without moving: a long press
@@ -42,7 +42,7 @@ export function runBlocks(run) {
   return Boolean(run && run.state && run.state !== "idle" && run.kind !== "update" && run.paused !== true);
 }
 
-// The 暂停 / 继续 button shows while a task runs (an update is never paused), paused or not.
+// The 暂停任务 / 继续任务 button shows while a task runs (an update is never paused), paused or not.
 export function pauseShown(run) {
   return Boolean(run && run.state === "running" && run.kind !== "update");
 }

@@ -6,7 +6,7 @@
   // With touch input allowed by the server (`touch` in /api/state) and 仅查看 unticked, the picture also taps, swipes
   // and long-presses the device and a Back button sends the back key (DESIGN 9.3, rules in lib/touch.ts). 仅查看 is
   // ticked by default; then the picture is only a picture and the Back button is hidden. While a task runs nothing is
-  // sent, unless it is paused: the 暂停 / 继续 button of the head row (9.8) shows while a task runs, whatever the two say.
+  // sent, unless it is paused: the 暂停任务 / 继续任务 button of the head row (9.8) shows while a task runs, whatever the two say.
   //
   // The head row keeps one height and never wraps, and the hint sits in it, so the picture never moves because of a
   // hint. Short of room, the space between the controls shrinks, then the title's text goes (the toggle keeps its name);
@@ -27,6 +27,7 @@
   const STORAGE_KEY = storageKey("maa-webui.screenshot");
   const AFTER_ACTION_MS = [400, 1000]; // new pictures after an action: the game animates
   const FIT_STEPS = ["tight", "tighter", "no-title"]; // what the head row gives up when short of room, in order
+  const FIT_LAST = "back-icon"; // and only when its controls still do not fit: a paused run in English in a small window
 
   let {active = false}: {active?: boolean} = $props();
 
@@ -75,7 +76,7 @@
   const blocked = $derived(runBlocks(runState.run));
   const hintText = $derived(hint.key ? t(hint.key) : hint.text || "");
 
-  // 暂停 / 继续 (DESIGN 9.8): 暂停 while a task runs, 继续 with the time left while it is paused, counted down here every
+  // 暂停任务 / 继续任务 (DESIGN 9.8): 暂停 while a task runs, 继续 with the time left while it is paused, counted down here every
   // second from `resume_in`, on the page's own clock.
   let pauseRun: Run | null = null;
   let pauseDeadline: number | null = $state(null);
@@ -226,10 +227,10 @@
 
   // The row never grows or wraps. While it would overflow, or a hint would be cut, one step more of FIT_STEPS (app.css):
   // less space, less still, then no title text (the toggle keeps it as its name). A hint that still does not fit in
-  // two lines is cut, its full text in the tooltip.
+  // two lines is cut, its full text in the tooltip; only controls that do not fit take the text of 返回键 too (FIT_LAST).
   function fit() {
     if (!head) return;
-    head.classList.remove(...FIT_STEPS);
+    head.classList.remove(...FIT_STEPS, FIT_LAST);
     if (!head.clientWidth) return; // not shown (设置): measured again when it is
     const hintEl = head.querySelector(".shot-hint") as HTMLElement;
     // Two lines measure 28 px plus a pixel of the glyphs; a hidden hint measures 0.
@@ -238,6 +239,7 @@
       if (!short()) return;
       head.classList.add(step);
     }
+    if (head.scrollWidth > head.clientWidth) head.classList.add(FIT_LAST);
   }
 
   // Every text of the hint, also an error: the full text is its tooltip, since two lines may cut it.

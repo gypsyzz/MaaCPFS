@@ -1883,7 +1883,7 @@ p.field-drops .drop-part {
   }
 }
 
-/* The head row: toggle, 暂停 / 继续, the hint in the free width, 返回键, 仅查看, refresh. Its height never changes and it
+/* The head row: toggle, 暂停任务 / 继续任务, the hint in the free width, 返回键, 仅查看, refresh. Its height never changes and it
    never wraps, so neither does the picture's place: the hint has at most two lines, within the height of the refresh
    button. */
 .shot-head {
@@ -1947,7 +1947,7 @@ p.field-drops .drop-part {
 
 /* Short of room, when the row would overflow or a hint would be cut (shot.js, fit), in this order: less space around
    and inside the controls, less still, then the title's text is hidden whole, never cut (it stays the toggle's name).
-   Only then is a hint cut to two lines. 返回键 keeps its ◁ and its text. */
+   Only then is a hint cut to two lines. 返回键 keeps its ◁, and its text unless the controls still do not fit. */
 .shot-head.tight {
   gap: 4px;
   padding-left: 8px;
@@ -1977,7 +1977,8 @@ p.field-drops .drop-part {
   padding-right: 6px;
 }
 
-.shot-head.no-title .shot-toggle .panel-title {
+.shot-head.no-title .shot-toggle .panel-title,
+.shot-head.back-icon .shot-back > span {
   position: absolute;
   width: 1px;
   height: 1px;
