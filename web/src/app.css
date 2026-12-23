@@ -792,8 +792,10 @@ textarea.input {
 
 /* Segmented control (常规设置 / 高级设置 like the GUI) ---------------------------------------------------------------- */
 
+/* Never lower than its buttons: beside a long form in a low window the column would shrink it and cut their text. */
 .segmented {
   display: flex;
+  flex: none;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius);
   overflow: hidden;
