@@ -142,7 +142,17 @@ impl Library {
             // The folder of the library instead of the folder of this program, for the libraries MaaCore needs.
             unsafe { windows::Library::load_with_flags(file, windows::LOAD_WITH_ALTERED_SEARCH_PATH) }.map_err(|error| Error::Load(error.to_string()))?.into()
         };
-        #[cfg(not(windows))]
+        // MaaCore's libraries first look among themselves for what they call. The app's window brings the system's libjpeg
+        // into this program, and MaaCore's OpenCV, which has its own of another version, would call into that one: every
+        // battle ended with a crash when MaaCore saved the picture of its map (seen 2026-12-23).
+        #[cfg(all(target_os = "linux", target_env = "gnu"))]
+        let library: DynLibrary = {
+            use libloading::os::unix;
+            const RTLD_DEEPBIND: std::ffi::c_int = 8;
+            // SAFETY: as below.
+            unsafe { unix::Library::open(Some(file), unix::RTLD_NOW | unix::RTLD_LOCAL | RTLD_DEEPBIND) }.map_err(|error| Error::Load(error.to_string()))?.into()
+        };
+        #[cfg(not(any(windows, all(target_os = "linux", target_env = "gnu"))))]
         let library = unsafe { DynLibrary::new(file) }.map_err(|error| Error::Load(error.to_string()))?;
 
         let functions = unsafe { Functions::find(&library) }?;
