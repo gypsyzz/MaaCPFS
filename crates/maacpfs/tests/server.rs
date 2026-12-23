@@ -565,7 +565,7 @@ fn what_cannot_start() {
     server.install_fake();
     let today = render::game_day(jiff::Timestamp::now(), "Official").weekday().to_monday_one_offset();
     let other = if today == 7 { 1 } else { today + 1 };
-    server.set_list(&slug, json!([{"type": "Fight", "weekdays": [other]}, {"type": "Custom", "name": "空", "params": {"task_names": []}, "enabled": false}]));
+    server.set_list(&slug, json!([{"type": "Fight", "weekdays": [other]}, {"type": "StockCraft", "weekdays": [other], "params": {"gold": true}}, {"type": "Custom", "name": "空", "params": {"task_names": []}, "enabled": false}]));
     let nothing = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"}));
     assert_eq!((nothing.status, nothing.body["field"].clone(), nothing.body["weekday"].clone()), (400, json!("weekdays"), json!(today)));
     let list = server.set_list(&slug, json!([{"type": "Custom", "name": "空", "params": {"task_names": []}}]));
