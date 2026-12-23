@@ -18,6 +18,8 @@ export interface Field {
   placeholder?: any;
   show_if?: any;
   beside?: string;
+  // A tick box: what is asked before it is ticked.
+  ask?: any;
   from?: string;
   [key: string]: any;
 }

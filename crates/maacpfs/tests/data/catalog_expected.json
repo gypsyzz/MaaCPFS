@@ -51,6 +51,10 @@
        "zh": "若不存在免费单抽，则不会抽取",
        "en": "If there is no free single pull, it will be skipped"
       },
+      "ask": {
+       "zh": "该功能属于危险功能，可能会造成误抽。\n按下「确认」键即视为你了解并愿意承担可能出现的风险。",
+       "en": "It's a dangerous feature and may result in a mis-pull.\nBy pressing “Confirm”, you understand and are willing to accept the possible risks."
+      },
       "tab": "general",
       "default": false,
       "omit": "never"
