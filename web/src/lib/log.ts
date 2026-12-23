@@ -52,6 +52,7 @@ export class LogStore {
   onToolbox: Handler = null;
   onSetupHint: Handler = null;
   onPower: Handler = null;
+  onTimerSoon: ((notice: any) => void) | null = null;
   onWebui: Handler = null;
   onVersions: Handler = null;
 
@@ -100,6 +101,8 @@ export class LogStore {
     source.addEventListener("setup_hint", () => this.onSetupHint && this.onSetupHint());
     // 睡眠 or 关机 is about to follow a list, or no longer.
     source.addEventListener("power", () => this.onPower && this.onPower());
+    // A timer starts in a few minutes (`timers.notify`): its number, time and the minutes.
+    source.addEventListener("timer_soon", (event) => this.onTimerSoon && this.onTimerSoon(parse((event as MessageEvent).data)));
     // The label of the top row may have changed: a new release, a failed automatic MAA update (DESIGN 13, 10).
     source.addEventListener("webui", () => this.onWebui && this.onWebui());
     // The MAA installation has changed (an update here or for another profile): versions to load again (DESIGN 10).

@@ -110,7 +110,7 @@ pub enum Mend {
 pub fn mends(config: &Value) -> Vec<Mend> {
     let connection = &config["connection"];
     let mut steps = Vec::new();
-    if is_network_address(&stored_address(config)) {
+    if is_network_address(&address_of(config)) {
         steps.push(Mend::Reconnect);
     }
     steps.extend((connection["adb_restart"] == true).then_some(Mend::RestartServer));
@@ -171,9 +171,9 @@ pub fn adb_for(config: &Value) -> Option<std::path::PathBuf> {
     }
 }
 
-/// The address in the settings, as it is.
-pub fn stored_address(config: &Value) -> String {
-    config["connection"]["address"].as_str().unwrap_or_default().trim().to_owned()
+/// The address in the settings, as it is; that of MuMu on ARM as its running instance has it now.
+pub fn address_of(config: &Value) -> String {
+    super::emulator::current_address(config)
 }
 
 /// adb found, then `adb connect` (network addresses), the device's state, `sys.boot_completed`; stops at the first

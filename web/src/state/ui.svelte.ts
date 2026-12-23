@@ -107,3 +107,14 @@ export function setSaveState(doc: string, state: SaveState) {
   clearTimeout(saveTimer);
   if (shown === "saved") saveTimer = setTimeout(() => (saveIndicator.visible = false), 2500);
 }
+
+// What is typed into pasteDialog, and what is wrong with it.
+export interface Pasted {
+  text: string;
+  error: string;
+}
+
+export function pasted(): Pasted {
+  const typed: Pasted = $state({text: "", error: ""});
+  return typed;
+}

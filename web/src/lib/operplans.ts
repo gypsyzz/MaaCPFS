@@ -100,6 +100,37 @@ export function newPlan(op) {
   return buildPlan({role: op.role, name: op.name}, {elite: limits.elite, skill_level: limits.skills ? 7 : 0, mastery: [0, 1, 2].map((index) => (index < limits.mastery ? 3 : 0))});
 }
 
+// Where the GUI links to: 明日方舟工具箱, whose 导出到 MAA puts a plan on the clipboard.
+export const ONLINE_EDITOR = "https://arkntools.app/#/material";
+
+// 从剪贴板读取: the plans in a copied text, a JSON list of `{role, name, elite, skill_level, skill_mastery}`; null when
+// it is none. As the GUI does, a name may be the Chinese or the English one, a missing class is the operator's, and
+// `skill_mastery` may be shorter than three. What cannot be used is left out and named in `left`.
+export function readCopied(text, operators) {
+  let list;
+  try {
+    list = JSON.parse(String(text).trim());
+  } catch {
+    return null;
+  }
+  if (!Array.isArray(list) || !list.length || !list.every((item) => isObject(item) && typeof item.name === "string")) return null;
+  const plans: any[] = [];
+  const left: string[] = [];
+  for (const item of list) {
+    const role = own(item, "role") ? roleOf(item.role) : "Unknown";
+    const op = (operators || []).find((one) => (one.name === item.name || one.name_en === item.name) && (role === "Unknown" || one.role === role));
+    // 0 stands for a goal that is not set, there as here.
+    const copied: Record<string, any> = {name: item.name};
+    if (item.elite) copied.elite = item.elite;
+    if (item.skill_level && item.skill_level !== 1) copied.skill_level = item.skill_level;
+    if (Array.isArray(item.skill_mastery)) copied.skill_mastery = [0, 1, 2].map((index) => item.skill_mastery[index] ?? 0);
+    const goals = readGoals(copied);
+    if (op && goals && (goals.elite || goals.skill_level || goals.mastery.some((level) => level > 0))) plans.push(buildPlan({role: op.role, name: op.name}, goals));
+    else left.push(item.name);
+  }
+  return {plans, left};
+}
+
 export function goalValue(entry, goal) {
   if (goal === "elite" || goal === "skill_level") return entry.goals[goal];
   return entry.goals.mastery[Number(goal.slice(1)) - 1];

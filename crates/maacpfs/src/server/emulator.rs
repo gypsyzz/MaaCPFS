@@ -1,4 +1,4 @@
-//! Windows emulators (SPEC 5.2, 5.3), after MAA's GUI at v6.23.5 (`WinAdapter.cs`, `EmulatorHelper.cs`, the
+//! Windows emulators (SPEC 5.2, 5.3), after MAA's GUI at v6.23.5 (`WinAdapter.cs`, `MuMuArmConnection.cs`, `EmulatorHelper.cs`, the
 //! connection extras of `MuMu12Extra.cs` and `LDPlayerExtra.cs`, the addresses of `ConnectSettingsUserControlModel.cs`):
 //! which emulator runs and where its adb is, its usual addresses, the instance number an address stands for, the
 //! screenshot extras MaaCore takes for MuMu and LDPlayer, and how each emulator is stopped. The tables and rules are
@@ -16,11 +16,15 @@ pub enum Emulator {
     LDPlayer,
     Nox,
     MuMu,
+    /// MuMu for Windows on ARM, another program than MuMu 12.
+    MuMuArm,
     MEmu,
+    /// 应用宝.
+    Androws,
 }
 
 impl Emulator {
-    pub const ALL: [Self; 5] = [Self::BlueStacks, Self::LDPlayer, Self::Nox, Self::MuMu, Self::MEmu];
+    pub const ALL: [Self; 7] = [Self::BlueStacks, Self::LDPlayer, Self::Nox, Self::MuMu, Self::MuMuArm, Self::MEmu, Self::Androws];
 
     /// The name the page shows.
     pub fn name(self) -> &'static str {
@@ -29,7 +33,9 @@ impl Emulator {
             Self::LDPlayer => "LDPlayer",
             Self::Nox => "Nox",
             Self::MuMu => "MuMu",
+            Self::MuMuArm => "MuMu (ARM)",
             Self::MEmu => "MEmu",
+            Self::Androws => "Androws",
         }
     }
 
@@ -40,7 +46,9 @@ impl Emulator {
             Self::LDPlayer => "LDPlayer",
             Self::Nox => "Nox",
             Self::MuMu => "MuMuEmulator12",
+            Self::MuMuArm => "MuMuArm",
             Self::MEmu => "XYAZ",
+            Self::Androws => "Androws",
         }
     }
 
@@ -48,14 +56,16 @@ impl Emulator {
         Self::ALL.into_iter().find(|emulator| emulator.config() == config)
     }
 
-    /// Its processes, by name without `.exe`.
+    /// Its processes, by name without `.exe`; Androws is found by its installation (`running`).
     fn processes(self) -> &'static [&'static str] {
         match self {
             Self::BlueStacks => &["HD-Player"],
             Self::LDPlayer => &["dnplayer"],
             Self::Nox => &["Nox"],
             Self::MuMu => &["MuMuPlayer", "MuMuNxDevice"],
+            Self::MuMuArm => &["nemux-shell-winui"],
             Self::MEmu => &["MEmu"],
+            Self::Androws => &[],
         }
     }
 
@@ -69,7 +79,7 @@ impl Emulator {
     fn adb_places(self) -> &'static [&'static str] {
         match self {
             Self::BlueStacks => &["HD-Adb.exe", "Engine/ProgramFiles/HD-Adb.exe"],
-            Self::LDPlayer | Self::MEmu => &["adb.exe"],
+            Self::LDPlayer | Self::MEmu | Self::MuMuArm | Self::Androws => &["adb.exe"],
             Self::Nox => &["nox_adb.exe"],
             Self::MuMu => &["../../../nx_main/adb.exe", "../vmonitor/bin/adb_server.exe", "../../MuMu/emulator/nemu/vmonitor/bin/adb_server.exe", "adb.exe"],
         }
@@ -81,7 +91,7 @@ impl Emulator {
         self.adb_places().iter().map(|place| lexical(&folder.join(place))).find(|path| path.is_file())
     }
 
-    /// The addresses its instances usually have, the first instance first.
+    /// The addresses its instances usually have, the first instance first; MuMu's on ARM have none, each says its own.
     pub fn addresses(self) -> &'static [&'static str] {
         match self {
             Self::BlueStacks => &["127.0.0.1:5555", "127.0.0.1:5556", "127.0.0.1:5565", "127.0.0.1:5575", "127.0.0.1:5585", "127.0.0.1:5595", "127.0.0.1:5554"],
@@ -89,19 +99,21 @@ impl Emulator {
             Self::LDPlayer => &["emulator-5554", "emulator-5556", "emulator-5558", "emulator-5560", "127.0.0.1:5555", "127.0.0.1:5557", "127.0.0.1:5559", "127.0.0.1:5561"],
             Self::Nox => &["127.0.0.1:62001", "127.0.0.1:59865"],
             Self::MEmu => &["127.0.0.1:21503"],
+            Self::Androws => &["127.0.0.1:5555"],
+            Self::MuMuArm => &[],
         }
     }
 
     /// Of the addresses adb lists, the kind this emulator goes by: one instance is often there twice, MuMu's as
     /// `127.0.0.1:16384` and as `emulator-5554` (seen 2026-12-22). All of them when none is of that kind.
     pub fn own_kind(self, ready: Vec<String>) -> Vec<String> {
-        let serial = self.addresses()[0].starts_with("emulator-");
+        let serial = self.addresses().first().is_some_and(|address| address.starts_with("emulator-"));
         let (own, other): (Vec<_>, Vec<_>) = ready.into_iter().partition(|address| address.starts_with("emulator-") == serial);
         if own.is_empty() { other } else { own }
     }
 
     /// The instance an address stands for, as MAA's GUI works it out; none for BlueStacks, which is stopped by its
-    /// window.
+    /// window, and for those without a console of their own.
     pub fn index(self, address: &str) -> Option<u32> {
         let port = |text: &str| text.parse::<u32>().ok();
         let tcp = address.rsplit_once(':').and_then(|(_, text)| port(text));
@@ -129,7 +141,7 @@ impl Emulator {
                 _ => None,
             },
             Self::MEmu => tcp.filter(|port| *port >= 21503).map(|port| (port - 21503) / 10),
-            Self::BlueStacks => None,
+            Self::BlueStacks | Self::MuMuArm | Self::Androws => None,
         }
     }
 
@@ -145,7 +157,7 @@ impl Emulator {
             Self::LDPlayer => (vec![folder.join("ldconsole.exe")], vec!["quit".into(), "--index".into(), index.to_string()]),
             Self::Nox => (vec![folder.join("NoxConsole.exe")], vec!["quit".into(), format!("-index:{index}")]),
             Self::MEmu => (vec![folder.join("memuc.exe")], vec!["stop".into(), "-i".into(), index.to_string()]),
-            Self::BlueStacks => return None,
+            Self::BlueStacks | Self::MuMuArm | Self::Androws => return None,
         };
         Some((places.iter().map(|place| lexical(place)).collect(), arguments))
     }
@@ -157,6 +169,36 @@ pub fn mumu_install(program: &Path) -> Option<PathBuf> {
     let shell = program.parent()?;
     let up = if program.file_name().is_some_and(|name| name.eq_ignore_ascii_case("MuMuNxDevice.exe")) { 3 } else { 1 };
     shell.ancestors().nth(up).map(Path::to_path_buf)
+}
+
+/// The adb address of a running MuMu on ARM: its command line names the instance (`--VmIndex 0`, quotes anywhere), whose
+/// `vms\vm0.madoa\misc\state.json` beside the program's folder has the address. It can change at every start.
+pub fn mumu_arm_address(program: &Path, command_line: &str) -> Option<String> {
+    let words: Vec<&str> = command_line.split(|c: char| c.is_whitespace() || c == '"').filter(|word| !word.is_empty()).collect();
+    let index: u32 = words.windows(2).find(|pair| pair[0] == "--VmIndex")?[1].parse().ok()?;
+    let state = program.parent()?.parent()?.join("vms").join(format!("vm{index}.madoa")).join("misc").join("state.json");
+    let state: Value = serde_json::from_slice(&std::fs::read(state).ok()?).ok()?;
+    let host: std::net::IpAddr = state["AdbHost"].as_str()?.parse().ok()?;
+    let port = state["AdbPort"].as_u64().and_then(|port| u16::try_from(port).ok()).filter(|port| *port > 0)?;
+    (!host.is_unspecified()).then(|| std::net::SocketAddr::new(host, port).to_string())
+}
+
+/// The address to use now: for MuMu on ARM the one of the running instance, as MAA's GUI looks it up before every
+/// connection; the stored one when it is among several, or when none of them can be told.
+fn address_now(stored: &str, running: &[String]) -> String {
+    match running {
+        [only] => only.clone(),
+        _ => stored.to_owned(),
+    }
+}
+
+/// The address in the settings; that of MuMu on ARM as it is now.
+pub fn current_address(config: &Value) -> String {
+    let stored = config["connection"]["address"].as_str().unwrap_or_default().trim();
+    if Emulator::from_config(adb_config(config)) != Some(Emulator::MuMuArm) {
+        return stored.to_owned();
+    }
+    address_now(stored, &running().into_iter().filter_map(|found| found.address).collect::<Vec<_>>())
 }
 
 /// A path with `.` and `..` worked out, without asking the file system.
@@ -479,7 +521,8 @@ pub fn is_here(config: &Value) -> bool {
     let emulator = emulator_of(config).filter(|_| !cfg!(target_os = "macos"));
     let program = config["emulator"]["program"].as_str().is_some_and(|program| !program.trim().is_empty());
     let bridged = emulator == Some(Emulator::MuMu) && config["emulator"]["mumu_bridge"] == true;
-    (emulator.is_some() || program) && (bridged || is_emulator_address(config["connection"]["address"].as_str().unwrap_or_default().trim()))
+    // MuMu on ARM too, and it runs on no other machine than this one.
+    (emulator.is_some() || program) && (bridged || emulator == Some(Emulator::MuMuArm) || is_emulator_address(config["connection"]["address"].as_str().unwrap_or_default().trim()))
 }
 
 /// The arguments the program is started with: those of the settings; without any, MuMu's own program gets the instance
@@ -509,13 +552,14 @@ const BOOT_POLL: std::time::Duration = std::time::Duration::from_secs(3);
 /// with its arguments, and the run waits until Android has booted, at most `wait_seconds`. Stopped runs stop waiting.
 pub async fn prepare(profile: &super::profile::Profile, config: &Value) -> Result<(), super::container::Failure> {
     use super::{container::Failure, container::until, log::Level};
-    let (adb, address) = (super::device::adb_for(config), super::device::stored_address(config));
-    let Some(adb) = adb else {
+    // Asked for each time: MuMu on ARM gets its address while it starts.
+    let address = || super::device::address_of(config);
+    let Some(adb) = super::device::adb_for(config) else {
         return Err(Failure::Failed("adb not found; set the connection's adb path".into()));
     };
     // One that is being closed after the run before is waited for, then started again.
     let _lock = until(profile, profile.container_lock.lock()).await?;
-    if until(profile, super::container::booted(&adb, &address)).await? {
+    if until(profile, super::container::booted(&adb, &address())).await? {
         profile.say(Level::Info, "emulator: running and booted");
         return Ok(());
     }
@@ -532,7 +576,7 @@ pub async fn prepare(profile: &super::profile::Profile, config: &Value) -> Resul
     let wait = config["emulator"]["wait_seconds"].as_u64().unwrap_or(120);
     profile.say(Level::Info, &format!("emulator: waiting for Android to boot (at most {wait} s)"));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(wait);
-    while !until(profile, super::container::booted(&adb, &address)).await? {
+    while !until(profile, super::container::booted(&adb, &address())).await? {
         if std::time::Instant::now() >= deadline {
             return Err(Failure::Failed(format!("Android did not finish booting within {wait} s")));
         }
@@ -546,7 +590,7 @@ pub async fn prepare(profile: &super::profile::Profile, config: &Value) -> Resul
 /// LDPlayer, Nox, MEmu); BlueStacks and the rest by asking their window to close; else the process that listens on the
 /// address's port is ended, as MAA's GUI does.
 pub async fn stop(config: &Value) -> Result<Option<String>, String> {
-    let address = super::device::stored_address(config);
+    let address = super::device::address_of(config);
     if let Some(adb) = super::device::adb_for(config)
         && super::device::is_network_address(&address)
     {
@@ -597,6 +641,8 @@ pub struct Found {
     pub emulator: Emulator,
     pub program: PathBuf,
     pub adb: Option<PathBuf>,
+    /// The address the instance itself names (MuMu on ARM).
+    pub address: Option<String>,
 }
 
 impl Found {
@@ -610,15 +656,20 @@ impl Found {
     }
 }
 
-/// The emulators running now, one entry per program and adb (several instances share both).
+/// The emulators running now, one entry per program and adb (several instances share both), and Androws when it is
+/// installed: it runs as administrator, so its process does not say where its adb is.
 pub fn running() -> Vec<Found> {
     let mut found: Vec<Found> = Vec::new();
-    for (_, name, program) in system::processes() {
+    for (pid, name, program) in system::processes() {
         let (Some(emulator), Some(program)) = (Emulator::from_process(&name), program) else { continue };
         let adb = emulator.adb_beside(&program);
-        if !found.iter().any(|other| other.emulator == emulator && other.program == program) {
-            found.push(Found { emulator, program, adb });
+        let address = if emulator == Emulator::MuMuArm { system::command_line(pid).and_then(|line| mumu_arm_address(&program, &line)) } else { None };
+        if !found.iter().any(|other| other.emulator == emulator && other.program == program && other.address == address) {
+            found.push(Found { emulator, program, adb, address });
         }
+    }
+    if let Some(adb) = system::androws_adb() {
+        found.push(Found { emulator: Emulator::Androws, program: adb.clone(), adb: Some(adb), address: None });
     }
     found
 }
@@ -681,6 +732,50 @@ mod system {
             }
         }
         list
+    }
+
+    /// How a process was started: its command line, with the rights of `program_of`.
+    pub fn command_line(pid: u32) -> Option<String> {
+        use windows_sys::{
+            Wdk::System::Threading::{NtQueryInformationProcess, ProcessCommandLineInformation},
+            Win32::Foundation::UNICODE_STRING,
+        };
+        unsafe {
+            let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
+            if process.is_null() {
+                return None;
+            }
+            // A UNICODE_STRING, its text behind it; at most 64 KiB of text. `u64` for its alignment.
+            let mut buffer = vec![0u64; (65536 + 64) / 8];
+            let mut size = 0u32;
+            let status = NtQueryInformationProcess(process, ProcessCommandLineInformation, buffer.as_mut_ptr().cast(), size_of_val(&buffer[..]) as u32, &mut size);
+            CloseHandle(process);
+            if status < 0 {
+                return None;
+            }
+            let line = &*buffer.as_ptr().cast::<UNICODE_STRING>();
+            if line.Buffer.is_null() {
+                return None;
+            }
+            Some(String::from_utf16_lossy(std::slice::from_raw_parts(line.Buffer, line.Length as usize / 2)))
+        }
+    }
+
+    /// The adb of 应用宝 where its installation says it is.
+    pub fn androws_adb() -> Option<PathBuf> {
+        let folder = PathBuf::from(machine_text(r"SOFTWARE\Tencent\Androws", "InstallPath")?);
+        let adb = folder.join("Application").join(machine_text(r"SOFTWARE\Tencent\Androws\Androws", "Version")?).join("adb.exe");
+        adb.is_file().then_some(adb)
+    }
+
+    /// A text of the machine's registry; None when it is missing or empty.
+    fn machine_text(key: &str, name: &str) -> Option<String> {
+        use windows_sys::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW};
+        let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let mut buffer = vec![0u16; 1024];
+        let mut size = size_of_val(&buffer[..]) as u32;
+        let answer = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, wide(key).as_ptr(), wide(name).as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), buffer.as_mut_ptr().cast(), &mut size) };
+        (answer == 0).then(|| text(&buffer)).filter(|text| !text.is_empty())
     }
 
     /// Ends every process of this program.
@@ -794,6 +889,14 @@ mod system {
 mod system {
     use std::path::PathBuf;
 
+    pub fn command_line(_pid: u32) -> Option<String> {
+        None
+    }
+
+    pub fn androws_adb() -> Option<PathBuf> {
+        None
+    }
+
     pub fn processes() -> Vec<(u32, String, Option<PathBuf>)> {
         Vec::new()
     }
@@ -845,6 +948,37 @@ mod tests {
         assert_eq!(Emulator::from_process("explorer.exe"), None);
         assert_eq!(Emulator::from_config("XYAZ"), Some(Emulator::MEmu));
         assert_eq!(Emulator::from_config("General"), None);
+        assert_eq!((Emulator::from_process("nemux-shell-winui.exe"), Emulator::from_config("Androws")), (Some(Emulator::MuMuArm), Some(Emulator::Androws)));
+    }
+
+    #[test]
+    fn mumu_on_arm_says_its_address_itself() {
+        let folder = tempfile::tempdir().unwrap();
+        let program = folder.path().join("nx_main/nemux-shell-winui.exe");
+        let misc = folder.path().join("vms/vm2.madoa/misc");
+        std::fs::create_dir_all(&misc).unwrap();
+        let address = |state: Value, line: &str| {
+            std::fs::write(misc.join("state.json"), state.to_string()).unwrap();
+            mumu_arm_address(&program, line)
+        };
+        let good = json!({"AdbHost": "172.28.1.5", "AdbPort": 5555, "Other": true});
+        assert_eq!(address(good.clone(), "\"C:\\MuMu\\nemux-shell-winui.exe\" --VmIndex 2").as_deref(), Some("172.28.1.5:5555"));
+        assert_eq!(address(good.clone(), "nemux-shell-winui.exe \"--start --VmIndex 2\"").as_deref(), Some("172.28.1.5:5555"), "all of it in quotes");
+        assert_eq!(address(good.clone(), "nemux-shell-winui.exe --VmIndex 1"), None, "another instance's file is not read");
+        assert_eq!(address(good, "nemux-shell-winui.exe"), None);
+        assert_eq!(address(json!({"AdbHost": "::1", "AdbPort": 5555}), "x --VmIndex 2").as_deref(), Some("[::1]:5555"));
+        for bad in [json!({"AdbHost": "0.0.0.0", "AdbPort": 5555}), json!({"AdbHost": "172.28.1.5", "AdbPort": 0}), json!({"AdbHost": "172.28.1.5", "AdbPort": 70000}), json!({"AdbHost": "", "AdbPort": 5555}), json!([])] {
+            assert_eq!(address(bad.clone(), "x --VmIndex 2"), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_address_of_now() {
+        let list = |addresses: &[&str]| addresses.iter().map(|address| (*address).to_owned()).collect::<Vec<_>>();
+        assert_eq!(address_now("172.28.1.5:5555", &list(&["172.28.9.7:5555"])), "172.28.9.7:5555", "a new one since the last start");
+        assert_eq!(address_now("172.28.1.5:5555", &list(&["172.28.9.7:5555", "172.28.1.5:5555"])), "172.28.1.5:5555");
+        assert_eq!(address_now("172.28.1.5:5555", &[]), "172.28.1.5:5555");
+        assert_eq!(current_address(&json!({"connection": {"preset": "ADB", "config": "General", "address": " 127.0.0.1:5555 "}})), "127.0.0.1:5555");
     }
 
     #[test]
@@ -931,6 +1065,7 @@ mod tests {
         assert!(!is_here(&config("MuMuEmulator12", "192.168.1.20:5555", "D:\\MuMu\\MuMuNxMain.exe", false)), "adb over the network");
         assert!(is_here(&config("MuMuEmulator12", "192.168.1.20:5555", "", true)), "MuMu's bridge mode");
         assert!(!is_here(&config("LDPlayer", "192.168.1.20:5555", "", true)));
+        assert!(is_here(&config("MuMuArm", "172.28.1.5:5555", "", false)), "MuMu on ARM has a network of its own");
     }
 
     #[test]
@@ -939,6 +1074,7 @@ mod tests {
         assert_eq!(Emulator::MuMu.own_kind(ready(&["127.0.0.1:16384", "emulator-5554"])), ["127.0.0.1:16384"]);
         assert_eq!(Emulator::MuMu.own_kind(ready(&["emulator-5554"])), ["emulator-5554"]);
         assert_eq!(Emulator::LDPlayer.own_kind(ready(&["127.0.0.1:5555", "emulator-5554"])), ["emulator-5554"]);
+        assert_eq!(Emulator::Androws.own_kind(ready(&["127.0.0.1:5555", "emulator-5554"])), ["127.0.0.1:5555"]);
         let mut config = json!({"connection": {"address": "127.0.0.1:16416"}, "emulator": {"program": "C:\\MuMu\\nx_main\\MuMuNxMain.exe", "args": "", "mumu_bridge": false, "mumu_index": 4}});
         assert_eq!(start_arguments(&config), "-v 1");
         config["emulator"]["mumu_bridge"] = json!(true);

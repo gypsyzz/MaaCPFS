@@ -6,7 +6,7 @@ import assert from "./assert";
 import {test} from "vitest";
 
 import {initI18n} from "../src/lib/i18n.svelte";
-import {GOALS, entryName, findOperator, goalChoices, goalText, limitsOf, newPlan, operatorRows, planEntries, readPlan, roleOf, setGoal} from "../src/lib/operplans";
+import {GOALS, entryName, findOperator, goalChoices, goalText, limitsOf, newPlan, operatorRows, planEntries, readCopied, readPlan, roleOf, setGoal} from "../src/lib/operplans";
 import {matchRows} from "../src/lib/suggest";
 import {strings} from "./catalog";
 
@@ -218,4 +218,28 @@ test("operator search: GUI order, names in the page's language, shared names wit
   assert.equal(entryName(readPlan({role: "Sniper", name: "能天使"}, OPERATORS)), "Exusiai");
   assert.equal(goalText("m2", 1), "Mastery 1");
   initI18n(strings, "zh");
+});
+
+test("a copied plan: 明日方舟工具箱's list, by either name, what cannot be used named", () => {
+  const copied = [
+    {role: "Sniper", name: "能天使", elite: 2, skill_level: 7, skill_mastery: [0, 0, 3]},
+    {role: "Pioneer", name: "德克萨斯", skill_mastery: [0, 3]},
+    {name: "SilverAsh", elite: 1},
+    {role: "Medic", name: "双子", elite: 0, skill_level: 5, skill_mastery: [0, 0]},
+    {role: "Caster", name: "阿米娅", elite: 2},
+    {role: "Caster", name: "能天使", elite: 2},
+    {role: "Warrior", name: "杜宾", elite: 3},
+    {role: "Warrior", name: "杜宾", elite: 0, skill_level: 1},
+  ];
+  assert.deepEqual(readCopied(`\n${JSON.stringify(copied)} `, OPERATORS), {
+    plans: [
+      {role: "Sniper", name: "能天使", elite: 2, skill_level: 7, skill_mastery: [0, 0, 3]},
+      {role: "Pioneer", name: "德克萨斯", skill_mastery: [0, 3, 0]},
+      {role: "Warrior", name: "银灰", elite: 1},
+      {role: "Medic", name: "双子", skill_level: 5},
+    ],
+    left: ["阿米娅", "能天使", "杜宾", "杜宾"],
+  });
+  for (const plan of readCopied(JSON.stringify(copied), OPERATORS)!.plans) assert.equal(readPlan(plan, OPERATORS).note, null);
+  for (const text of ["", "陈", "{}", "[]", "[1]", '[{"elite": 2}]', '{"name": "陈"}']) assert.equal(readCopied(text, OPERATORS), null, text);
 });

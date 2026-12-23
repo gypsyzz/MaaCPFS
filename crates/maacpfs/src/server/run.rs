@@ -162,11 +162,11 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, mut start: 
         // The device first (DESIGN 9.2, 9.5): started and waited for while the run shows as starting.
         let prepared = match device {
             Some("waydroid") if !starts => {
-                config["connection"]["address"] = json!(app.waydroid.address(&device::stored_address(&config)).await);
+                config["connection"]["address"] = json!(app.waydroid.address(&device::address_of(&config)).await);
                 Ok(())
             }
             Some(_) if !starts => Ok(()),
-            Some("waydroid") => app.waydroid.prepare(&profile, device::adb_of(&config), &device::stored_address(&config)).await.map(|address| {
+            Some("waydroid") => app.waydroid.prepare(&profile, device::adb_of(&config), &device::address_of(&config)).await.map(|address| {
                 // Waydroid's own address when the settings have none.
                 config["connection"]["address"] = json!(address);
             }),
@@ -230,6 +230,12 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, mut start: 
         }
         if let Some(warning) = warning {
             profile.say(Level::Warn, &warning);
+        }
+        // MuMu on ARM may have another address than when it was chosen.
+        let address = device::address_of(&config);
+        if config["connection"]["address"].as_str().unwrap_or_default().trim() != address {
+            profile.say(Level::Info, &format!("the emulator's address is now {address}"));
+            config["connection"]["address"] = json!(address);
         }
         let mut plan = render::plan(&config, library, &context.installation, &folders, start.tasks, start.after, device::adb_for(&config));
         // The screenshot extras of MuMu and LDPlayer (Windows, SPEC 5.2); LDPlayer's asks for its instance's process.

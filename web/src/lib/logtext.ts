@@ -256,6 +256,7 @@ export const RULES: [string, string][] = [
   ["no console, window or process on port {port} found", "找不到它的控制台、窗口或端口 {port} 上的进程"],
   ["no window or process on port {port} found", "找不到它的窗口或端口 {port} 上的进程"],
   ["{address} is not an address of this machine", "{address} 不是本机的地址"],
+  ["the emulator's address is now {address}", "模拟器现在的地址是 {address}"],
   ["运行前启动容器 is off, so a run does not start it again; start it by hand or switch that on under Settings → Container", "｢运行前启动容器｣ 没有勾选，下次运行不会自动启动它；请手动启动，或在 ｢设置 - 容器｣ 中勾选"],
   ["the container setting was changed; now {what}", "容器设置已更改"],
 
@@ -263,6 +264,7 @@ export const RULES: [string, string][] = [
   ["timers switched on", "定时已启用"],
   ["timers switched off: timed runs do not start; starting by hand works as before", "定时已停用：定时任务不会开始，手动运行不受影响"],
   ["timer {at}: {rest:line}", "定时 {at}: {rest}"],
+  ["starts in {n} min", "{n} 分钟后开始"],
   ["dropped, timers are switched off", "已取消，定时已停用"],
   ["skipped, timers are switched off", "已跳过，定时已停用"],
   ["skipped, a run is active", "已跳过，有任务正在运行"],

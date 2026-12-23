@@ -1,6 +1,7 @@
 //! The timers (maa-webui's `scheduler.py`, DESIGN 4 and 12.4): eight times a day per profile, each start once per day
 //! and time (`fired` in `state.json`), the timer switch, `timers.force` (stop what runs, close the game first), and a
-//! timer that falls into an update waits for it, at most 30 minutes. One task serves every profile.
+//! timer that falls into an update waits for it, at most 30 minutes. A notice some minutes before (`timers.notify`), for
+//! the page and the app. One task serves every profile.
 
 use std::{sync::Arc, time::Duration};
 
@@ -91,7 +92,50 @@ fn updating_elsewhere(app: &App, profile: &Profile) -> bool {
     app.install.updating() && profile.run_info().kind != Some("update")
 }
 
-/// One step for every profile: a deferred timer, then the current slot.
+/// 定时执行前发送系统通知: a timer that comes up in `minutes`. The page shows it as it comes, the app by asking for it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Notice {
+    slot: String,
+    timer: usize,
+    time: String,
+    minutes: i64,
+}
+
+impl Notice {
+    /// The notice due this minute, as MAA's GUI has it: for the timer that starts `notify_minutes` from now.
+    fn due(config: &Value, now: &ZonedDateTime) -> Option<Self> {
+        let timers = &config["timers"];
+        let minutes = timers["notify_minutes"].as_i64().filter(|_| timers["notify"] == true)?;
+        let start = now.checked_add(minutes.minutes()).ok()?;
+        let time = start.strftime("%H:%M").to_string();
+        let timer = timers["items"].as_array()?.iter().position(|item| item["enabled"] == true && item["time"] == json!(time))? + 1;
+        Some(Self { slot: slot(start.date(), &time), timer, time, minutes })
+    }
+
+    /// `id`: the same for as long as it is the same timer of the same day.
+    pub fn to_json(&self) -> Value {
+        json!({"id": self.slot, "timer": self.timer, "time": self.time, "minutes": self.minutes})
+    }
+}
+
+/// The notice when it is due, once; gone when its time has come.
+fn tick_notice(profile: &Profile, config: &Value, now: &ZonedDateTime) {
+    let mut shown = profile.notice.lock().expect("notice lock");
+    if shown.as_ref().is_some_and(|notice| notice.slot <= slot(now.date(), &now.strftime("%H:%M").to_string())) {
+        *shown = None;
+    }
+    let Some(notice) = Notice::due(config, now) else { return };
+    // During a run the timer is skipped, unless it stops the run.
+    let starts = profile.is_idle() || config["timers"]["force"] == true;
+    if !starts || !profile.state.lock().expect("state lock").timers_enabled() || shown.as_ref().is_some_and(|shown| shown.slot == notice.slot) || fired(profile).contains(&notice.slot) {
+        return;
+    }
+    profile.say(Level::Info, &format!("timer {}: starts in {} min", notice.time, notice.minutes));
+    profile.emit("timer_soon", notice.to_json());
+    *shown = Some(notice);
+}
+
+/// One step for every profile: a deferred timer, then the notice of a later one, then the current slot.
 pub async fn tick(app: &Arc<App>, now: &ZonedDateTime) {
     for profile in app.listed() {
         tick_deferred(app, &profile, now).await;
@@ -102,6 +146,7 @@ pub async fn tick(app: &Arc<App>, now: &ZonedDateTime) {
 
 async fn tick_timer(app: &Arc<App>, profile: &Arc<Profile>, now: &ZonedDateTime) {
     let config = profile.store.lock().await.config().clone();
+    tick_notice(profile, &config, now);
     let hhmm = now.strftime("%H:%M").to_string();
     if !enabled_times(&config).contains(&hhmm) {
         return;
@@ -340,5 +385,19 @@ mod tests {
         assert_eq!(next_timer(&config, &[], true, &at("2026-12-22T15:50:30+08:00")).as_deref(), Some("2026-12-22T15:50:00+08:00"), "this minute, not fired yet");
         assert_eq!(next_timer(&config, &[], false, &now), None);
         assert_eq!(next_timer(&default_config(), &[], true, &now), None);
+    }
+
+    #[test]
+    fn a_notice_comes_its_minutes_before_the_timer() {
+        let mut config = default_config();
+        config["timers"]["items"][1] = json!({"enabled": false, "time": "00:03"});
+        config["timers"]["items"][2] = json!({"enabled": true, "time": "00:03"});
+        let now = at("2026-12-22T23:58:40+08:00");
+        assert_eq!(Notice::due(&config, &now), None, "off by default");
+        config["timers"]["notify"] = json!(true);
+        assert_eq!(Notice::due(&config, &now).unwrap().to_json(), json!({"id": "2026-12-23T00:03", "timer": 3, "time": "00:03", "minutes": 5}), "over midnight, the one that is on");
+        assert_eq!(Notice::due(&config, &at("2026-12-22T23:57:59+08:00")), None);
+        config["timers"]["notify_minutes"] = json!(1439);
+        assert_eq!(Notice::due(&config, &at("2026-12-22T00:04:00+08:00")).unwrap().slot, "2026-12-23T00:03");
     }
 }

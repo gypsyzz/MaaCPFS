@@ -33,6 +33,8 @@ const RUN_LIMIT_MINUTES: (i64, i64) = (1, 11451);
 pub const UI_LANGS: &[&str] = &["zh", "en"];
 pub const UI_THEMES: &[&str] = &["system", "light", "dark"];
 pub const UPDATE_INTERVAL_HOURS: (i64, i64) = (1, 168);
+/// How long before a timer its notice comes, as in MAA's GUI.
+pub const NOTIFY_MINUTES: (i64, i64) = (1, 1439);
 /// 截图刷新间隔 of the page's screenshot panel.
 pub const SHOT_INTERVAL_SECONDS: (i64, i64) = (1, 60);
 /// The GUI's default list, seeded on first start: type and whether it is ticked.
@@ -43,7 +45,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
     ("connection", &["preset", "adb_path", "address", "config", "adb_restart", "adb_hard_restart"]),
     ("instance_options", &["touch_mode", "deployment_with_pause", "adb_lite_enabled", "kill_adb_on_exit"]),
     ("static_options", &["gpu_ocr", "gpu_backend"]),
-    ("timers", &["force", "items"]),
+    ("timers", &["force", "notify", "notify_minutes", "items"]),
     ("niuza", &["selected", "selected_battle", "options"]),
     ("updates", &["auto", "interval_hours"]),
     ("container", &["name", "start"]),
@@ -89,7 +91,7 @@ pub fn default_config() -> Value {
         "post_power": "none",
         // 任务出错时跳过: nothing of the two when a task had an error.
         "post_skip_on_error": false,
-        "timers": {"force": false, "items": timers},
+        "timers": {"force": false, "notify": false, "notify_minutes": 5, "items": timers},
         "niuza": {"selected": "SS@Store@Begin", "selected_battle": "Copilot", "options": {}},
         "updates": {"auto": false, "interval_hours": 24},
         // `name`: the device's container (DESIGN 9.2); null: the default of server.json, "": none.
@@ -164,6 +166,11 @@ pub fn validate_config(config: &Value) -> ApiResult<()> {
 
     let timers = &top["timers"];
     doc::boolean(&timers["force"], "timers.force")?;
+    doc::boolean(&timers["notify"], "timers.notify")?;
+    if !in_range(&timers["notify_minutes"], NOTIFY_MINUTES) {
+        let (low, high) = NOTIFY_MINUTES;
+        return Err(ApiError::invalid(format!("timers.notify_minutes must be a whole number of minutes from {low} to {high}"), "timers.notify_minutes"));
+    }
     let items = timers["items"].as_array().filter(|items| items.len() == TIMER_COUNT).ok_or_else(|| ApiError::invalid(format!("timers.items must be a list of exactly {TIMER_COUNT} entries"), "timers.items"))?;
     for (index, item) in items.iter().enumerate() {
         let path = format!("timers.items.{index}");
@@ -730,6 +737,9 @@ mod tests {
     #[test]
     fn config_checks_name_the_field() {
         let mut config = default_config();
+        config["timers"]["notify_minutes"] = json!(1440);
+        assert_eq!(validate_config(&config).unwrap_err().field.as_deref(), Some("timers.notify_minutes"));
+        config["timers"]["notify_minutes"] = json!(1439);
         config["timers"]["items"][2]["time"] = json!("24:00");
         assert_eq!(validate_config(&config).unwrap_err().field.as_deref(), Some("timers.items.2.time"));
         let mut config = default_config();

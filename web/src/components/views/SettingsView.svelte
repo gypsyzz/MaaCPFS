@@ -786,7 +786,7 @@
               {:else}
                 <p class="help">{t("settings.connection.emulators_help")}</p>
                 {#each emulators as found}
-                  {#if !found.adb_listed}<p class="muted">{t("settings.connection.emulator_usual", {name: found.name})}</p>{/if}
+                  {#if !found.adb_listed}<p class="muted">{t(found.addresses.length ? "settings.connection.emulator_usual" : "settings.connection.emulator_no_address", {name: found.name})}</p>{/if}
                   {#if !found.adb}<p class="muted">{t("settings.connection.emulator_no_adb", {name: found.name})}</p>{/if}
                   <div class="emulator-addresses">
                     {#each found.addresses as address}<button type="button" class="btn btn-small" onclick={() => useEmulator(found, address)}>{`${found.name} · ${address}`}</button>{/each}
@@ -869,6 +869,12 @@
 
         <Section key="schedule">
           <Check path="timers.force" labelKey="settings.schedule.force" helpKey="settings.schedule.force_help" checked={value("timers.force") === true} error={errors["timers.force"]} onchange={(checked) => set("timers.force", checked)} />
+          {@render box("timers.notify", "settings.timers.notify_help")}
+          {#if live("timers.notify") === true}
+            <Row path="timers.notify_minutes" labelKey="settings.timers.notify_minutes" error={errors["timers.notify_minutes"]}>
+              {#snippet children(id)}<input type="number" class="input input-number" {id} min="1" max="1439" step="1" value={String(value("timers.notify_minutes") ?? 5)} inputmode="numeric" oninput={wholeInput("timers.notify_minutes", 1, 1439)} />{/snippet}
+            </Row>
+          {/if}
           <div class="setting" data-config-path="timers.items">
             <div class="timer-grid">
               {#each timers as row, index (row.id)}

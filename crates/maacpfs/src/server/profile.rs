@@ -19,7 +19,7 @@ use super::{
 pub const STATE_VERSION: i64 = 1;
 
 /// Something the page's event stream tells (maa-webui DESIGN section 8): `line` (with its `seq` as the event id),
-/// `state`, `enabled`, `depot`, `stages`, `queue`, `permits`, `setup_hint`, `webui`, `versions`.
+/// `state`, `enabled`, `depot`, `stages`, `queue`, `permits`, `setup_hint`, `webui`, `versions`, `timer_soon`.
 #[derive(Clone, Debug)]
 pub struct Event {
     pub name: &'static str,
@@ -145,6 +145,8 @@ pub struct Profile {
     pub shots: Mutex<super::device::Shots>,
     /// A timer waiting for an update: its time and until when it waits.
     pub deferred: StdMutex<Option<(String, jiff::ZonedDateTime)>>,
+    /// The notice before a timer (`timers.notify`), until its time.
+    pub notice: StdMutex<Option<super::scheduler::Notice>>,
     /// The run while one is active (`run.rs`).
     pub active: StdMutex<Option<super::run::Active>>,
     pub events: broadcast::Sender<Event>,
@@ -180,6 +182,7 @@ impl Profile {
             recruit: StdMutex::new(Value::Null),
             permits: StdMutex::new(permits),
             deferred: StdMutex::new(None),
+            notice: StdMutex::new(None),
             shots: Mutex::new(super::device::Shots::default()),
             container_lock: Mutex::new(()),
             update_waiting: std::sync::atomic::AtomicBool::new(false),

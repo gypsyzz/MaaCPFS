@@ -412,6 +412,8 @@ async fn instances(State(app): State<Arc<App>>) -> Response {
         list.push(json!({
             "slug": profile.slug, "name": profile.name(), "main": app.settings.main.as_deref() == Some(profile.slug.as_str()),
             "state": state, "label": label, "next_timer": next_timer, "enabled": enabled,
+            // A timer that starts in a few minutes, for the app's notification.
+            "notice": profile.notice.lock().expect("notice lock").as_ref().map(scheduler::Notice::to_json),
         }));
     }
     axum::Json(Value::Array(list)).into_response()
@@ -1135,6 +1137,8 @@ async fn emulators(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) 
     let mut listed = Vec::new();
     for one in found {
         let ready = match &one.adb {
+            // MuMu on ARM names its address itself, and has no usual ones.
+            _ if one.emulator == emulator::Emulator::MuMuArm => one.address.iter().cloned().collect(),
             // adb lists every device it knows: a phone on USB is not this emulator.
             Some(adb) => emulator::adb_devices(&device::run(adb, &["devices"]).await.text()).into_iter().filter(|address| emulator::is_emulator_address(address)).collect(),
             None => Vec::new(),
@@ -1197,7 +1201,7 @@ async fn connection_test(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<Str
         return Ok(axum::Json(result).into_response());
     }
     let waydroid = container::device_of(&app, &profile, &config) == Some("waydroid");
-    let mut address = device::stored_address(&config);
+    let mut address = device::address_of(&config);
     let mut first = None;
     if waydroid {
         // Waydroid's own address (DESIGN 9.5); while it is off the test says so and never starts it.
@@ -1337,7 +1341,7 @@ async fn touch(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, byte
 /// The address the server talks to the device on: the one in the settings as it is; with the preset Waydroid an empty
 /// one means `<IP>:5555` from `waydroid status`.
 async fn device_address(app: &App, profile: &Profile, config: &Value) -> String {
-    let stored = device::stored_address(config);
+    let stored = device::address_of(config);
     if container::device_of(app, profile, config) == Some("waydroid") { app.waydroid.address(&stored).await } else { stored }
 }
 
@@ -1349,7 +1353,7 @@ async fn waydroid_off(app: &App, profile: &Profile, config: &Value) -> Option<Ap
         return None;
     }
     let status = app.waydroid.status(false).await;
-    if status.running && (!device::stored_address(config).is_empty() || !status.address.is_empty()) {
+    if status.running && (!device::address_of(config).is_empty() || !status.address.is_empty()) {
         return None;
     }
     if status.running || app.waydroid.busy() {

@@ -132,7 +132,7 @@ fn users_are_added_by_name() {
     let list = server.get("/api/instances").body;
     let slugs: Vec<&str> = list.as_array().unwrap().iter().map(|item| item["slug"].as_str().unwrap()).collect();
     assert_eq!(slugs, ["lisi", "lvbu", "l-bu"], "in the order they were added");
-    assert_eq!(list[0], json!({"slug": "lisi", "name": "李四", "main": false, "state": "idle", "label": "", "next_timer": null, "enabled": true}));
+    assert_eq!(list[0], json!({"slug": "lisi", "name": "李四", "main": false, "state": "idle", "label": "", "next_timer": null, "enabled": true, "notice": null}));
     let about: Value = serde_json::from_str(&std::fs::read_to_string(server.data.path().join("profiles/lisi/profile.json")).unwrap()).unwrap();
     assert_eq!(about["name"], "李四");
 
@@ -832,6 +832,43 @@ impl Server {
     fn tick(&self, at: &jiff::ZonedDateTime) {
         self.handle.block_on(scheduler::tick(&self.app, at));
     }
+}
+
+#[test]
+fn a_notice_before_a_timer() {
+    let server = start();
+    let slug = server.add("张三");
+    let now = jiff::ZonedDateTime::now();
+    let later = |minutes: i64| now.checked_add(jiff::SignedDuration::from_mins(minutes)).unwrap();
+    let hhmm = |at: &jiff::ZonedDateTime| at.strftime("%H:%M").to_string();
+    let notice = || server.get("/api/instances").body[0]["notice"].clone();
+    let save = |timers: Value| {
+        let rev = server.get(&format!("/{slug}/api/config")).body["rev"].clone();
+        server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"timers": timers}, "rev": rev}))
+    };
+    let start = later(5);
+    let line = format!("info timer {}: starts in 5 min", hhmm(&start));
+    let said = || server.log_texts(&slug).iter().filter(|text| text.contains(&line)).count();
+    server.set_timers(&slug, &[hhmm(&later(300)), hhmm(&start)], false);
+    server.tick(&now);
+    assert_eq!((notice(), said()), (Value::Null, 0), "off unless asked for");
+    assert_eq!(save(json!({"notify": true, "notify_minutes": 0})).body["field"], "timers.notify_minutes");
+    assert_eq!(save(json!({"notify": true})).status, 200);
+
+    // The timers switched off: no notice either.
+    server.send("POST", &format!("/{slug}/api/enabled"), json!({"enabled": false}));
+    server.tick(&now);
+    assert_eq!((notice(), said()), (Value::Null, 0));
+    server.send("POST", &format!("/{slug}/api/enabled"), json!({"enabled": true}));
+
+    // Once, until the timer's time.
+    server.tick(&now);
+    server.tick(&now);
+    server.tick(&later(1));
+    assert_eq!(notice(), json!({"id": start.strftime("%Y-%m-%dT%H:%M").to_string(), "timer": 2, "time": hhmm(&start), "minutes": 5}));
+    assert_eq!(said(), 1);
+    server.tick(&start);
+    assert_eq!(notice(), Value::Null);
 }
 
 #[test]

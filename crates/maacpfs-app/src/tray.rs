@@ -1,8 +1,8 @@
 //! The tray icon (SPEC 6): open, open in the browser, the local settings, the state of each profile, switch off all
 //! timers, start with the system, quit. The profiles' states come from the server every few seconds; the menu is
-//! made again when they change.
+//! made again when they change. The notice before a timer comes the same way and is shown by the system.
 
-use std::time::Duration;
+use std::{collections::HashSet, time::Duration};
 
 use serde_json::{Value, json};
 use tauri::{
@@ -13,7 +13,7 @@ use tauri::{
 use tauri_plugin_autostart::ManagerExt as _;
 use tauri_plugin_opener::OpenerExt as _;
 
-use crate::{Server, agent, texts::get};
+use crate::{Server, agent, notify, texts, texts::get};
 
 const ID: &str = "maacpfs";
 const EVERY: Duration = Duration::from_secs(5);
@@ -24,8 +24,8 @@ struct Line {
     text: String,
 }
 
-/// The profiles' lines, or None when the server does not answer.
-fn profiles(base: &str) -> Option<(Vec<Line>, bool)> {
+/// The profiles' lines, whether one runs, and the server's answer; None when it does not answer.
+fn profiles(base: &str) -> Option<(Vec<Line>, bool, Value)> {
     let mut answer = agent(Duration::from_secs(3)).get(format!("{base}/api/instances")).call().ok().filter(|answer| answer.status() == 200)?;
     let list: Value = serde_json::from_str(&answer.body_mut().read_to_string().ok()?).ok()?;
     let mut running = false;
@@ -51,7 +51,23 @@ fn profiles(base: &str) -> Option<(Vec<Line>, bool)> {
             Line { text }
         })
         .collect();
-    Some((lines, running))
+    Some((lines, running, list))
+}
+
+/// 定时执行前发送系统通知: the notices of this list that have not been shown yet, each its title and text.
+fn notices(list: &Value, shown: &mut HashSet<String>) -> Vec<(String, String)> {
+    let profiles = list.as_array().map(Vec::as_slice).unwrap_or_default();
+    profiles
+        .iter()
+        .filter_map(|profile| {
+            let notice = &profile["notice"];
+            if !shown.insert(format!("{} {}", profile["slug"].as_str()?, notice["id"].as_str()?)) {
+                return None;
+            }
+            let name = profile["name"].as_str().filter(|_| profiles.len() > 1).map(|name| format!(" · {name}")).unwrap_or_default();
+            Some((format!("{}{name}", get("timer_soon")), texts::timer_soon(notice["timer"].as_u64()?, notice["time"].as_str()?, notice["minutes"].as_u64()?)))
+        })
+        .collect()
 }
 
 fn menu(app: &AppHandle, lines: Option<&[Line]>, running: bool) -> tauri::Result<Menu<tauri::Wry>> {
@@ -141,14 +157,18 @@ type Shown = (Option<Vec<Line>>, bool, bool, Option<&'static str>);
 /// Keeps the profiles' lines current: the menu is made again when they change.
 pub fn watch(app: AppHandle) {
     let mut shown: Option<Shown> = None;
+    let mut noticed = HashSet::new();
     loop {
         // The language of 设置 → 界面 first: the profiles' lines are worded in it.
         let lang = maacpfs::server::page::machine_ui(&app.state::<Server>().data).0;
         crate::texts::choose(lang);
         let base = app.state::<Server>().base();
         let found = profiles(&base);
+        for (title, text) in found.iter().flat_map(|(_, _, list)| notices(list, &mut noticed)) {
+            notify::show(title, text);
+        }
         let autostart = app.autolaunch().is_enabled().unwrap_or(false);
-        let now = (found.as_ref().map(|(lines, _)| lines.clone()), found.as_ref().is_some_and(|(_, running)| *running), autostart, lang);
+        let now = (found.as_ref().map(|(lines, ..)| lines.clone()), found.as_ref().is_some_and(|(_, running, _)| *running), autostart, lang);
         if shown.as_ref() != Some(&now) {
             let (lines, running) = (now.0.clone(), now.1);
             let handle = app.clone();
@@ -160,5 +180,23 @@ pub fn watch(app: AppHandle) {
             shown = Some(now);
         }
         std::thread::sleep(EVERY);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_notice_is_shown_once() {
+        texts::choose(Some("zh"));
+        let notice = json!({"id": "2026-12-24T04:37", "timer": 2, "time": "04:37", "minutes": 5});
+        let mut shown = HashSet::new();
+        let one = json!([{"slug": "a", "name": "甲", "notice": notice}]);
+        assert_eq!(notices(&one, &mut shown), [("定时任务即将执行".to_owned(), "定时 2 计划于 04:37（5 分钟后）开始执行，请留意游戏登录状态。".to_owned())]);
+        let two = json!([{"slug": "a", "name": "甲", "notice": notice}, {"slug": "b", "name": "乙", "notice": notice}, {"slug": "c", "name": "丙", "notice": null}]);
+        assert_eq!(notices(&two, &mut shown).iter().map(|(title, _)| title.as_str()).collect::<Vec<_>>(), ["定时任务即将执行 · 乙"]);
+        assert!(notices(&two, &mut shown).is_empty());
+        assert!(notices(&Value::Null, &mut shown).is_empty());
     }
 }

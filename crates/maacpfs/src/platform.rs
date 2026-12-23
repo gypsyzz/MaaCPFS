@@ -19,6 +19,16 @@ pub fn find_libraries_in(folder: &std::path::Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// Makes this program known to Windows by `id`, for its notifications: a program without a shortcut in the start menu
+/// has no name there otherwise, and Windows shows nothing. For this user alone, in the registry.
+#[cfg(windows)]
+pub fn register_app_id(id: &str, name: &str) {
+    use windows_sys::Win32::System::Registry::{HKEY_CURRENT_USER, REG_SZ, RegSetKeyValueW};
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let name = wide(name);
+    unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, wide(&format!(r"Software\Classes\AppUserModelId\{id}")).as_ptr(), wide("DisplayName").as_ptr(), REG_SZ, name.as_ptr().cast(), size_of_val(&name[..]) as u32) };
+}
+
 /// For a program that is not part of our AppImage: its start script points the libraries, Python and GTK at the image,
 /// and what we start inherits that. On a system whose `env` needs a newer libsystemd than the image's, every script with
 /// `#!/usr/bin/env` then ends at once, the start script of a new AppImage among them (seen 2026-12-23 on Ubuntu 26.04:

@@ -33,6 +33,11 @@ fn english() -> bool {
     }
 }
 
+/// The notice before a timer, in the words of MAA's GUI.
+pub fn timer_soon(timer: u64, time: &str, minutes: u64) -> String {
+    if english() { format!("Timer {timer} is scheduled to start at {time} (in {minutes} minutes). Please be aware that this may affect your game login.") } else { format!("定时 {timer} 计划于 {time}（{minutes} 分钟后）开始执行，请留意游戏登录状态。") }
+}
+
 pub fn get(key: &str) -> &'static str {
     let (zh, en) = match key {
         "open" => ("打开 MaaCPFS", "Open MaaCPFS"),
@@ -40,6 +45,7 @@ pub fn get(key: &str) -> &'static str {
         "settings" => ("设置…", "Settings…"),
         "settings_title" => ("设置 · MaaCPFS", "Settings · MaaCPFS"),
         "timers_off" => ("关闭所有定时", "Switch off all timers"),
+        "timer_soon" => ("定时任务即将执行", "Scheduled task starting soon"),
         "autostart" => ("开机时启动", "Start with the system"),
         "quit" => ("退出", "Quit"),
         "quit_running" => ("退出（停止运行中的任务）", "Quit (stops the run)"),

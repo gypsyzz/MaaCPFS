@@ -9,6 +9,7 @@
 
 #[cfg(target_os = "macos")]
 mod mac;
+mod notify;
 mod texts;
 mod tray;
 
@@ -275,6 +276,8 @@ fn in_browser(app: &AppHandle, url: &tauri::Url) {
 pub fn on_server<'a>(app: &'a AppHandle, label: &str, url: WebviewUrl) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
     let (for_windows, for_navigation) = (app.clone(), app.clone());
     WebviewWindowBuilder::new(app, label, url)
+        // 从剪贴板读取 on the page; the window opens nothing but our own pages (`inside`).
+        .enable_clipboard_access()
         .on_new_window(move |url, _features| {
             in_browser(&for_windows, &url);
             tauri::webview::NewWindowResponse::Deny

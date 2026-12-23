@@ -101,7 +101,7 @@ export function containerChoices(answer, stored, t): {options: {value: string; l
 // MaaCore's connection configs offered per system, as MAA's GUIs offer them (SPEC 5.2); "" lets the server choose by the
 // preset. A stored value that is not in the list stays offered, so the select shows what is saved.
 export const CONNECTION_CONFIGS = {
-  windows: ["General", "BlueStacks", "MuMuEmulator12", "LDPlayer", "Nox", "XYAZ", "WSA", "Compatible", "SecondResolution", "GeneralWithoutScreencapErr", "ARPS"],
+  windows: ["General", "BlueStacks", "MuMuEmulator12", "MuMuArm", "LDPlayer", "Androws", "AVD", "Nox", "XYAZ", "WSA", "Compatible", "SecondResolution", "GeneralWithoutScreencapErr", "ARPS"],
   macos: ["CompatMac", "Compatible", "ARPS"],
   linux: ["General", "CompatPOSIXShell", "Waydroid", "ARPS"],
 };
@@ -112,7 +112,7 @@ export function connectionConfigs(system, current) {
 }
 
 // MAA's GUI has names for these; the others show MaaCore's own.
-const NAMED_CONFIGS = ["ARPS", "General", "BlueStacks", "MuMuEmulator12", "LDPlayer", "Nox", "XYAZ", "WSA", "Compatible", "SecondResolution", "GeneralWithoutScreencapErr"];
+const NAMED_CONFIGS = ["ARPS", "General", "BlueStacks", "MuMuEmulator12", "MuMuArm", "LDPlayer", "Androws", "AVD", "Nox", "XYAZ", "WSA", "Compatible", "SecondResolution", "GeneralWithoutScreencapErr"];
 
 export function configOption(name: string) {
   return NAMED_CONFIGS.includes(name) ? {value: name, key: `settings.connection.config.${name}`} : {value: name, text: name};

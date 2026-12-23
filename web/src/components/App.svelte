@@ -10,6 +10,7 @@
   import {goneTypes} from "../lib/shared";
   import {UPDATE_HASH, needsReload} from "../lib/webui";
   import {catalog, config, loadAbout, loadCatalog, queue, refreshInfo, refreshOptions, runState, setInfo} from "../state/store.svelte";
+  import {toast} from "../state/ui.svelte";
   import Dialogs from "./Dialogs.svelte";
   import LogPanel from "./LogPanel.svelte";
   import PowerNotice from "./PowerNotice.svelte";
@@ -117,6 +118,10 @@
     logStore.onToolbox = () => niuza?.toolChanged();
     logStore.onSetupHint = () => runState.refresh().catch(() => {});
     logStore.onPower = () => runState.refresh().catch(() => {});
+    // The app shows a notification of the system as well.
+    logStore.onTimerSoon = (notice) => {
+      if (notice) toast(t("timers.soon", {n: notice.timer, time: notice.time, minutes: notice.minutes}), "warn", 30000);
+    };
     // The label of the top row, the versions of 更新设置 and its own part follow the server (DESIGN 10, 13).
     logStore.onWebui = () => {
       runState.refresh().catch(() => {});

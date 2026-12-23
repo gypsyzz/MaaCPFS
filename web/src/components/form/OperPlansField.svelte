@@ -1,16 +1,17 @@
 <script lang="ts">
   // `oper_plans` (DESIGN 6.5), the GUI's 干员培养 settings: an operator search with 添加, then one compact entry per
   // stored plan (number, name, a select per goal, remove), reordered by dragging the grip or with ↑ / ↓ on it, and 清空
-  // with a confirmation. Entries the form cannot show are kept as they are, with a note; they can only be moved or
+  // with a confirmation; a plan made in 明日方舟工具箱 comes in from the clipboard. Entries the form cannot show are kept as they are, with a note; they can only be moved or
   // removed. Nothing is written unless the user changes something. The rules are in lib/operplans.ts.
   import {onMount, tick} from "svelte";
   import {moveItem, sortable} from "../../lib/drag";
   import {t} from "../../lib/i18n.svelte";
-  import {GOALS, entryName, findOperator, goalChoices, goalText, goalValue, newPlan, operatorRows, planEntries, setGoal} from "../../lib/operplans";
+  import {GOALS, ONLINE_EDITOR, entryName, findOperator, goalChoices, goalText, goalValue, newPlan, operatorRows, planEntries, readCopied, setGoal} from "../../lib/operplans";
   import {plainInline} from "../../lib/readonly";
   import type {SuggestRow} from "../../lib/suggest";
   import {optionEvents, optionsDoc} from "../../state/store.svelte";
-  import {confirmDialog} from "../dialogs";
+  import {toast} from "../../state/ui.svelte";
+  import {confirmDialog, pasteDialog} from "../dialogs";
   import Help from "../Help.svelte";
   import Icon from "../Icon.svelte";
   import IconButton from "../IconButton.svelte";
@@ -82,6 +83,30 @@
     list?.lastElementChild?.scrollIntoView({block: "nearest"});
   }
 
+  // The plans of a copied text at the end of the list; false when it has none.
+  function take(text: string): boolean {
+    const copied = readCopied(text, operators);
+    if (!copied || !Array.isArray(stored)) return false;
+    if (copied.plans.length) write([...stored, ...copied.plans]);
+    const count = copied.plans.length;
+    if (copied.left.length) toast(t("oper.paste_left", {count, names: copied.left.join(t("copilot.sep"))}), "warn", 15000);
+    else toast(t("oper.paste_done", {count}), "info");
+    return true;
+  }
+
+  // A browser hands the clipboard over only on this computer's own address or https, and when the user agrees; else the
+  // text is pasted into a dialog.
+  async function paste() {
+    let text: string | null = null;
+    try {
+      if (navigator.clipboard && window.isSecureContext) text = await navigator.clipboard.readText();
+    } catch {
+      text = null;
+    }
+    if (text === null) await pasteDialog({titleKey: "oper.paste_title", helpKey: "oper.paste_help", placeholder: '[{"role": "Warrior", "name": "陈", "elite": 2, "skill_level": 7, "skill_mastery": [0, 0, 3]}]', take: (typed) => (take(typed) ? "" : t("oper.paste_bad"))});
+    else if (!take(text)) toast(t("oper.paste_bad"), "error");
+  }
+
   async function clearAll() {
     if (Array.isArray(stored) && !stored.length) return;
     const ok = await confirmDialog({titleKey: "oper.clear_title", message: t("oper.clear_confirm"), okKey: "btn.clear", danger: true});
@@ -125,6 +150,7 @@
 <div class="field-label" id={`${id}-label`} title={field.key}>{label}</div>
 <Help help={field.help} />
 <div class="field-control oper-plans">
+  <a class="external-link" href={ONLINE_EDITOR} target="_blank" rel="noopener noreferrer">{t("oper.online_editor")}</a>
   <div class="plan-add">
     <Suggest bind:value={query} bind:input {rows} {id} labelKey="oper.show_list" placeholder={t("oper.search")} ariaLabel={t("oper.search")} disabled={blocked} oninput={typed} onkeydown={keydown} onPick={(row) => (chosen = row.op)} />
     <button type="button" class="btn" disabled={blocked} onclick={add}>{t("btn.add")}</button>
@@ -162,5 +188,5 @@
       </li>
     {/each}
   </ol>
-  <div class="plan-tools"><button type="button" class="btn btn-small btn-quiet plan-clear" disabled={isList && !stored.length} onclick={clearAll}>{t("btn.clear")}</button></div>
+  <div class="plan-tools"><button type="button" class="btn btn-small btn-quiet" disabled={blocked} onclick={paste}>{t("oper.paste")}</button><button type="button" class="btn btn-small btn-quiet plan-clear" disabled={isList && !stored.length} onclick={clearAll}>{t("btn.clear")}</button></div>
 </div>

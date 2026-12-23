@@ -208,7 +208,7 @@ pub(super) async fn booted(adb: &std::path::Path, address: &str) -> bool {
 }
 
 fn adb_of(config: &Value) -> (Option<PathBuf>, String) {
-    (device::adb_of(config), device::stored_address(config))
+    (device::adb_of(config), device::address_of(config))
 }
 
 /// The profile's container in effect (DESIGN 9.2): `container.name`, else its default in server.json; on Linux only.
@@ -353,7 +353,7 @@ pub fn close(app: &Arc<App>, profile: &Arc<Profile>, config: Value, device: &'st
         let result = match device {
             "waydroid" => {
                 let check = profile.clone();
-                app.waydroid.stop(device::adb_of(&config), &device::stored_address(&config), move || no_device_run(&check)).await
+                app.waydroid.stop(device::adb_of(&config), &device::address_of(&config), move || no_device_run(&check)).await
             }
             "emulator" => {
                 let _lock = profile.container_lock.lock().await;
