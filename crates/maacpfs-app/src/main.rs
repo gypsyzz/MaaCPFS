@@ -190,6 +190,7 @@ fn serve_here(app: AppHandle, data: PathBuf) {
                         }
                     } else if let Some(program) = &program {
                         let mut command = std::process::Command::new(program);
+                        maacpfs::platform::leave_appimage(&mut command);
                         command.env(AFTER_UPDATE, std::process::id().to_string());
                         if hidden {
                             command.arg(HIDDEN);

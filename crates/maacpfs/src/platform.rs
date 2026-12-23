@@ -19,6 +19,53 @@ pub fn find_libraries_in(folder: &std::path::Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// For a program that is not part of our AppImage: its start script points the libraries, Python and GTK at the image,
+/// and what we start inherits that. On a system whose `env` needs a newer libsystemd than the image's, every script with
+/// `#!/usr/bin/env` then ends at once, the start script of a new AppImage among them (seen 2026-12-23 on Ubuntu 26.04:
+/// the app did not come back after its update). Nothing to do outside an AppImage.
+pub fn leave_appimage(command: &mut std::process::Command) {
+    let Some(mount) = std::env::var("APPDIR").ok().filter(|mount| mount.starts_with('/') && mount.len() > 1) else { return };
+    for (name, value) in outside(std::env::vars_os().filter_map(|(name, value)| Some((name.into_string().ok()?, value.into_string().ok()?))), &mount) {
+        match value {
+            Some(value) => command.env(name, value),
+            None => command.env_remove(name),
+        };
+    }
+}
+
+/// The variables to change so that nothing names the image mounted at `mount` any more: a list keeps its other entries.
+fn outside(variables: impl Iterator<Item = (String, String)>, mount: &str) -> Vec<(String, Option<String>)> {
+    const OF_THE_IMAGE: [&str; 5] = ["APPDIR", "APPIMAGE", "ARGV0", "OWD", "PYTHONDONTWRITEBYTECODE"];
+    variables
+        .filter(|(name, value)| OF_THE_IMAGE.contains(&name.as_str()) || value.contains(mount))
+        .map(|(name, value)| {
+            let kept: Vec<&str> = value.split(':').filter(|entry| !entry.is_empty() && !entry.starts_with(mount)).collect();
+            let value = (!OF_THE_IMAGE.contains(&name.as_str()) && !kept.is_empty()).then(|| kept.join(":"));
+            (name, value)
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod appimage_tests {
+    #[test]
+    fn a_program_of_the_system_sees_nothing_of_the_image() {
+        let given = [
+            ("LD_LIBRARY_PATH", "/tmp/.mount_x/usr/lib/:/tmp/.mount_x/usr/lib/x86_64-linux-gnu/"),
+            ("PATH", "/tmp/.mount_x/usr/bin/:/usr/local/bin:/usr/bin"),
+            ("XDG_DATA_DIRS", "/tmp/.mount_x/usr/share:/usr/share:"),
+            ("PYTHONHOME", "/tmp/.mount_x/usr/"),
+            ("APPDIR", "/tmp/.mount_x"),
+            ("APPIMAGE", "/home/a/MaaCPFS.AppImage"),
+            ("HOME", "/home/a"),
+            ("DISPLAY", ":0"),
+        ];
+        let changed = super::outside(given.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())), "/tmp/.mount_x");
+        let expected = [("LD_LIBRARY_PATH", None), ("PATH", Some("/usr/local/bin:/usr/bin")), ("XDG_DATA_DIRS", Some("/usr/share")), ("PYTHONHOME", None), ("APPDIR", None), ("APPIMAGE", None)];
+        assert_eq!(changed, expected.map(|(name, value)| (name.to_owned(), value.map(str::to_owned))));
+    }
+}
+
 /// Keeps a Mac awake, its screen too, while this is there: for a run. Nothing elsewhere, where it is the user's setting.
 pub struct KeepAwake(Option<std::process::Child>);
 

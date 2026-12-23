@@ -84,6 +84,7 @@ pub async fn run(program: &std::path::Path, args: &[&str]) -> Output {
 pub async fn run_for(program: &std::path::Path, args: &[&str], timeout: Duration) -> Output {
     let mut command = Command::new(program);
     command.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).kill_on_drop(true);
+    crate::platform::leave_appimage(command.as_std_mut());
     // A console program started by the app: no console window on Windows.
     #[cfg(windows)]
     command.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);

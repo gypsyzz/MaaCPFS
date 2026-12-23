@@ -284,6 +284,7 @@ impl Waydroid {
         let errors = output.try_clone().map_err(|error| Failure::Failed(format!("cannot write {OUTPUT_FILE}: {error}")))?;
         let mut command = std::process::Command::new(&program);
         command.args(["session", "start"]).stdin(Stdio::null()).stdout(output).stderr(errors);
+        crate::platform::leave_appimage(&mut command);
         #[cfg(unix)]
         std::os::unix::process::CommandExt::process_group(&mut command, 0);
         let child = command.spawn().map_err(|error| Failure::Failed(format!("cannot run {program_text}: {error}")))?;
