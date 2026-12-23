@@ -519,7 +519,6 @@ fn the_toolbox_and_the_base_plans() {
     server.wait_for(&slug, "idle");
     let results = server.get(&format!("/{slug}/api/toolbox")).body;
     assert_eq!((results["operbox"]["own"][0]["name_en"].clone(), results["operbox"]["missing"].clone()), (json!("Blaze"), json!([{"id": "b", "name": "年", "rarity": 6}])), "{results}");
-    assert_eq!(server.get(&format!("/{slug}/toolbox")).status, 200);
 
     // 基建换班: MaaCore's own plans and the user's, by names that outlive an update.
     let plans = server.data.path().join("core/v0/resource/custom_infrast");

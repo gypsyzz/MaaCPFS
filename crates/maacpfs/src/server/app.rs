@@ -1379,7 +1379,7 @@ async fn profile_view(State(app): State<Arc<App>>, UrlPath((slug, view)): UrlPat
     let Ok(profile) = app.profile(&slug) else {
         return ApiError::not_found("no such profile").into_response();
     };
-    if !["farm", "battle", "niuza", "toolbox", "settings"].contains(&view.as_str()) {
+    if !["farm", "battle", "niuza", "settings"].contains(&view.as_str()) {
         return ApiError::not_found("not found").into_response();
     }
     let config = profile.store.lock().await.config().clone();

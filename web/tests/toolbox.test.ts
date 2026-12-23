@@ -1,10 +1,10 @@
-// 小工具 (src/lib/toolbox.ts): what 公招识别 shows and the export formats of MAA's GUI; and the choices of a number (schema.ts).
+// 识别 of 牛杂 (src/lib/toolbox.ts): what 公招识别 shows and the export formats of MAA's GUI; and the choices of a number (schema.ts).
 
 import {beforeAll, test} from "vitest";
 
 import {initI18n} from "../src/lib/i18n.svelte";
 import {flagSet, withFlag} from "../src/lib/schema";
-import {byRarity, exported, recruitRows} from "../src/lib/toolbox";
+import {byRarity, exported, recruitRows, toolOf} from "../src/lib/toolbox";
 import assert from "./assert";
 import {strings} from "./catalog";
 
@@ -49,4 +49,8 @@ test("a number whose bits are choices", () => {
   assert.equal(withFlag(4096 + 5, 1, false), 4100, "a bit no choice has stays");
   assert.equal(withFlag("x", 2, true), 2);
   assert.ok(flagSet(5, 4) && !flagSet(5, 2) && !flagSet(null, 1));
+});
+
+test("an entry of 牛杂 that stands for a recognition", () => {
+  assert.deepEqual(["tool:recruit", "tool:depot", "tool:gacha", "recruit", ""].map(toolOf), ["recruit", "depot", null, null, null]);
 });

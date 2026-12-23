@@ -93,7 +93,7 @@ export class LogStore {
     source.addEventListener("queue", () => this.onQueue && this.onQueue());
     // A Recruit task has read the recruitment permits (DESIGN 9.7): the new number and when.
     source.addEventListener("permits", (event) => this.onPermits && this.onPermits(parse((event as MessageEvent).data)));
-    // 小工具 has a new result: 公招识别, 干员识别 or 仓库识别.
+    // 识别 has a new result: 公招识别, 干员识别 or 仓库识别.
     source.addEventListener("toolbox", () => this.onToolbox && this.onToolbox());
     // The first-visit hint has ended: a device has answered, or it was dismissed on another page (DESIGN 11).
     source.addEventListener("setup_hint", () => this.onSetupHint && this.onSetupHint());

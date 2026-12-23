@@ -10,6 +10,7 @@
   import {clone, isObject} from "../../lib/paths";
   import {countOfType, sharedTask} from "../../lib/shared";
   import {fieldsOfTab} from "../../lib/schema";
+  import {TOOLS, toolOf} from "../../lib/toolbox";
   import {catalog, config, queue, runState, taskSchema} from "../../state/store.svelte";
   import {taskLabel} from "../../state/tasks";
   import {toast} from "../../state/ui.svelte";
@@ -17,6 +18,7 @@
   import Icon from "../Icon.svelte";
   import IconButton from "../IconButton.svelte";
   import CopilotJobs from "./CopilotJobs.svelte";
+  import ToolPanel from "./ToolPanel.svelte";
 
   // The key of config.niuza that holds a page's selected entry (SELECTED_KEYS of DESIGN 3).
   const SELECTED_KEYS = {niuza: "selected", battle: "selected_battle"};
@@ -48,6 +50,9 @@
 
   const selectedValue = $derived((config.gen, (config.doc.niuza && config.doc.niuza[selectedKey]) || ""));
   const selected = $derived(entries ? entries.find((entry) => entry.value === selectedValue) || null : null);
+  // 牛杂 begins with the group 识别: entries of the page itself, saved as `tool:<name>`, each a run of the kind `tool`.
+  const tool = $derived(page === "niuza" ? toolOf(selectedValue) : null);
+  let toolPanel: ToolPanel | undefined = $state();
 
   // The categories of this page in order, then any other category the entries name; empty ones are skipped.
   const groups = $derived.by(() => {
@@ -61,7 +66,8 @@
         all.push({key: entry.category, label: String(entry.category || "")});
       }
     }
-    return all.map((group) => ({...group, items: entries!.filter((entry) => entry.category === group.key)})).filter((group) => group.items.length);
+    const tools = page === "niuza" ? [{key: "tools", label: t("toolbox.title"), items: TOOLS.map((name) => ({value: `tool:${name}`, label: t(`toolbox.${name}`), usable: true}) as any)}] : [];
+    return [...tools, ...all.map((group) => ({...group, items: entries!.filter((entry) => entry.category === group.key)})).filter((group) => group.items.length)];
   });
 
   function selectedEntry() {
@@ -135,6 +141,7 @@
     detailKey;
     const run = runState.run;
     const idle = run.state === "idle";
+    if (tool) return {idle, key: idle ? "toolbox.start" : run.state === "stopping" ? "state.stopping" : "btn.stop", disabled: run.state === "stopping", note: ""};
     const entry = selected;
     const noJob = Boolean(entry && entry.build === "copilot" && entry.usable && !jobRows(optionsOf(entry)).rows.length);
     return {
@@ -145,6 +152,11 @@
     };
   });
   let starting = $state(false);
+
+  // A result of 识别 has changed.
+  export function toolChanged() {
+    toolPanel?.changed();
+  }
 
   export function onShow() {
     if (!entries && !loading) load(false);
@@ -177,6 +189,17 @@
   async function startOrStop() {
     if (!runState.idle) {
       await runState.stop();
+      return;
+    }
+    if (tool) {
+      starting = true;
+      try {
+        if (await config.flush()) runState.fromResponse(await post("/api/run", {kind: "tool", value: tool}));
+      } catch (error) {
+        toast(errorText(error), "error");
+      } finally {
+        starting = false;
+      }
       return;
     }
     const entry = selectedEntry();
@@ -251,7 +274,7 @@
                   {#each group.items as entry (entry.value)}
                     {const isSelected = $derived(entry.value === selectedValue)}
                     <li>
-                      <button type="button" class={["entry", isSelected && "selected", !entry.usable && "unusable"]} aria-pressed={isSelected} title={entry.usable ? entry.value : `${entry.value}\n${entry.reason || ""}`} onclick={() => select(entry.value)}>
+                      <button type="button" class={["entry", isSelected && "selected", !entry.usable && "unusable"]} aria-pressed={isSelected} title={group.key === "tools" ? undefined : entry.usable ? entry.value : `${entry.value}\n${entry.reason || ""}`} onclick={() => select(entry.value)}>
                         <span class="entry-label">{L(entry.label, entry.value)}</span>
                         {#if !entry.usable && entry.reason}<span class="entry-reason">{entry.reason}</span>{:else if entry.expire}<span class="entry-reason">{t("niuza.until", {time: formatTime(entry.expire)})}</span>{/if}
                       </button>
@@ -283,8 +306,11 @@
     <div class="panel niuza-panel">
       <div class="niuza-scroll">
         <div class="niuza-detail">
+          {#if tool}<ToolPanel bind:this={toolPanel} {tool} active={active && page === "niuza"} />{/if}
           {#key detailKey}
-            {#if !detail}
+            {#if tool}
+              <!-- The panel above, which keeps its form while the entries load. -->
+            {:else if !detail}
               <p class="empty">{t(entries ? "niuza.pick" : "msg.loading")}</p>
             {:else}
               {const entry = $derived(detail.entry)}

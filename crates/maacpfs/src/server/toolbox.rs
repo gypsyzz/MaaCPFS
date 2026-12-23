@@ -1,4 +1,4 @@
-//! 小工具 of MAA's GUI: 公招识别, 干员识别 and 仓库识别, each a run of its own with its result on the page. 干员识别 and
+//! 识别 of 牛杂 (小工具 in MAA's GUI): 公招识别, 干员识别 and 仓库识别, each a run of its own with its result on the page. 干员识别 and
 //! 仓库识别 keep their result (`operbox.json`, `depot.json`), whether they ran here or as tasks of the list.
 
 use std::path::PathBuf;

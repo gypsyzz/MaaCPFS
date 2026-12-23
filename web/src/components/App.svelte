@@ -1,5 +1,5 @@
 <script lang="ts">
-  // One profile's page: the top bar, five views switched in place (DESIGN 11) and the shared side column (log and
+  // One profile's page: the top bar, four views switched in place (DESIGN 11) and the shared side column (log and
   // screenshot panel). Loads the catalog, config and queue, opens the event stream and routes its events.
   import {onMount, tick} from "svelte";
   import {errorText} from "../lib/api";
@@ -21,9 +21,8 @@
   import FarmView from "./views/FarmView.svelte";
   import NiuzaView from "./views/NiuzaView.svelte";
   import SettingsView from "./views/SettingsView.svelte";
-  import ToolboxView from "./views/ToolboxView.svelte";
 
-  const TITLES: Record<View, string> = {farm: "nav.farm", battle: "nav.battle", niuza: "nav.niuza", toolbox: "nav.toolbox", settings: "nav.settings"};
+  const TITLES: Record<View, string> = {farm: "nav.farm", battle: "nav.battle", niuza: "nav.niuza", settings: "nav.settings"};
   const body = document.body.dataset;
   // The profile's display name (empty when it has none), so several tabs of several profiles can be told apart.
   const INSTANCE = body.instanceName || "";
@@ -41,7 +40,6 @@
   let farm: FarmView | undefined = $state();
   let battle: NiuzaView | undefined = $state();
   let niuza: NiuzaView | undefined = $state();
-  let toolbox: ToolboxView | undefined = $state();
   let settings: SettingsView | undefined = $state();
   let mainLog: LogPanel | undefined = $state();
 
@@ -60,7 +58,7 @@
     shown = next;
     await tick();
     if (hasSideColumn(next)) mainLog?.restoreScroll();
-    const views = {farm, battle, niuza, toolbox, settings};
+    const views = {farm, battle, niuza, settings};
     views[next]?.onShow();
     document.title = pageTitle(next);
   }
@@ -114,8 +112,8 @@
     logStore.onPermits = (doc) => {
       if (doc && typeof doc === "object") setInfo("permits", doc);
     };
-    // A result of 小工具: 公招识别, or a finished 干员识别 or 仓库识别 (also as a task of the list).
-    logStore.onToolbox = () => toolbox?.changed();
+    // A result of 识别 in 牛杂: 公招识别, or a finished 干员识别 or 仓库识别 (also as a task of the list).
+    logStore.onToolbox = () => niuza?.toolChanged();
     logStore.onSetupHint = () => runState.refresh().catch(() => {});
     // The label of the top row, the versions of 更新设置 and its own part follow the server (DESIGN 10, 13).
     logStore.onWebui = () => {
@@ -134,7 +132,7 @@
         refreshOptions("operators");
         refreshOptions("items");
         refreshInfo("permits");
-        toolbox?.changed();
+        niuza?.toolChanged();
         queue.sync();
       }
       streamLost = !connected;
@@ -245,7 +243,6 @@
     <FarmView bind:this={farm} active={shown === "farm"} onOpenSettings={openConnection} />
     <NiuzaView bind:this={battle} page="battle" active={shown === "battle"} />
     <NiuzaView bind:this={niuza} page="niuza" active={shown === "niuza"} />
-    <ToolboxView bind:this={toolbox} active={shown === "toolbox"} />
     <SettingsView bind:this={settings} {logStore} active={shown === "settings"} onServerVersion={followServer} />
     <aside class="side">
       <LogPanel bind:this={mainLog} store={logStore} />

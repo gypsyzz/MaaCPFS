@@ -1,10 +1,15 @@
-// 小工具: the settings of 公招识别, what its result shows, and the export formats of 干员识别 and 仓库识别, all as MAA's GUI has
-// them. Without the DOM, for the tests. The results are those of GET /api/toolbox.
+// 识别 of 牛杂: the settings of 公招识别, what its result shows, and the export formats of 干员识别 and 仓库识别, all as MAA's
+// GUI has them in 小工具. Without the DOM, for the tests. The results are those of GET /api/toolbox.
 
 import {lang, t} from "./i18n.svelte";
 
 export const TOOLS = ["recruit", "operbox", "depot"] as const;
 export type Tool = (typeof TOOLS)[number];
+
+// The one a selected entry of 牛杂 stands for (`tool:recruit`), or null.
+export function toolOf(value: string): Tool | null {
+  return TOOLS.find((name) => value === `tool:${name}`) || null;
+}
 
 // The form of 公招识别 over the config's `recruit_calc`.
 export const RECRUIT_FIELDS = [
