@@ -326,7 +326,7 @@ impl App {
         };
         json!({
             "touch": ["tap", "swipe", "key"],
-            "device_power": container::closes(self, profile, config).is_some(),
+            "device_power": container::device_of(self, profile, config).is_some(),
             "core_patch": core_patch,
             "system": std::env::consts::OS,
             "kind": match config["connection"]["preset"].as_str() {
@@ -679,7 +679,7 @@ pub async fn start_queue_with(app: &Arc<App>, profile: &Arc<Profile>, restart_ga
     }
     let installed = install::installed(&app.data).ok_or_else(install::not_installed)?;
     let (tasks, mut warnings) = prepare_stock(plan.run.clone(), &installed, false)?;
-    let device_stops = container::closes(app, profile, &config).is_some();
+    let device_stops = container::device_of(app, profile, &config).is_some();
     if config["post_action"] == "exit_container" && !device_stops {
         let why = if container::OFFERED { "退出容器: there is no container to stop (none is chosen under Settings → Container, and the preset is not Waydroid)" } else { "退出 模拟器: this connection has no emulator that MaaCPFS closes" };
         warnings.push(format!("完成后: {why}; the game is closed instead"));

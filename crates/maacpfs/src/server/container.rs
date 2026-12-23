@@ -224,7 +224,7 @@ pub fn has_emulator(config: &Value) -> bool {
     cfg!(any(windows, target_os = "macos")) && config["connection"]["preset"] == "ADB" && super::emulator::is_here(config)
 }
 
-/// The device the server starts, and stops (`closes`; DESIGN 9.5): Waydroid with the preset Waydroid (a container is then left
+/// The device the server starts and stops (DESIGN 9.5): Waydroid with the preset Waydroid (a container is then left
 /// alone), else the container when there is one, else an emulator (Windows, macOS), else none.
 pub fn device_of(app: &App, profile: &Profile, config: &Value) -> Option<&'static str> {
     if config["connection"]["preset"] == "Waydroid" {
@@ -236,12 +236,6 @@ pub fn device_of(app: &App, profile: &Profile, config: &Value) -> Option<&'stati
     } else {
         None
     }
-}
-
-/// What 完成后: 退出 stops: the device, but on a Mac no emulator. There adb only connects; the way to play is PlayCover (the
-/// user's choice, 2026-12-23).
-pub fn closes(app: &App, profile: &Profile, config: &Value) -> Option<&'static str> {
-    device_of(app, profile, config).filter(|device| !(cfg!(target_os = "macos") && *device == "emulator"))
 }
 
 /// Makes the device usable before a run: starts the container if it is not running and waits until Android has booted
@@ -342,7 +336,7 @@ pub async fn not_running_note(app: &App, profile: &Profile, config: &Value) -> O
     matches!(running(app, &name).await, Ok(false)).then_some(NOT_RUNNING)
 }
 
-/// A run of the whole list has ended by itself (`closes` names its device): the device is stopped at once, as MAA's GUI closes the
+/// A run of the whole list has ended by itself (`device_of` its device): the device is stopped at once, as MAA's GUI closes the
 /// emulator (the user's choice, 2026-12-22; maa-webui waits some minutes first). It stays on when a timer's run is
 /// already waiting, which stops it in its turn, and when another run has started meanwhile. This is 完成后 on 一键长草,
 /// the only place it is chosen, as in MAA's GUI.

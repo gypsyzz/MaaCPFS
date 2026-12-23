@@ -1861,6 +1861,53 @@ fn the_emulator_is_closed_after_a_run() {
     }
 }
 
+/// On a Mac the emulator is an app: with its path set, and only then, 退出 模拟器 ends it after the whole list.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_emulators_app_is_closed_after_a_run() {
+    let server = start();
+    let slug = server.add("张三");
+    server.install_fake();
+    // A program of ours stands in for the emulator, in a bundle of its own.
+    let folder = tempfile::tempdir().unwrap();
+    let app = folder.path().join("Stand In.app");
+    let program = app.join("Contents/MacOS/standin");
+    std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+    std::fs::copy(env!("CARGO_BIN_EXE_maacpfs"), &program).unwrap();
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let mut emulator = std::process::Command::new(&program).args(["serve", "--port", &port.to_string(), "--data"]).arg(folder.path().join("data")).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().unwrap();
+
+    let configure = |config: Value| {
+        let rev = server.get(&format!("/{slug}/api/config")).body["rev"].clone();
+        assert_eq!(server.send("PUT", &format!("/{slug}/api/config"), json!({"config": config, "rev": rev})).status, 200);
+    };
+    let closes = || server.get(&format!("/{slug}/api/state")).body["capabilities"]["device_power"].clone();
+    configure(json!({"post_action": "exit_container", "connection": {"address": "127.0.0.1:1"}}));
+    assert_eq!(closes(), false, "adb alone closes nothing");
+    configure(json!({"emulator": {"program": app}, "connection": {"address": "192.0.2.10:5555"}}));
+    assert_eq!(closes(), false, "an emulator on another device");
+    configure(json!({"connection": {"address": "127.0.0.1:1"}}));
+    assert_eq!(closes(), true);
+
+    server.set_list(&slug, json!([{"type": "Custom", "name": "等一下", "params": {"task_names": ["Wait"], "sleep_ms": 100}}]));
+    let id = server.get(&format!("/{slug}/api/queue")).body["tasks"][0]["id"].clone();
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": id})).status, 200);
+    assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0, "{:?}", server.log_texts(&slug));
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(emulator.try_wait().unwrap().is_none(), "it stays open after 单次运行");
+
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let closed = |line: &String| line.starts_with("info emulator: ") && line.ends_with("Stand In.app was closed");
+    while emulator.try_wait().unwrap().is_none() || !server.log_texts(&slug).iter().any(closed) {
+        if Instant::now() > deadline {
+            let _ = emulator.kill();
+            panic!("{:?}", server.log_texts(&slug));
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
 /// 以管理员身份重启 (the PC client): only where the app can ask, only from this machine, not during a run; the server ends
 /// only when the permission was given.
 #[test]

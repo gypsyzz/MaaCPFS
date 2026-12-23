@@ -461,7 +461,7 @@ async fn finish(app: &Arc<App>, profile: &Arc<Profile>, kind: &'static str, code
         end_setup_hint(profile);
     }
     let config = profile.store.lock().await.config().clone();
-    let Some(device) = container::closes(app, profile, &config) else { return };
+    let Some(device) = container::device_of(app, profile, &config) else { return };
     // 完成后 on 一键长草: only after the whole list (Link Start! or a timer), never after 单次运行, 牛杂 or 自动战斗 (the user's
     // choice, 2026-12-22). And only when MaaCore ended by itself, whatever its exit code: after 停止 or a forced timer the
     // device stays on, as with MAA's GUI.

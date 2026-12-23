@@ -774,7 +774,7 @@
           <ContainerSection {value} {errors} {set} />
         {/if}
         {#if showsStartup}
-          <!-- 设置 → 启动设置 (SPEC 5.3), as in MAA's GUI: the emulator's program, started when the device does not answer. On Windows 完成后 on 一键长草 closes it. -->
+          <!-- 设置 → 启动设置 (SPEC 5.3), as in MAA's GUI: the emulator's program, started when the device does not answer. 完成后 on 一键长草 closes it. -->
           <Section key="emulator">
             <Row path="emulator.program" labelKey="settings.emulator.program" helpKey={owner ? `settings.emulator.program_help${forMac}` : LOCAL_ONLY} error={errors["emulator.program"]}>
               {#snippet children(id)}{@render text("emulator.program", id, `settings.emulator.program_placeholder${forMac}`, !owner)}{/snippet}
@@ -785,7 +785,7 @@
             <Row path="emulator.wait_seconds" labelKey="settings.emulator.wait" helpKey="settings.emulator.wait_help" error={errors["emulator.wait_seconds"]}>
               {#snippet children(id)}<input type="number" class="input input-number" {id} min="10" max="900" step="1" value={String(value("emulator.wait_seconds") ?? 120)} inputmode="numeric" oninput={wholeInput("emulator.wait_seconds", 10, 900)} />{/snippet}
             </Row>
-            <Check path="container.start" labelKey="settings.emulator.start" helpKey={forMac ? undefined : "settings.emulator.start_help"} checked={value("container.start") === true} disabled={!emulatorSet} error={errors["container.start"]} onchange={(checked) => set("container.start", checked)} />
+            <Check path="container.start" labelKey="settings.emulator.start" helpKey="settings.emulator.start_help" checked={value("container.start") === true} disabled={!emulatorSet} error={errors["container.start"]} onchange={(checked) => set("container.start", checked)} />
           </Section>
         {/if}
 

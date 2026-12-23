@@ -206,10 +206,10 @@ What 退出容器 and the container settings do today for Docker and Waydroid, w
 | Waydroid (Linux) | as today | as today |
 | Windows emulator | program or shortcut, extra arguments, seconds to wait (the GUI's 启动设置) | per emulator, as the GUI does: MuMu `MuMuManager api -v <n> shutdown_player`, LDPlayer console `quit --index <n>`, Nox and 逍遥 through their consoles, BlueStacks by window or port; else the process that owns the adb port |
 | PlayCover game (macOS) | open its app from PlayCover's folder, as the Mac GUI does, before a run with 开始唤醒 and 是否启动客户端, then wait up to 90 s for MaaTools | MaaTools `TERM` (MaaCore's own, for 退出 明日方舟) |
-| Mac emulator | `open` the app of 设置 → 启动设置, with its arguments | never |
+| Mac emulator | `open` the app of 设置 → 启动设置, with its arguments | SIGTERM to the processes of that app (no permission needed, unlike Apple Events) |
 | Real device, the Windows client | none | none |
 
-**Per system** (the user's choice, 2026-12-23): 设置 → 容器 is there on Linux only, and a container named in a config or in `server.json` counts for nothing on Windows and macOS. Recommended are an emulator or the PC client on Windows, and PlayCover on a Mac. adb stays on a Mac for emulators and phones, but it only connects: 退出 模拟器 is not offered there and nothing closes them.
+**Per system** (the user's choice, 2026-12-23): 设置 → 容器 is there on Linux only, and a container named in a config or in `server.json` counts for nothing on Windows and macOS. Recommended are an emulator or the PC client on Windows, and PlayCover on a Mac. adb stays on a Mac for emulators and phones: an emulator is opened and closed (退出 模拟器) only when its app is set under 启动设置 and the address is on that Mac; without it adb only connects.
 
 **Which run starts the device** (the user's choice, 2026-12-23): 一键长草, a timer, and a single run of 开始唤醒 with 是否启动客户端. Any other 单次运行, 牛杂 and 自动战斗 begin at a place in the game that the player has opened, so they go straight to MaaCore, which fails when the device is off. The same for containers, Waydroid and emulators.
 
