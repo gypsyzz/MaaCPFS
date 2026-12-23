@@ -5,7 +5,7 @@
 MaaCrossPlatform is a cross-platform program around [MaaCore](https://github.com/MaaAssistantArknights/MaaAssistantArknights): a local server, a desktop app and a web page that other devices can open. The aim is every function of the original MAA on Linux, Windows and macOS. The repository, the program and its files are still named MaaCPFS (`maacpfs`).
 
 > [!WARNING]
-> Early development, not ready for daily use. The progress on each system is below.
+> Early development, ~~bugs in surplus~~ please help us
 
 **This project is not made by the MAA team and does not work with it.** The use of MaaCore is subject to [MAA's terms](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/dev-v2/terms-of-service.md).
 

@@ -5,7 +5,7 @@
 MaaCrossPlatform 是围绕 [MaaCore](https://github.com/MaaAssistantArknights/MaaAssistantArknights) 的跨平台程序：本地服务 + 桌面应用 + 可从其他设备打开的网页。目标是在 Linux、Windows 和 macOS 上提供原版 MAA 的全部功能。仓库、程序和文件名仍为 MaaCPFS（`maacpfs`）。
 
 > [!WARNING]
-> 开发初期，还不能日常使用。各系统的进度见下。
+> 开发初期，~~bug滞销~~请帮帮我们
 
 **本项目不是 MAA 团队的作品，与 MAA 团队没有合作关系。** 使用 MaaCore 须遵守 [MAA 用户协议](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/dev-v2/terms-of-service.md)。
 
