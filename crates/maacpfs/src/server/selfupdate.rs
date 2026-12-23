@@ -1,5 +1,5 @@
 //! The program's own update (SPEC 12): from this project's GitHub releases, on a click, never by itself, digest
-//! checked, the old program kept for going back, refused while a run is active or a timer is due within ten minutes.
+//! checked, the old program kept for going back, a run in progress stopped only when the user says so.
 //! Done by the server for an install of the `tar.gz` package (`install.sh` leaves `.maacpfs-install` beside the
 //! program), for the AppImage (whose app runs the server) and for the Windows portable zip (its `.maacpfs-install`
 //! says `portable`) and the Mac's `MaaCPFS.app`, replaced as a whole; on Windows the app that the installer put in
@@ -385,19 +385,24 @@ fn unpack(bytes: &[u8], name: &str, version: &str, new: &Path) -> Result<(), Str
 /// At the start of the new program: an update that was restarting is done when this is its version.
 pub fn after_start(data: &Path) {
     let mut stored = progress(data);
-    if stored["status"] != "running" || stored["step"] != "restart" {
+    if stored["status"] != "running" {
         return;
     }
-    let done = stored["to"] == env!("CARGO_PKG_VERSION");
+    // Ended before it came to the restart (switched off during the download, say): without this it would count as
+    // running for good, and no update could be started any more.
+    let interrupted = stored["step"] != "restart";
+    let done = !interrupted && stored["to"] == env!("CARGO_PKG_VERSION");
     stored["status"] = json!(if done { "done" } else { "failed" });
     stored["finished_at"] = json!(now());
     // With the installer, its replace step ends here as well.
     for step in stored["steps"].as_array_mut().into_iter().flatten() {
-        if step["name"] == "restart" || (done && step["state"] == "running") {
+        if (step["name"] == "restart" && !interrupted) || ((done || interrupted) && step["state"] == "running") {
             step["state"] = json!(if done { "done" } else { "failed" });
         }
     }
-    if !done {
+    if interrupted {
+        stored["reason"] = json!("MaaCPFS ended during the update");
+    } else if !done {
         stored["reason"] = json!(format!("{} started instead of {}", env!("CARGO_PKG_VERSION"), stored["to"].as_str().unwrap_or_default()));
     }
     // The installer has done its work: one of every update would pile up in the downloads.
@@ -421,6 +426,22 @@ impl ReadJsonText for ureq::Body {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn what_the_next_start_makes_of_an_update() {
+        let folder = tempfile::tempdir().unwrap();
+        let after = |step: &str, to: &str| {
+            let steps = json!([{"name": "download", "state": if step == "download" { "running" } else { "done" }}, {"name": "restart", "state": if step == "restart" { "running" } else { "pending" }}]);
+            std::fs::create_dir_all(folder.path().join("cache")).unwrap();
+            doc::write_json(&progress_path(folder.path()), &json!({"version": 1, "status": "running", "step": step, "to": to, "steps": steps, "reason": ""})).unwrap();
+            after_start(folder.path());
+            let stored = progress(folder.path());
+            (stored["status"].clone(), stored["steps"][0]["state"].clone(), stored["steps"][1]["state"].clone())
+        };
+        assert_eq!(after("restart", env!("CARGO_PKG_VERSION")), (json!("done"), json!("done"), json!("done")));
+        assert_eq!(after("restart", "99.0.0"), (json!("failed"), json!("done"), json!("failed")));
+        assert_eq!(after("download", "99.0.0"), (json!("failed"), json!("failed"), json!("pending")), "switched off during the download: a new one can be started");
+    }
 
     #[test]
     fn eligibility_by_kind() {

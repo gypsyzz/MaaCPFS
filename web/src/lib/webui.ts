@@ -96,6 +96,13 @@ export function hasMaaCli(versions) {
   return Boolean(versions && typeof versions.maa_cli === "string" && versions.maa_cli.trim());
 }
 
+// The users with a run in progress, when the server asks before an update of the program that would stop them; null for
+// any other error.
+export function runsActive(error): string[] | null {
+  const body = error && error.status === 409 ? error.body : null;
+  return body && body.code === "runs_active" && Array.isArray(body.names) ? body.names.map(String) : null;
+}
+
 // What the last update says: running, done (to the version this page runs), failed (gone back or not), or nothing.
 export function updateOutcome(update) {
   if (!update || typeof update !== "object") return {kind: "none"};

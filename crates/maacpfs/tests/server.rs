@@ -1596,6 +1596,10 @@ fn the_program_updates_itself() {
     std::fs::create_dir_all(&data).unwrap();
     let settings = json!({"port": port, "multi_user": true, "update_sources": {"github_api": format!("{base}/github"), "own_repo": "own/repo", "maa_api": "http://127.0.0.1:9"}, "activity_url": "http://127.0.0.1:9/a.json"});
     std::fs::File::create(data.join("server.json")).unwrap().write_all(settings.to_string().as_bytes()).unwrap();
+    // The stand-in MaaCore, for a run that is in progress when the update comes.
+    std::fs::create_dir_all(data.join("core/v0/resource")).unwrap();
+    std::fs::copy(common::fake_core(), data.join("core/v0").join(maacpfs_core::LIBRARY_FILE)).unwrap();
+    std::fs::write(data.join("core/current"), "v0").unwrap();
     let mut server = std::process::Command::new(bin.join("maacpfs")).args(["serve", "--data"]).arg(&data).stderr(std::process::Stdio::null()).spawn().unwrap();
     let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
     let local = format!("http://127.0.0.1:{port}");
@@ -1613,7 +1617,26 @@ fn the_program_updates_itself() {
     let (_, checked) = post(&format!("/{slug}/api/webui/check"), json!({}));
     assert_eq!((checked["newer"].clone(), checked["eligible"]["ok"].clone()), (json!("99.0.0"), json!(true)), "{checked}");
     assert_eq!(post(&format!("/{slug}/api/webui/update"), json!({"version": "98.0.0"})).0, 409, "only the newer one shown");
-    let (status, started) = post(&format!("/{slug}/api/webui/update"), json!({"version": "99.0.0"}));
+    // A timer that is due soon does not hold it up; a run in progress is asked about, and stopped when the answer is yes.
+    let get = |path: &str| serde_json::from_str::<Value>(&agent.get(format!("{local}{path}")).call().unwrap().body_mut().read_to_string().unwrap()).unwrap();
+    let put = |path: &str, body: Value| agent.put(format!("{local}{path}")).header("X-MAA-WebUI", "1").header("Content-Type", "application/json").send(body.to_string()).unwrap().status().as_u16();
+    let config = get(&format!("/{slug}/api/config"));
+    let mut timers = config["config"]["timers"].clone();
+    let soon = jiff::ZonedDateTime::now().checked_add(jiff::SignedDuration::from_mins(3)).unwrap().strftime("%H:%M").to_string();
+    timers["items"][0] = json!({"enabled": true, "time": soon});
+    assert_eq!(put(&format!("/{slug}/api/config"), json!({"rev": config["rev"], "config": {"timers": timers}})), 200);
+    let queue = get(&format!("/{slug}/api/queue"));
+    assert_eq!(put(&format!("/{slug}/api/queue"), json!({"rev": queue["rev"], "tasks": [{"type": "Custom", "params": {"task_names": ["Wait"], "sleep_ms": 30000}}]})), 200);
+    let id = get(&format!("/{slug}/api/queue"))["tasks"][0]["id"].clone();
+    assert_eq!(post(&format!("/{slug}/api/run"), json!({"kind": "task", "id": id})).0, 200);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while get(&format!("/{slug}/api/state"))["run"]["state"] != "running" {
+        assert!(Instant::now() < deadline, "the run did not start");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let (status, asked) = post(&format!("/{slug}/api/webui/update"), json!({"version": "99.0.0"}));
+    assert_eq!((status, asked["code"].clone(), asked["names"].clone()), (409, json!("runs_active"), json!(["张三"])), "{asked}");
+    let (status, started) = post(&format!("/{slug}/api/webui/update"), json!({"version": "99.0.0", "stop_runs": true}));
     assert_eq!(status, 202, "{started}");
     let deadline = Instant::now() + Duration::from_secs(20);
     while !mark.is_file() {
@@ -1628,6 +1651,8 @@ fn the_program_updates_itself() {
     assert!(std::fs::metadata(bin.join("maacpfs")).unwrap().permissions().mode() & 0o111 != 0);
     let progress: Value = serde_json::from_str(&std::fs::read_to_string(data.join("cache/webui_update.json")).unwrap()).unwrap();
     assert_eq!((progress["status"].clone(), progress["step"].clone(), progress["to"].clone()), (json!("running"), json!("restart"), json!("99.0.0")), "the new program marks it done when it serves");
+    let log: String = std::fs::read_dir(data.join(format!("profiles/{slug}/logs"))).unwrap().map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap()).collect();
+    assert!(log.contains("MaaCPFS restarts for its update") && log.contains("the run was stopped"), "{log}");
 }
 
 /// Listening on every address, this machine's LAN addresses are names of it.

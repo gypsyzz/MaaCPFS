@@ -926,13 +926,14 @@ pub async fn check_release(app: &Arc<App>, max_age: Option<Duration>) {
     }
 }
 
-/// `POST /api/webui/update` `{"version"}` (SPEC 12): the newer release the page showed, for an install of the
-/// `tar.gz` package or the AppImage; refused while a run is active or a timer is due within ten minutes. 202 once it
-/// has started; the server ends and the new program takes its place.
+/// `POST /api/webui/update` `{"version"}` (SPEC 12): the newer release the page showed, for an install this program can
+/// replace. With a run in progress it answers 409 `runs_active` and their names, for the page to warn; `"stop_runs":
+/// true` goes on, and stops them once the new program is in place. 202 once it has started; the server ends and the new
+/// program takes its place. A timer that falls into that moment is missed (the user's choice, 2026-12-23).
 async fn webui_update(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {
     app.profile(&slug)?;
     let body = body(&bytes)?;
-    doc::object(&body, "", Some(&["version"]), &["version"])?;
+    doc::object(&body, "", Some(&["version", "stop_runs"]), &["version"])?;
     let version = doc::string(&body["version"], "version")?.to_owned();
     if release::newer(&release::stored(&app.data)).as_deref() != Some(version.as_str()) {
         return Err(ApiError::conflict("that is not the newer release this page showed; check again").field("version"));
@@ -945,16 +946,9 @@ async fn webui_update(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String
     if selfupdate::progress(&app.data)["status"] == "running" {
         return Err(ApiError::conflict("an update of MaaCPFS is under way"));
     }
-    if let Some(busy) = app.listed().iter().find(|profile| !profile.is_idle()) {
-        return Err(ApiError::conflict(format!("a run is active ({}); update when it has ended", busy.name())));
-    }
-    let soon = jiff::Timestamp::now().checked_add(jiff::SignedDuration::from_mins(10)).expect("a time");
-    for profile in app.listed() {
-        if let Some(due) = scheduler::next_of(&profile).await.and_then(|at| at.parse::<jiff::Timestamp>().ok())
-            && due <= soon
-        {
-            return Err(ApiError::conflict(format!("a timer is due at {} ({}); update after it", due.to_zoned_datetime(jiff::tz::TimeZone::system()).strftime("%H:%M"), profile.name())));
-        }
+    let running: Vec<String> = app.listed().iter().filter(|profile| !profile.is_idle()).map(|profile| profile.name()).collect();
+    if !running.is_empty() && body["stop_runs"] != true {
+        return Err(ApiError::conflict(format!("a run is active ({}); the update would stop it", running.join(", "))).code("runs_active").extra("names", json!(running)));
     }
     let (worker, sources) = (app.clone(), app.settings.update_sources.clone());
     tokio::spawn(async move {
@@ -964,6 +958,11 @@ async fn webui_update(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String
             profile.emit("webui", json!({}));
         }
         if matches!(done, Ok(Ok(()))) {
+            for profile in worker.listed().iter().filter(|profile| !profile.is_idle()) {
+                profile.say(Level::Warn, "MaaCPFS restarts for its update");
+                run::stop(profile);
+                scheduler::wait_idle(profile).await;
+            }
             worker.restart.store(true, std::sync::atomic::Ordering::SeqCst);
             worker.quit.notify_one();
         }

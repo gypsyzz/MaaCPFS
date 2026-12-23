@@ -177,7 +177,8 @@ async fn fire(app: &Arc<App>, profile: &Arc<Profile>, hhmm: &str, now: &ZonedDat
     }
 }
 
-async fn wait_idle(profile: &Profile) {
+/// Until the run has ended, at most a minute.
+pub async fn wait_idle(profile: &Profile) {
     for _ in 0..600 {
         if profile.is_idle() {
             return;

@@ -38,6 +38,7 @@ export const RULES: [string, string][] = [
   ["the task {task:tasks} needs MaaCPFS's patched MaaCore (合成数量, 库存合成); this MaaCore is MAA's own", "任务 {task} 需要带补丁的 MaaCore（合成数量、库存合成），当前是 MAA 原版"],
   ["MaaCore refused the task {task:tasks} with the params {params}", "MaaCore 不接受任务 {task}，参数: {params}"],
   ["the run was stopped", "已停止"],
+  ["MaaCPFS restarts for its update", "MaaCPFS 即将重启以完成更新"],
   ["the worker ended with code {code}", "运行进程异常结束，代码 {code}"],
   ["the worker was ended", "运行进程已被结束"],
   ["the worker did not answer within {n} s", "运行进程在 {n} 秒内没有响应"],

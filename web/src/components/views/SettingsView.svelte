@@ -14,7 +14,8 @@
   import type {LogStore} from "../../lib/log";
   import {getPath} from "../../lib/paths";
   import {configPatch} from "../../lib/schema";
-  import {blockedText, hasMaaCli, linkUrl, maaUpdateTargets, noteBlocks, stepList, topNotice, updateOutcome, whenParts} from "../../lib/webui";
+  import {blockedText, hasMaaCli, linkUrl, maaUpdateTargets, noteBlocks, runsActive, stepList, topNotice, updateOutcome, whenParts} from "../../lib/webui";
+  import {confirmDialog} from "../dialogs";
   import {about, catalog, config, runState} from "../../state/store.svelte";
   import {toast} from "../../state/ui.svelte";
   import AdminNote from "../AdminNote.svelte";
@@ -368,11 +369,30 @@
     }
   }
 
+  // Starts the update; the names of the users with a run in progress when it has not, since it would stop those runs.
+  async function postWebuiUpdate(version: string, stopRuns: boolean): Promise<string[] | null> {
+    try {
+      webui = await post("/api/webui/update", stopRuns ? {version, stop_runs: true} : {version});
+      return null;
+    } catch (error: any) {
+      const names = runsActive(error);
+      if (names && !stopRuns) return names;
+      throw error;
+    }
+  }
+
   async function startWebuiUpdate(version: string) {
     webuiBusy = "update";
     webuiLogText = null;
     try {
-      webui = await post("/api/webui/update", {version});
+      const names = await postWebuiUpdate(version, false);
+      // A run in progress is only a warning: whoever goes on has it stopped.
+      if (names) {
+        webuiBusy = "";
+        if (!(await confirmDialog({titleKey: "webui.runs_title", message: t("webui.runs_text", {names: names.join(t("webui.runs_and"))}), okKey: "webui.runs_go"}))) return;
+        webuiBusy = "update";
+        await postWebuiUpdate(version, true);
+      }
     } catch (error: any) {
       if (error.status !== 0) toast(errorText(error), "error");
     } finally {

@@ -4,7 +4,7 @@
 import assert from "./assert";
 import {test} from "vitest";
 
-import {blockedText, hasMaaCli, linkUrl, maaUpdateTargets, needsReload, noteBlocks, stepList, topNotice, updateOutcome, whenParts} from "../src/lib/webui";
+import {blockedText, hasMaaCli, linkUrl, maaUpdateTargets, needsReload, noteBlocks, runsActive, stepList, topNotice, updateOutcome, whenParts} from "../src/lib/webui";
 
 test("the label says a new web UI version first, else a failed automatic MAA update", () => {
   assert.deepEqual(topNotice({webui_latest: "0.3.0", maa_update_failed: true}), {kind: "webui", version: "0.3.0"});
@@ -71,6 +71,13 @@ test("the last update: running, done, gone back or failed before anything change
   const back = updateOutcome({status: "failed", to: "0.3.0", from: "0.2.0", reason: "the new version does not start", rolled_back: true, rollback_problems: ["x"]});
   assert.deepEqual([back.kind, back.reason, back.problems], ["back", "the new version does not start", ["x"]]);
   assert.equal(updateOutcome({status: "failed", to: "0.3.0", rolled_back: false}).kind, "failed");
+});
+
+test("a run in progress is asked about before the update, any other refusal is an error", () => {
+  assert.deepEqual(runsActive({status: 409, body: {code: "runs_active", names: ["甲", "乙"]}}), ["甲", "乙"]);
+  assert.equal(runsActive({status: 409, body: {code: "other"}}), null);
+  assert.equal(runsActive({status: 0}), null);
+  assert.equal(runsActive(null), null);
 });
 
 test("the steps keep their order, and an unknown state counts as pending", () => {
