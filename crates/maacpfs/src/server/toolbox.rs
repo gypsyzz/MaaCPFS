@@ -89,11 +89,8 @@ impl OperBox {
         // An operator with a second form has two entries of one name, and the scan names only the present one.
         let owned = |operator: &Value| own.iter().any(|mine| mine["id"] == operator["id"] || mine["name"] == operator["name"]);
         let missing: Vec<Value> = all().filter(|operator| !owned(operator)).map(|operator| keep(operator, &["id", "name", "name_en", "rarity"])).collect();
-        // MaaCore begins where the list of operators stands: scrolled to its end, it sees only the last ones.
-        let (found, before) = (own.len(), self.doc["own"].as_array().map_or(0, Vec::len));
-        let few = (found * 2 < before).then(|| format!("OperBox: only {found} operators this time, {before} the last time; if the list was scrolled, start again from the game's main screen"));
         self.doc = json!({"version": OPERBOX_VERSION, "scanned_at": now_iso(), "own": own, "missing": missing});
-        (true, doc::write_json(&self.path, &self.doc).err().map(|error| format!("cannot write operbox.json: {error}")).or(few))
+        (true, doc::write_json(&self.path, &self.doc).err().map(|error| format!("cannot write operbox.json: {error}")))
     }
 }
 
