@@ -4,6 +4,7 @@ pub mod cli;
 pub mod engine;
 pub mod import;
 pub mod lines;
+pub mod mute;
 pub mod platform;
 pub mod prepare;
 pub mod protocol;

@@ -249,10 +249,16 @@ pub fn extras(config: &Value, ld_pid: Option<u32>) -> Option<Extras> {
     let connection = &config["connection"];
     let text = |value: &Value| value.as_str().unwrap_or_default().trim().to_owned();
     let mut fields = Map::new();
+    // Real phones (设置 → 连接配置 ARPS): their screen before, during and after the run.
+    if text(&connection["config"]) == ARPS {
+        let phone = &config["arps"];
+        let settings = json!({"power_on_if_screen_off": phone["power_on"] != false, "keep_screen_on": phone["keep_on"] != false, "exit_power_mode": phone["exit"].as_str().unwrap_or("restore_previous")});
+        return Some(Extras { name: ARPS.into(), settings: settings.as_object().cloned().unwrap_or_default() });
+    }
     let name = match Emulator::from_config(&text(&connection["config"]))? {
         Emulator::MuMu if settings["mumu_extras"] == true => {
             fields.insert("path".into(), json!(text(&settings["mumu_path"])));
-            fields.insert("touch".into(), json!(false));
+            fields.insert("touch".into(), json!(settings["mumu_touch"] == true));
             // MuMu finds the game's display by its package, by the client type.
             fields.insert("client_type".into(), json!(config["client_type"].as_str().unwrap_or("Official")));
             if settings["mumu_bridge"] == true {
@@ -270,6 +276,56 @@ pub fn extras(config: &Value, ld_pid: Option<u32>) -> Option<Extras> {
         _ => return None,
     };
     Some(Extras { name: name.into(), settings: fields })
+}
+
+/// MaaCore's connection config for real phones, screenshots and power control by its own program on the device.
+pub const ARPS: &str = "ARPS";
+
+/// The touch mode the connection settings call for instead of the one that is set: MuMu's own with 触控增强, and never
+/// MaaFwAdb with ARPS, which does not work with it.
+pub fn touch_mode(config: &Value) -> Option<&'static str> {
+    let name = config["connection"]["config"].as_str().unwrap_or_default().trim();
+    if Emulator::from_config(name) == Some(Emulator::MuMu) && config["emulator"]["mumu_extras"] == true && config["emulator"]["mumu_touch"] == true {
+        return Some("MumuExtras");
+    }
+    (name == ARPS && config["instance_options"]["touch_mode"] == "MaaFwAdb").then_some("maatouch")
+}
+
+/// What MaaCore says about the way it takes screenshots and touches, when it is not the one the settings ask for: the
+/// line, and whether the run ends there, as it does in MAA's GUI for a phone whose screen MaaCPFS was to look after.
+pub fn check_enhancements(config: &Value, message: &Value) -> Option<(super::log::Level, &'static str, bool)> {
+    use super::log::Level;
+    let (settings, details) = (&config["emulator"], &message["details"]);
+    let name = config["connection"]["config"].as_str().unwrap_or_default().trim();
+    match message["what"].as_str()? {
+        "FastestWayToScreencap" => {
+            let method = details["method"].as_str()?;
+            match Emulator::from_config(name) {
+                _ if name == ARPS && method != ARPS => Some((Level::Error, "ARPS is not in effect", true)),
+                Some(Emulator::MuMu) if settings["mumu_extras"] == true && method != "MumuExtras" => Some((Level::Warn, "MuMu's screenshot enhancement is not in effect", false)),
+                Some(Emulator::LDPlayer) if settings["ld_extras"] == true && method != "LDExtras" => Some((Level::Warn, "LDPlayer's screenshot enhancement is not in effect", false)),
+                _ => None,
+            }
+        }
+        "MuMuExtrasInputStatus" if details["available"] == true => Some((Level::Info, "MuMu's touch enhancement is in effect", false)),
+        "MuMuExtrasInputStatus" if details["deferred"] != true => Some((Level::Warn, "MuMu's touch enhancement is not in effect", false)),
+        _ => None,
+    }
+}
+
+/// Ends the adb servers of this adb by force (连接失败后尝试关闭并重启 ADB 进程).
+pub async fn kill_adb(adb: &Path) {
+    #[cfg(windows)]
+    {
+        let adb = adb.to_owned();
+        let _ = tokio::task::spawn_blocking(move || system::kill_program(&adb)).await;
+    }
+    #[cfg(not(windows))]
+    {
+        let user = unsafe { libc::getuid() }.to_string();
+        let name = adb.file_name().map_or_else(|| "adb".into(), |name| name.to_string_lossy().into_owned());
+        super::device::run(Path::new("pkill"), &["-KILL", "-U", &user, "-f", &format!("{name} .*fork-server server")]).await;
+    }
 }
 
 /// LDPlayer's instance for the extras, when they are on: its console and number.
@@ -583,6 +639,16 @@ mod system {
             }
         }
         list
+    }
+
+    /// Ends every process of this program.
+    pub fn kill_program(program: &std::path::Path) {
+        let name = program.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        for (pid, found, _) in processes() {
+            if found.eq_ignore_ascii_case(&name) && program_of(pid).is_some_and(|path| path.as_os_str().eq_ignore_ascii_case(program.as_os_str())) {
+                kill(pid);
+            }
+        }
     }
 
     /// Asks the window with one of these titles to close, as its close button does; the process that owns it.

@@ -24,6 +24,12 @@ pub const CONNECTION_PRESETS: &[&str] = &["ADB", "Waydroid", "PC", "PlayCover"];
 pub const TOUCH_MODES: &[&str] = &["ADB", "MiniTouch", "MaaTouch", "MaaFwAdb"];
 pub const CLIENT_TYPES: &[&str] = &["Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR"];
 pub const POST_ACTIONS: &[&str] = &["none", "back_home", "exit_game", "exit_container"];
+/// 推理后端: MaaCore's choice, or one by name (`GpuDeviceSelector.h`).
+pub const GPU_BACKENDS: &[&str] = &["auto", "directml", "webgpu"];
+/// 断开后的屏幕状态 of the connection config ARPS, in MaaCore's words.
+pub const ARPS_EXITS: &[&str] = &["restore_previous", "keep_on", "turn_off"];
+/// 运行时长上限, as far as MAA's GUI lets it go.
+const RUN_LIMIT_MINUTES: (i64, i64) = (1, 11451);
 pub const UI_LANGS: &[&str] = &["zh", "en"];
 pub const UI_THEMES: &[&str] = &["system", "light", "dark"];
 pub const UPDATE_INTERVAL_HOURS: (i64, i64) = (1, 168);
@@ -32,18 +38,20 @@ pub const SHOT_INTERVAL_SECONDS: (i64, i64) = (1, 60);
 /// The GUI's default list, seeded on first start: type and whether it is ticked.
 pub const DEFAULT_QUEUE: &[(&str, bool)] = &[("StartUp", true), ("Fight", true), ("Recruit", true), ("Infrast", true), ("Mall", true), ("Award", true), ("Roguelike", false), ("Reclamation", false)];
 
-const TOP_KEYS: &[&str] = &["version", "connection", "instance_options", "static_options", "client_type", "post_action", "post_skip_on_error", "timers", "niuza", "updates", "container", "emulator", "window", "playcover", "recruit_calc", "ui"];
+const TOP_KEYS: &[&str] = &["version", "connection", "instance_options", "static_options", "client_type", "post_action", "post_skip_on_error", "timers", "niuza", "updates", "container", "emulator", "window", "playcover", "arps", "run", "recruit_calc", "ui"];
 const SECTIONS: &[(&str, &[&str])] = &[
-    ("connection", &["preset", "adb_path", "address", "config"]),
+    ("connection", &["preset", "adb_path", "address", "config", "adb_restart", "adb_hard_restart"]),
     ("instance_options", &["touch_mode", "deployment_with_pause", "adb_lite_enabled", "kill_adb_on_exit"]),
-    ("static_options", &["gpu_ocr"]),
+    ("static_options", &["gpu_ocr", "gpu_backend"]),
     ("timers", &["force", "items"]),
     ("niuza", &["selected", "selected_battle", "options"]),
     ("updates", &["auto", "interval_hours"]),
     ("container", &["name", "start"]),
-    ("emulator", &["mumu_extras", "mumu_path", "mumu_bridge", "mumu_index", "ld_extras", "ld_path", "ld_index", "program", "args", "wait_seconds"]),
-    ("window", &["screencap", "mouse", "keyboard"]),
+    ("emulator", &["mumu_extras", "mumu_touch", "mumu_path", "mumu_bridge", "mumu_index", "ld_extras", "ld_path", "ld_index", "program", "args", "wait_seconds"]),
+    ("window", &["screencap", "mouse", "keyboard", "mute"]),
     ("playcover", &["screencap"]),
+    ("arps", &["power_on", "keep_on", "exit"]),
+    ("run", &["script_before", "script_after", "script_on_battle", "script_on_stop", "limit", "limit_minutes", "limit_post_action", "keep_awake", "keep_screen_on"]),
     ("recruit_calc", &["select", "set_time", "time_3", "time_4", "show_potential"]),
     ("ui", &["lang", "theme", "hide_closed_stages", "shot_interval"]),
 ];
@@ -55,7 +63,7 @@ const LEGACY_VALUES: &[(&str, &str, &[&str])] = &[("connection", "preset", &["Mu
 /// Settings that name programs, their arguments or folders programs are loaded from: only this machine may change them
 /// (SPEC 4.3: commands and paths are never settable from the remote page). `connection.adb_path` could be typed in the
 /// page from the start and still can on Linux and macOS (SPEC 15).
-const OWNER_SETTINGS: &[(&str, &str)] = &[("emulator", "program"), ("emulator", "args"), ("emulator", "mumu_path"), ("emulator", "ld_path")];
+const OWNER_SETTINGS: &[(&str, &str)] = &[("emulator", "program"), ("emulator", "args"), ("emulator", "mumu_path"), ("emulator", "ld_path"), ("run", "script_before"), ("run", "script_after")];
 
 /// The first of those settings two configs differ in, as `section.key`.
 pub fn owner_change(before: &Value, after: &Value, windows: bool) -> Option<String> {
@@ -71,9 +79,10 @@ pub fn default_config() -> Value {
     let timers: Vec<Value> = (0..TIMER_COUNT).map(|index| json!({"enabled": false, "time": format!("{:02}:00", index * 3)})).collect();
     json!({
         "version": CONFIG_VERSION,
-        "connection": {"preset": "ADB", "adb_path": "adb", "address": "127.0.0.1:5555", "config": ""},
+        "connection": {"preset": "ADB", "adb_path": "adb", "address": "127.0.0.1:5555", "config": "", "adb_restart": true, "adb_hard_restart": true},
         "instance_options": {"touch_mode": "MaaTouch", "deployment_with_pause": false, "adb_lite_enabled": false, "kill_adb_on_exit": false},
-        "static_options": {"gpu_ocr": null},
+        // `gpu_ocr`: null, OCR on the CPU, or the GPU's index; `gpu_backend`: what computes on it (推理后端).
+        "static_options": {"gpu_ocr": null, "gpu_backend": "auto"},
         "client_type": "Official",
         "post_action": "none",
         // 任务出错时跳过: nothing of `post_action` when a task had an error.
@@ -85,11 +94,25 @@ pub fn default_config() -> Value {
         "container": {"name": null, "start": false},
         // Windows: the screenshot extras of MuMu and LDPlayer (SPEC 5.2), `ld_index` null: from the address; the program
         // that starts the emulator, its arguments and the longest wait for Android (5.3).
-        "emulator": {"mumu_extras": false, "mumu_path": "", "mumu_bridge": false, "mumu_index": 0, "ld_extras": false, "ld_path": "", "ld_index": null, "program": "", "args": "", "wait_seconds": 120},
+        "emulator": {"mumu_extras": false, "mumu_touch": false, "mumu_path": "", "mumu_bridge": false, "mumu_index": 0, "ld_extras": false, "ld_path": "", "ld_index": null, "program": "", "args": "", "wait_seconds": 120},
         // The game's Windows client (preset PC): MaaCore's methods, by default those that work on it (FramePool,
         // AnchoredTouch, SendMessage).
-        "window": {"screencap": 2, "mouse": 1024, "keyboard": 2},
+        "window": {"screencap": 2, "mouse": 1024, "keyboard": 2, "mute": false},
         "playcover": {"screencap": super::playcover::SCREENCAPS[0]},
+        // The connection config ARPS, for real phones: their screen before, during and after a run, as MAA's GUI has it.
+        "arps": {"power_on": true, "keep_on": true, "exit": ARPS_EXITS[0]},
+        // 设置 → 运行: the scripts around a run, its time limit, no sleep during it (a Mac was always kept awake).
+        "run": {
+            "script_before": "",
+            "script_after": "",
+            "script_on_battle": false,
+            "script_on_stop": false,
+            "limit": false,
+            "limit_minutes": 240,
+            "limit_post_action": true,
+            "keep_awake": cfg!(target_os = "macos"),
+            "keep_screen_on": true,
+        },
         // 公招识别 of 小工具, as MAA's GUI has it at first.
         "recruit_calc": {"select": [3, 4, 5, 6], "set_time": true, "time_3": 540, "time_4": 540, "show_potential": true},
         "ui": {"lang": "zh", "theme": "system", "hide_closed_stages": true, "shot_interval": 3},
@@ -119,6 +142,9 @@ pub fn validate_config(config: &Value) -> ApiResult<()> {
     for key in ["adb_path", "address", "config"] {
         doc::string(&connection[key], &format!("connection.{key}"))?;
     }
+    for key in ["adb_restart", "adb_hard_restart"] {
+        doc::boolean(&connection[key], &format!("connection.{key}"))?;
+    }
     let instance = &top["instance_options"];
     doc::choice(&instance["touch_mode"], "instance_options.touch_mode", TOUCH_MODES)?;
     for key in ["deployment_with_pause", "adb_lite_enabled", "kill_adb_on_exit"] {
@@ -128,6 +154,7 @@ pub fn validate_config(config: &Value) -> ApiResult<()> {
     if !gpu.is_null() && !doc::whole(gpu).is_some_and(|index| index >= 0) {
         return Err(ApiError::invalid("static_options.gpu_ocr must be null or a GPU index (integer >= 0)", "static_options.gpu_ocr"));
     }
+    doc::choice(&top["static_options"]["gpu_backend"], "static_options.gpu_backend", GPU_BACKENDS)?;
     doc::choice(&top["client_type"], "client_type", CLIENT_TYPES)?;
     doc::choice(&top["post_action"], "post_action", POST_ACTIONS)?;
     doc::boolean(&top["post_skip_on_error"], "post_skip_on_error")?;
@@ -165,7 +192,7 @@ pub fn validate_config(config: &Value) -> ApiResult<()> {
     }
     doc::boolean(&container["start"], "container.start")?;
     let emulator = &top["emulator"];
-    for key in ["mumu_extras", "mumu_bridge", "ld_extras"] {
+    for key in ["mumu_extras", "mumu_touch", "mumu_bridge", "ld_extras"] {
         doc::boolean(&emulator[key], &format!("emulator.{key}"))?;
     }
     for key in ["mumu_path", "ld_path", "program", "args"] {
@@ -186,6 +213,22 @@ pub fn validate_config(config: &Value) -> ApiResult<()> {
         }
     }
     doc::choice(&top["playcover"]["screencap"], "playcover.screencap", super::playcover::SCREENCAPS)?;
+    doc::boolean(&top["window"]["mute"], "window.mute")?;
+    for key in ["power_on", "keep_on"] {
+        doc::boolean(&top["arps"][key], &format!("arps.{key}"))?;
+    }
+    doc::choice(&top["arps"]["exit"], "arps.exit", ARPS_EXITS)?;
+    let run = &top["run"];
+    for key in ["script_before", "script_after"] {
+        doc::string(&run[key], &format!("run.{key}"))?;
+    }
+    for key in ["script_on_battle", "script_on_stop", "limit", "limit_post_action", "keep_awake", "keep_screen_on"] {
+        doc::boolean(&run[key], &format!("run.{key}"))?;
+    }
+    if !in_range(&run["limit_minutes"], RUN_LIMIT_MINUTES) {
+        let (low, high) = RUN_LIMIT_MINUTES;
+        return Err(ApiError::invalid(format!("run.limit_minutes must be a whole number of minutes from {low} to {high}"), "run.limit_minutes"));
+    }
     let recruit = &top["recruit_calc"];
     let select = recruit["select"].as_array().filter(|levels| levels.iter().all(|level| in_range(level, (3, 6))));
     if select.is_none() {
@@ -643,10 +686,11 @@ mod tests {
         old["window"] = json!({"screencap": 32, "mouse": 1024, "keyboard": 2});
         assert_eq!(fill_config(&old)["window"], default_config()["window"], "0.1.3's");
         old["connection"]["preset"] = json!("PC");
-        assert_eq!(fill_config(&old)["window"], old["window"], "chosen by somebody who uses it");
+        let with_mute = |window: &Value| json!({"screencap": window["screencap"], "mouse": window["mouse"], "keyboard": window["keyboard"], "mute": false});
+        assert_eq!(fill_config(&old)["window"], with_mute(&old["window"]), "chosen by somebody who uses it");
         old["connection"]["preset"] = json!("ADB");
         old["window"]["keyboard"] = json!(4);
-        assert_eq!(fill_config(&old)["window"], old["window"], "not those defaults");
+        assert_eq!(fill_config(&old)["window"], with_mute(&old["window"]), "not those defaults");
     }
 
     #[test]

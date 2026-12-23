@@ -246,12 +246,18 @@ fn closes_game(config: &Value, device_stops: bool) -> bool {
     config["post_action"] == "exit_game" || (config["post_action"] == "exit_container" && !device_stops)
 }
 
+/// Whether the end of the game follows the list by itself instead of being its last task: 任务出错时跳过 has to know how
+/// the list went, and the time limit of a run ends the list before that task.
+fn closes_after(config: &Value) -> bool {
+    config["post_skip_on_error"] == true || config["run"]["limit"] == true
+}
+
 /// The part of 完成后 that follows the list (`protocol::After`): 返回主屏幕, not for the PC client or PlayCover, which have
-/// none; and with 任务出错时跳过 the end of the game too, which is a task of the list otherwise.
+/// none; and the end of the game where it is no task of the list.
 pub fn after(config: &Value, device_stops: bool) -> Option<After> {
     let skip_on_error = config["post_skip_on_error"] == true;
     let home = config["post_action"] == "back_home" && !matches!(config["connection"]["preset"].as_str(), Some("PC" | "PlayCover"));
-    let close = (skip_on_error && closes_game(config, device_stops)).then(|| close_down("close-down"));
+    let close = (closes_after(config) && closes_game(config, device_stops)).then(|| close_down("close-down"));
     (home || close.is_some()).then_some(After { skip_on_error, home, close })
 }
 
@@ -272,7 +278,7 @@ pub fn queue_tasks(config: &Value, tasks: &[Value], catalog: &Catalog, restart_g
         }
         entries.push(task_entry(task, catalog));
     }
-    if closes_game(config, device_stops) && config["post_skip_on_error"] != true && entries.last().is_none_or(|task| task.kind != "CloseDown") {
+    if closes_game(config, device_stops) && !closes_after(config) && entries.last().is_none_or(|task| task.kind != "CloseDown") {
         entries.push(close_down("close-down"));
     }
     if restart_game {
@@ -332,7 +338,7 @@ pub fn plan(config: &Value, library: PathBuf, installation: &Installation, folde
     let instance = &config["instance_options"];
     let flag = |key: &str| instance[key].as_bool();
     let options = InstanceOptions {
-        touch_mode: instance["touch_mode"].as_str().map(|mode| prepare::touch_mode(mode).to_owned()),
+        touch_mode: super::emulator::touch_mode(config).or_else(|| instance["touch_mode"].as_str().map(prepare::touch_mode)).map(str::to_owned),
         deployment_with_pause: flag("deployment_with_pause"),
         adb_lite_enabled: flag("adb_lite_enabled"),
         kill_adb_on_exit: flag("kill_adb_on_exit"),
@@ -346,6 +352,9 @@ pub fn plan(config: &Value, library: PathBuf, installation: &Installation, folde
             task.params.insert("filename".into(), json!(file.to_string_lossy()));
         }
         prepare::complete(&mut task, &client_type, &folders.files);
+        if task.kind == "Mall" {
+            super::mall::localise(&mut task.params, &client_type);
+        }
         // MaaCore cannot start the game's Windows client: asked to, 开始唤醒 fails at once (seen 2026-12-22).
         if connection["preset"] == "PC" && task.kind == "StartUp" {
             task.params.insert("start_game_enabled".into(), json!(false));
@@ -356,7 +365,10 @@ pub fn plan(config: &Value, library: PathBuf, installation: &Installation, folde
         mode: Mode::Run,
         library,
         user_dir: folders.state.clone(),
-        gpu_ocr: config["static_options"]["gpu_ocr"].as_i64().map(|gpu| gpu.to_string()),
+        gpu_ocr: config["static_options"]["gpu_ocr"].as_i64().map(|gpu| match config["static_options"]["gpu_backend"].as_str() {
+            Some(backend @ ("directml" | "webgpu")) => format!("{backend}:{gpu}"),
+            _ => gpu.to_string(),
+        }),
         resources: installation.layers(
             &client_type,
             match connection["preset"].as_str() {
@@ -378,6 +390,8 @@ pub fn plan(config: &Value, library: PathBuf, installation: &Installation, folde
         },
         tasks: tasks.into_iter().map(complete).collect(),
         after: after.map(|after| After { close: after.close.map(complete), ..after }),
+        hold: false,
+        reconnects: 0,
     }
 }
 
@@ -485,6 +499,23 @@ mod tests {
         assert!(matches!(&played.connection, Connection::PlayCover { address, config } if address == "localhost:1717" && config == "MacBGR"));
         let plan = plan(&config, "lib".into(), &installation, &folders, vec![task], None, None);
         assert_eq!(plan.gpu_ocr.as_deref(), Some("0"));
+        let changed = |section: &str, change: Value| {
+            let mut config = config.clone();
+            change.as_object().unwrap().iter().for_each(|(key, value)| config[section][key] = value.clone());
+            config
+        };
+        let made = |config: &Value| super::plan(config, "lib".into(), &installation, &folders, Vec::new(), None, None);
+        assert_eq!(made(&changed("static_options", json!({"gpu_backend": "webgpu"}))).gpu_ocr.as_deref(), Some("webgpu:0"));
+        assert_eq!(made(&changed("static_options", json!({"gpu_backend": "webgpu", "gpu_ocr": null}))).gpu_ocr, None, "the CPU");
+        // MuMu's own touch, and no MaaFwAdb for a phone with ARPS.
+        let mut mumu = changed("connection", json!({"config": "MuMuEmulator12"}));
+        mumu["emulator"]["mumu_touch"] = json!(true);
+        assert_eq!(made(&mumu).options.touch_mode.as_deref(), Some("maatouch"), "only with the screenshot enhancement");
+        mumu["emulator"]["mumu_extras"] = json!(true);
+        assert_eq!(made(&mumu).options.touch_mode.as_deref(), Some("MumuExtras"));
+        let mut phone = changed("connection", json!({"config": "ARPS"}));
+        phone["instance_options"]["touch_mode"] = json!("MaaFwAdb");
+        assert_eq!(made(&phone).options.touch_mode.as_deref(), Some("maatouch"));
         assert_eq!(plan.options.touch_mode.as_deref(), Some("maatouch"));
         assert_eq!(plan.resources, [folder.path().join("core")]);
         assert_eq!(Value::Object(plan.tasks[0].params.clone()), json!({"client_type": "Official", "server": "CN"}));

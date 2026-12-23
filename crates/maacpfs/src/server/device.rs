@@ -95,6 +95,51 @@ pub async fn run_for(program: &std::path::Path, args: &[&str], timeout: Duration
     }
 }
 
+/// What is tried when MaaCore gets no connection, one after the other, each followed by one more try (as MAA's GUI does).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mend {
+    /// `adb disconnect`.
+    Reconnect,
+    /// 连接失败后尝试重启 ADB Server.
+    RestartServer,
+    /// 连接失败后尝试关闭并重启 ADB 进程.
+    KillServer,
+}
+
+/// The steps the settings allow.
+pub fn mends(config: &Value) -> Vec<Mend> {
+    let connection = &config["connection"];
+    let mut steps = Vec::new();
+    if is_network_address(&stored_address(config)) {
+        steps.push(Mend::Reconnect);
+    }
+    steps.extend((connection["adb_restart"] == true).then_some(Mend::RestartServer));
+    steps.extend((connection["adb_hard_restart"] == true).then_some(Mend::KillServer));
+    steps
+}
+
+/// One of the steps. `shared`: another account's run uses this computer's adb server, which then stays as it is.
+pub async fn mend(profile: &super::profile::Profile, adb: &std::path::Path, address: &str, step: Mend, shared: bool) {
+    use super::log::Level;
+    if step == Mend::Reconnect {
+        profile.say(Level::Warn, "no connection; trying to reconnect");
+        run(adb, &["disconnect", address]).await;
+        return;
+    }
+    if shared {
+        profile.say(Level::Warn, "no connection; adb is not restarted, another account's run uses it");
+        return;
+    }
+    if step == Mend::RestartServer {
+        profile.say(Level::Warn, "no connection; restarting the adb server");
+        run(adb, &["kill-server"]).await;
+    } else {
+        profile.say(Level::Warn, "no connection; ending adb by force and starting it again");
+        super::emulator::kill_adb(adb).await;
+    }
+    run(adb, &["start-server"]).await;
+}
+
 /// `host:port`: an address `adb connect` takes.
 pub fn is_network_address(address: &str) -> bool {
     let Some((host, port)) = address.rsplit_once(':') else {

@@ -7,7 +7,7 @@
   // config is taken (a `reload`), never while the reader types.
   import {onMount, tick, untrack} from "svelte";
   import {errorText, get, post} from "../../lib/api";
-  import {PLAYCOVER_SCREENCAPS, WINDOW_METHODS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, emulatorPatch, extrasKind, hasContainerSection, hasEmulatorSection, onThisMachine, presetChoices, presetHelpKey, recordingNoteKey} from "../../lib/device";
+  import {PLAYCOVER_SCREENCAPS, WINDOW_METHODS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, emulatorPatch, extrasKind, gpuBackends, hasContainerSection, hasEmulatorSection, onThisMachine, presetChoices, presetHelpKey, recordingNoteKey, touchModes} from "../../lib/device";
   import {SHOT_SECONDS} from "../../lib/shot";
   import {formatTime, lang, setLang, t} from "../../lib/i18n.svelte";
   import {nextId} from "../../lib/ids";
@@ -28,7 +28,6 @@
   import Row from "./settings/Row.svelte";
   import Section from "./settings/Section.svelte";
 
-  const TOUCH_MODES = ["ADB", "MiniTouch", "MaaTouch", "MaaFwAdb"];
   const CLIENT_TYPES = ["Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR"];
   const THEMES = ["system", "light", "dark"];
   // 更新设置 last, so that scrolling to the end shows it; 关于 right before it.
@@ -124,6 +123,9 @@
     reloadKey += 1;
     tick().then(() => (content.scrollTop = top));
   }
+
+  // MuMu's own touch takes the place of the touch mode.
+  const mumuTouch = $derived(extrasKind(runState.system, configName) === "mumu" && live("emulator.mumu_extras") === true && live("emulator.mumu_touch") === true);
 
   // 设置 → 启动设置: its switch needs the emulator's program.
   const emulatorSet = $derived(String(live("emulator.program") ?? "").trim() !== "");
@@ -621,6 +623,11 @@
   </select>
 {/snippet}
 
+<!-- A tick box whose label is named after its config path. -->
+{#snippet box(path: string, helpKey?: string)}
+  <Check {path} labelKey={`settings.${path}`} {helpKey} checked={value(path) === true} error={errors[path]} onchange={(checked) => set(path, checked)} />
+{/snippet}
+
 {#snippet text(path: string, id: string, placeholderKey?: string, disabled: boolean = false)}
   <input type="text" class="input" {id} {disabled} value={value(path) ?? ""} autocomplete="off" spellcheck="false" placeholder={placeholderKey ? t(placeholderKey) : undefined} oninput={(event) => set(path, event.currentTarget.value)} />
 {/snippet}
@@ -703,6 +710,7 @@
             <Row path="window.keyboard" labelKey="settings.window.keyboard" error={errors["window.keyboard"]}>
               {#snippet children(id)}{@render methodSelect("window.keyboard", WINDOW_METHODS.keyboard, id, false)}{/snippet}
             </Row>
+            {@render box("window.mute")}
           {:else if preset === "PlayCover"}
             <Row path="connection.address" labelKey="settings.connection.address" helpKey="settings.playcover.address_help" error={errors["connection.address"]}>
               {#snippet children(id)}{@render text("connection.address", id, addressPlaceholderKey(preset))}{/snippet}
@@ -723,12 +731,21 @@
           <Row path="connection.config" labelKey="settings.connection.config" helpKey="settings.connection.config_help" error={errors["connection.config"]}>
             {#snippet children(id)}{@render select("connection.config", [{value: "", key: "settings.connection.config_auto"}, ...connectionConfigs(runState.system, configName).map(configOption)], id, (next) => (configName = next))}{/snippet}
           </Row>
-          {#if extrasKind(runState.system, configName) === "mumu"}
+          {#if configName === "ARPS"}
+            <!-- A real phone: its screen before, during and after a run. -->
+            <p class="help">{t("settings.arps.help")}</p>
+            {@render box("arps.power_on")}
+            {@render box("arps.keep_on")}
+            <Row path="arps.exit" labelKey="settings.arps.exit" error={errors["arps.exit"]}>
+              {#snippet children(id)}{@render select("arps.exit", ["restore_previous", "keep_on", "turn_off"].map((option) => ({value: option, key: `settings.arps.exit.${option}`})), id)}{/snippet}
+            </Row>
+          {:else if extrasKind(runState.system, configName) === "mumu"}
             <Check path="emulator.mumu_extras" labelKey="settings.emulator.mumu_extras" helpKey="settings.emulator.mumu_extras_help" checked={value("emulator.mumu_extras") === true} error={errors["emulator.mumu_extras"]} onchange={(checked) => set("emulator.mumu_extras", checked)} />
             {#if live("emulator.mumu_extras") === true}
               <Row path="emulator.mumu_path" labelKey="settings.emulator.mumu_path" helpKey={owner ? undefined : LOCAL_ONLY} error={errors["emulator.mumu_path"]}>
                 {#snippet children(id)}{@render text("emulator.mumu_path", id, "settings.emulator.mumu_placeholder", !owner)}{/snippet}
               </Row>
+              {@render box("emulator.mumu_touch", "settings.emulator.mumu_touch_help")}
               <Check path="emulator.mumu_bridge" labelKey="settings.emulator.mumu_bridge" helpKey="settings.emulator.mumu_bridge_help" checked={value("emulator.mumu_bridge") === true} error={errors["emulator.mumu_bridge"]} onchange={(checked) => set("emulator.mumu_bridge", checked)} />
               {#if live("emulator.mumu_bridge") === true}
                 <Row path="emulator.mumu_index" labelKey="settings.emulator.index" error={errors["emulator.mumu_index"]}>
@@ -747,9 +764,13 @@
               </Row>
             {/if}
           {/if}
-          <Row path="instance_options.touch_mode" labelKey="settings.connection.touch_mode" error={errors["instance_options.touch_mode"]}>
-            {#snippet children(id)}{@render select("instance_options.touch_mode", TOUCH_MODES.map((option) => ({value: option, key: `touch_mode.${option}`})), id)}{/snippet}
-          </Row>
+          {#if !mumuTouch}
+            <Row path="instance_options.touch_mode" labelKey="settings.connection.touch_mode" error={errors["instance_options.touch_mode"]}>
+              {#snippet children(id)}{@render select("instance_options.touch_mode", touchModes(configName, String(live("instance_options.touch_mode"))).map((option) => ({value: option, key: `touch_mode.${option}`})), id)}{/snippet}
+            </Row>
+          {/if}
+          {@render box("connection.adb_restart")}
+          {@render box("connection.adb_hard_restart", "settings.connection.adb_restart_help")}
           <Check path="instance_options.adb_lite_enabled" labelKey="settings.connection.adb_lite" helpKey="settings.connection.adb_lite_help" checked={value("instance_options.adb_lite_enabled") === true} error={errors["instance_options.adb_lite_enabled"]} onchange={(checked) => set("instance_options.adb_lite_enabled", checked)} />
           <Check path="instance_options.kill_adb_on_exit" labelKey="settings.connection.kill_adb_on_exit" checked={value("instance_options.kill_adb_on_exit") === true} error={errors["instance_options.kill_adb_on_exit"]} onchange={(checked) => set("instance_options.kill_adb_on_exit", checked)} />
           <Check path="instance_options.deployment_with_pause" labelKey="settings.connection.deployment_with_pause" checked={value("instance_options.deployment_with_pause") === true} error={errors["instance_options.deployment_with_pause"]} onchange={(checked) => set("instance_options.deployment_with_pause", checked)} />
@@ -814,6 +835,23 @@
           <Row path="client_type" labelKey="settings.game.client_type" helpKey="settings.game.client_type_help" error={errors["client_type"]}>
             {#snippet children(id)}{@render select("client_type", CLIENT_TYPES.map((option) => ({value: option, key: `client_type.${option}`})), id)}{/snippet}
           </Row>
+          <!-- Programs, so only on this computer (SPEC 4.3). -->
+          {#each ["script_before", "script_after"] as key}
+            <Row path={`run.${key}`} labelKey={`settings.run.${key}`} helpKey={!owner ? LOCAL_ONLY : key === "script_after" ? "settings.run.script_help" : undefined} error={errors[`run.${key}`]}>
+              {#snippet children(id)}{@render text(`run.${key}`, id, `settings.run.${key}_placeholder${runState.system === "windows" ? ".windows" : ""}`, !owner)}{/snippet}
+            </Row>
+          {/each}
+          {@render box("run.script_on_battle")}
+          {@render box("run.script_on_stop", "settings.run.script_on_stop_help")}
+          {@render box("run.limit", "settings.run.limit_help")}
+          {#if live("run.limit") === true}
+            <Row path="run.limit_minutes" labelKey="settings.run.limit_minutes" error={errors["run.limit_minutes"]}>
+              {#snippet children(id)}<input type="number" class="input input-number" {id} min="1" max="11451" step="1" value={String(value("run.limit_minutes") ?? 240)} inputmode="numeric" oninput={wholeInput("run.limit_minutes", 1, 11451)} />{/snippet}
+            </Row>
+            {@render box("run.limit_post_action")}
+          {/if}
+          {@render box("run.keep_awake")}
+          {#if live("run.keep_awake") === true}{@render box("run.keep_screen_on")}{/if}
         </Section>
 
         <Section key="schedule">
@@ -856,6 +894,11 @@
             <p class="field-error" hidden={!errors["static_options.gpu_ocr"]}>{errors["static_options.gpu_ocr"] || ""}</p>
             <p class="help">{t("settings.performance.gpu_help")}</p>
           </div>
+          {#if gpuOn}
+            <Row path="static_options.gpu_backend" labelKey="settings.performance.gpu_backend" helpKey={`settings.performance.gpu_backend_help.${runState.system === "windows" || runState.system === "macos" ? runState.system : "linux"}`} error={errors["static_options.gpu_backend"]}>
+              {#snippet children(id)}{@render select("static_options.gpu_backend", gpuBackends(runState.system, String(live("static_options.gpu_backend"))).map((option) => ({value: option, key: `settings.performance.gpu_backend.${option}`})), id)}{/snippet}
+            </Row>
+          {/if}
           <Row path="ui.shot_interval" labelKey="settings.performance.shot_interval" helpKey="settings.performance.shot_interval_help" error={errors["ui.shot_interval"]}>
             {#snippet children(id)}<input type="number" class="input input-number" {id} min={SHOT_SECONDS.low} max={SHOT_SECONDS.high} step="1" value={String(value("ui.shot_interval") ?? SHOT_SECONDS.usual)} inputmode="numeric" oninput={wholeInput("ui.shot_interval", SHOT_SECONDS.low, SHOT_SECONDS.high)} />{/snippet}
           </Row>

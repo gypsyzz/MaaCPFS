@@ -2,9 +2,10 @@
 //! profile, the installation shared with the other profiles' runs, the engine's lines in the log, 停止 and 暂停, and
 //! what follows the end.
 
-use std::sync::Arc;
+use std::{collections::VecDeque, sync::Arc, time::Duration};
 
 use serde_json::{Value, json};
+use tokio::time::{Instant, sleep_until};
 
 use super::{
     app::{App, end_setup_hint},
@@ -18,13 +19,17 @@ use super::{
     profile::{Profile, RunInfo},
     render::{self, ProfileFolders},
     resource::{self, ItemTable},
-    scheduler, today, update,
+    scheduler,
+    script::{self, When},
+    today, update,
 };
 use crate::{
     engine::{self, Event, Options, Phase},
     lines,
+    mute::Mute,
+    platform::KeepAwake,
     prepare::Installation,
-    protocol::{After, Task},
+    protocol::{After, Connection, Task, msg},
 };
 
 /// The kinds of run that use the device (an update does not).
@@ -34,8 +39,23 @@ pub const DEVICE_KINDS: &[&str] = &["queue", "task", "niuza", "tool"];
 pub struct Active {
     pub engine: Option<engine::Run>,
     pub stop_requested: bool,
+    /// Stopped by the user, not by a timer or an update: 手动停止时启用上述脚本.
+    by_hand: bool,
     _lock: Held,
 }
+
+/// How a run ended, for what follows it.
+struct End {
+    kind: &'static str,
+    /// Whether the script after the run is still to come: the scripts are for the whole list, and for 自动战斗 when ticked.
+    scripted: bool,
+    code: Option<i32>,
+    /// Ended by the time limit, and whether 完成后 follows then.
+    limited: Option<bool>,
+}
+
+/// The kinds of 自动战斗.
+const BATTLES: &[&str] = &["Copilot", "SSSCopilot", "ParadoxCopilot"];
 
 fn now_iso() -> String {
     jiff::ZonedDateTime::now().strftime("%Y-%m-%dT%H:%M:%S%:z").to_string()
@@ -103,7 +123,7 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, mut start: 
             return Err(ApiError::conflict("a run is already active"));
         }
         let lock = app.install.share()?;
-        *active = Some(Active { engine: None, stop_requested: false, _lock: lock });
+        *active = Some(Active { engine: None, stop_requested: false, by_hand: false, _lock: lock });
     }
     profile.set_state(|run| {
         *run = RunInfo { state: "starting", kind: Some(start.kind), label: start.label.clone(), started_at: Some(now_iso()), ..RunInfo::default() };
@@ -120,14 +140,22 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, mut start: 
     let permits = matches!(start.kind, "queue" | "task") && start.tasks.iter().any(|task| task.kind == "Recruit");
     let options = Options::new(app.program.clone(), folders.state.join("run"));
     let object = profile.run_object();
-    let context = Context { kind: start.kind, installation: installed.installation, client_type: config["client_type"].as_str().unwrap_or("Official").to_owned(), files: folders.files.clone(), facts, table: None, permits: permits.then(PermitWatch::default) };
+    let context =
+        Context { config: Value::Null, mends: VecDeque::new(), kind: start.kind, installation: installed.installation, client_type: config["client_type"].as_str().unwrap_or("Official").to_owned(), files: folders.files.clone(), facts, table: None, permits: permits.then(PermitWatch::default) };
     let (app, profile, mut config, library) = (app.clone(), profile.clone(), config.clone(), installed.library);
     let device = if DEVICE_KINDS.contains(&start.kind) { container::device_of(&app, &profile, &config) } else { None };
     // Only the whole list (Link Start! or a timer) and a run that opens the game itself start the device: any other single
     // task, 牛杂 and 自动战斗 begin at a place in the game that the player has opened, so they go straight to MaaCore (the user's choice, 2026-12-23).
     let opens_game = start.tasks.iter().any(|task| task.kind == "StartUp" && task.params.get("start_game_enabled") == Some(&json!(true)));
     let starts = start.kind == "queue" || opens_game;
+    let scripted = start.kind == "queue" || (config["run"]["script_on_battle"] == true && start.kind == "niuza" && start.tasks.iter().any(|task| BATTLES.contains(&task.kind.as_str())));
+    let end = End { kind: start.kind, scripted, code: None, limited: None };
     tokio::spawn(async move {
+        let awake = (config["run"]["keep_awake"] == true).then(|| KeepAwake::start(config["run"]["keep_screen_on"] == true));
+        if scripted && script::run(&profile, &config, When::Before).await.is_err() {
+            finish(&app, &profile, end).await;
+            return;
+        }
         // The device first (DESIGN 9.2, 9.5): started and waited for while the run shows as starting.
         let prepared = match device {
             Some("waydroid") if !starts => {
@@ -164,12 +192,12 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, mut start: 
             Ok(()) => {}
             Err(container::Failure::Cancelled) => {
                 profile.say(Level::Warn, &format!("run stopped while waiting for {}; MaaCore was not started", what.0));
-                finish(&app, &profile, start.kind, None).await;
+                finish(&app, &profile, end).await;
                 return;
             }
             Err(container::Failure::Failed(reason)) => {
                 profile.say(Level::Error, &format!("{}: {reason}; MaaCore was not started", what.1));
-                finish(&app, &profile, start.kind, None).await;
+                finish(&app, &profile, end).await;
                 return;
             }
         }
@@ -204,21 +232,25 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, mut start: 
             Some((console, index)) => emulator::ldplayer_pid(&device::run(&console, &["list2"]).await.text(), index),
             None => None,
         };
-        if let crate::protocol::Connection::Adb { extras, .. } = &mut plan.connection {
+        if let Connection::Adb { extras, .. } = &mut plan.connection {
             *extras = emulator::extras(&config, ld_pid);
+            context.mends = device::mends(&config).into();
+            plan.reconnects = context.mends.len() as u32;
         }
+        plan.hold = scripted && script::line(&config, When::After).is_some();
         // The game's Windows client: its window now (SPEC 5.1).
-        if let crate::protocol::Connection::Window { window, .. } = &mut plan.connection {
+        if let Connection::Window { window, .. } = &mut plan.connection {
             match emulator::game_window(&config) {
                 Ok(found) => *window = found,
                 Err(reason) => {
                     profile.say(Level::Error, &format!("{reason}; MaaCore was not started"));
-                    finish(&app, &profile, start.kind, None).await;
+                    finish(&app, &profile, end).await;
                     return;
                 }
             }
         }
-        drive(&app, &profile, plan, options, context).await;
+        context.config = config;
+        drive(&app, &profile, plan, options, context, end, awake).await;
     });
     Ok(object)
 }
@@ -240,7 +272,7 @@ pub fn start_update(app: &Arc<App>, profile: &Arc<Profile>, target: &str, label:
             return Err(ApiError::conflict("a run is already active"));
         }
         let lock = app.install.exclusive()?;
-        *active = Some(Active { engine: None, stop_requested: false, _lock: lock });
+        *active = Some(Active { engine: None, stop_requested: false, by_hand: false, _lock: lock });
     }
     let seq = profile.log.lock().expect("log lock").last_seq();
     profile.set_state(|run| {
@@ -284,7 +316,7 @@ pub fn start_update(app: &Arc<App>, profile: &Arc<Profile>, target: &str, label:
             }
         };
         scheduler::update_ended(&profile, &app.boot, auto, code == Some(0), seq);
-        finish(&app, &profile, "update", code).await;
+        finish(&app, &profile, End { kind: "update", scripted: false, code, limited: None }).await;
         // Every page shows the versions again: the installation is shared.
         for listed in app.listed() {
             listed.emit("versions", json!({}));
@@ -303,6 +335,10 @@ struct Context {
     table: Option<ItemTable>,
     /// The Recruit chains, when this run reads the recruitment permits.
     permits: Option<PermitWatch>,
+    /// The settings the run started with.
+    config: Value,
+    /// What is still to be tried when the device does not answer.
+    mends: VecDeque<device::Mend>,
 }
 
 /// The number of permits the chains of this run give, kept and sent to open pages.
@@ -380,29 +416,39 @@ async fn message(profile: &Profile, context: &mut Context, code: i32, details: &
     }
 }
 
-async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Plan, options: Options, mut context: Context) {
-    let (kind, library) = (context.kind, plan.library.clone());
+async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Plan, options: Options, mut context: Context, mut end: End, mut awake: Option<KeepAwake>) {
+    let library = plan.library.clone();
     if let Err(error) = std::fs::create_dir_all(&plan.user_dir) {
         profile.say(Level::Error, &format!("cannot make MaaCore's folder {}: {error}", plan.user_dir.display()));
-        finish(app, profile, kind, None).await;
+        finish(app, profile, end).await;
         return;
     }
     // Windows: the adb server started here, not by MaaCore, so that it is not in the worker's job object, frozen by
     // 暂停 and ended with the run (SPEC 15).
     #[cfg(windows)]
-    if let crate::protocol::Connection::Adb { adb_path, .. } = &plan.connection {
+    if let Connection::Adb { adb_path, .. } = &plan.connection {
         let started = device::run(std::path::Path::new(adb_path), &["start-server"]).await;
         if !started.ok {
             profile.say(Level::Warn, &format!("adb start-server: {}", started.detail()));
         }
     }
-    // A Mac would sleep, or switch its screen off, in the middle of a run.
-    let _awake = crate::platform::KeepAwake::start();
+    let settings = context.config["run"].clone();
+    // 限制单次运行时长, for the whole list, from the moment MaaCore begins.
+    let limit = (end.kind == "queue" && settings["limit"] == true).then(|| settings["limit_minutes"].as_u64().unwrap_or(240));
+    let mut deadline: Option<Instant> = None;
+    let adb = match &plan.connection {
+        Connection::Adb { adb_path, address, .. } => Some((std::path::PathBuf::from(adb_path), address.clone())),
+        _ => None,
+    };
+    let mut mute = match &plan.connection {
+        Connection::Window { window, .. } if context.config["window"]["mute"] == true => Some(Mute::start(*window)),
+        _ => None,
+    };
     let (run, mut events) = match engine::start(plan, options).await {
         Ok(started) => started,
         Err(error) => {
             profile.say(Level::Error, &format!("cannot start the worker: {error}"));
-            finish(app, profile, kind, None).await;
+            finish(app, profile, end).await;
             return;
         }
     };
@@ -428,7 +474,46 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
                 Some(Event::Appended { id, task_id }) => {
                     context.facts.appended.insert(task_id, id);
                 }
-                Some(Event::Message { code, details }) => message(profile, &mut context, code, &details).await,
+                Some(Event::Connected { .. }) => {
+                    deadline = limit.map(|minutes| Instant::now() + Duration::from_secs(minutes * 60));
+                    if awake.as_mut().is_some_and(KeepAwake::failed) {
+                        profile.say(Level::Warn, "this computer cannot be kept awake");
+                    }
+                }
+                Some(Event::NoConnection) => {
+                    // Another account's run would lose its connection with the adb server.
+                    let shared = app.listed().iter().any(|other| !Arc::ptr_eq(other, profile) && !other.is_idle() && other.run_info().kind.is_some_and(|kind| DEVICE_KINDS.contains(&kind)));
+                    let (step, adb, profile, run) = (context.mends.pop_front(), adb.clone(), profile.clone(), run.clone());
+                    tokio::spawn(async move {
+                        if let (Some(step), Some((adb, address))) = (step, adb) {
+                            device::mend(&profile, &adb, &address, step, shared).await;
+                        }
+                        run.go_on();
+                    });
+                }
+                Some(Event::TasksEnded) => {
+                    end.scripted = false;
+                    let (config, profile, run) = (context.config.clone(), profile.clone(), run.clone());
+                    tokio::spawn(async move {
+                        let _ = script::run(&profile, &config, When::After).await;
+                        run.go_on();
+                    });
+                }
+                Some(Event::Message { code, details }) => {
+                    if code == msg::ALL_TASKS_COMPLETED {
+                        // The game has its sound back before 完成后 closes it.
+                        mute.take();
+                    }
+                    if code == msg::CONNECTION_INFO
+                        && let Some((line_level, text, stops)) = emulator::check_enhancements(&context.config, &details)
+                    {
+                        profile.say(line_level, text);
+                        if stops {
+                            run.stop();
+                        }
+                    }
+                    message(profile, &mut context, code, &details).await;
+                }
                 Some(Event::Ended(ended)) => {
                     // The lines still under way come before the end.
                     while let Ok(event) = events.try_recv() {
@@ -441,13 +526,28 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
                     if let Some(watch) = &context.permits {
                         take_permits(profile, watch, true);
                     }
-                    finish(app, profile, kind, ended.code).await;
+                    mute.take();
+                    end.code = ended.code;
+                    finish(app, profile, end).await;
                     return;
                 }
-                Some(_) => {}
                 None => {
-                    finish(app, profile, kind, None).await;
+                    finish(app, profile, end).await;
                     return;
+                }
+            },
+            () = sleep_until(deadline.unwrap_or_else(Instant::now)), if deadline.is_some() => {
+                deadline = None;
+                // Ended by then, or being stopped: nothing left to limit.
+                if matches!(run.status().phase, Phase::Running) && !stop_requested(profile) {
+                    profile.say(Level::Warn, &format!("the run has reached its time limit ({} min), stopping", limit.unwrap_or_default()));
+                    let after = settings["limit_post_action"] == true;
+                    end.limited = Some(after);
+                    mute.take();
+                    // As after 停止 by hand, the script comes only when it is ticked for that.
+                    let hold = end.scripted && settings["script_on_stop"] == true && script::line(&context.config, When::After).is_some();
+                    end.scripted = false;
+                    run.finish(hold, after);
                 }
             },
             changed = status.changed(), if watching => {
@@ -461,8 +561,10 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
     }
 }
 
-async fn finish(app: &Arc<App>, profile: &Arc<Profile>, kind: &'static str, code: Option<i32>) {
-    let stopped = profile.active.lock().expect("active lock").take().is_some_and(|active| active.stop_requested);
+async fn finish(app: &Arc<App>, profile: &Arc<Profile>, end: End) {
+    let End { kind, code, limited, scripted } = end;
+    let active = profile.active.lock().expect("active lock").take();
+    let (stopped, by_hand) = active.map_or((false, false), |active| (active.stop_requested, active.by_hand));
     profile.set_state(|info| {
         info.state = "idle";
         info.exit_code = code;
@@ -476,9 +578,13 @@ async fn finish(app: &Arc<App>, profile: &Arc<Profile>, kind: &'static str, code
         end_setup_hint(profile);
     }
     let config = profile.store.lock().await.config().clone();
-    // 完成后: none of it after a task's error, when the user has ticked 任务出错时跳过.
-    let wanted = kind == "queue" && config["post_action"] != "none" && code.is_some() && !stopped;
-    if wanted && code != Some(0) && config["post_skip_on_error"] == true {
+    if by_hand && scripted && config["run"]["script_on_stop"] == true {
+        let (config, profile) = (config.clone(), profile.clone());
+        tokio::spawn(async move { script::run(&profile, &config, When::After).await });
+    }
+    // 完成后: none of it after a task's error, when the user has ticked 任务出错时跳过; after the time limit only when ticked.
+    let wanted = kind == "queue" && config["post_action"] != "none" && code.is_some() && !stopped && limited != Some(false);
+    if wanted && limited.is_none() && code != Some(0) && config["post_skip_on_error"] == true {
         profile.say(Level::Warn, "完成后: skipped, the run had an error");
         return;
     }
@@ -487,20 +593,21 @@ async fn finish(app: &Arc<App>, profile: &Arc<Profile>, kind: &'static str, code
     }
     let Some(device) = container::device_of(app, profile, &config) else { return };
     // 完成后 on 一键长草: only after the whole list (Link Start! or a timer), never after 单次运行, 牛杂 or 自动战斗 (the user's
-    // choice, 2026-12-22). And only when MaaCore ended by itself, whatever its exit code: after 停止 or a forced timer the
-    // device stays on, as with MAA's GUI.
+    // choice, 2026-12-22). And only when MaaCore ended by itself or by the time limit, whatever its exit code: after 停止 or
+    // a forced timer the device stays on, as with MAA's GUI.
     if wanted && config["post_action"] == "exit_container" {
         container::close(app, profile, config, device);
     }
 }
 
-/// 停止: the worker is asked to stop; one still starting gives up.
-pub fn stop(profile: &Profile) -> Value {
+/// 停止: the worker is asked to stop; one still starting gives up. `by_hand`: by the user, not by a timer or an update.
+pub fn stop(profile: &Profile, by_hand: bool) -> Value {
     let asked = {
         let mut active = profile.active.lock().expect("active lock");
         match active.as_mut() {
             Some(active) if !active.stop_requested => {
                 active.stop_requested = true;
+                active.by_hand = by_hand;
                 Some(active.engine.clone())
             }
             _ => None,

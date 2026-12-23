@@ -66,6 +66,10 @@ pub enum Event {
         code: i32,
         details: Value,
     },
+    /// The device does not answer and the plan allows another try: [`Run::go_on`] once something was done about it.
+    NoConnection,
+    /// The tasks have ended and the worker holds: [`Run::go_on`] starts what follows them.
+    TasksEnded,
     /// The last event.
     Ended(Ended),
 }
@@ -101,6 +105,8 @@ pub struct Pause {
 
 enum Control {
     Stop,
+    GoOn,
+    Finish { hold: bool, after: bool },
     Pause(oneshot::Sender<Result<(), &'static str>>),
     Resume(oneshot::Sender<()>),
     Screencap(oneshot::Sender<Option<Vec<u8>>>),
@@ -127,6 +133,17 @@ impl Run {
     /// Ask MaaCore to stop. A paused run continues first. After `stop_limit` the worker is ended.
     pub fn stop(&self) {
         let _ = self.control.send(Control::Stop);
+    }
+
+    /// The answer to [`Event::NoConnection`] and [`Event::TasksEnded`].
+    pub fn go_on(&self) {
+        let _ = self.control.send(Control::GoOn);
+    }
+
+    /// End the tasks as if the list were done: with `hold` [`Event::TasksEnded`] follows, with `after` what the plan has
+    /// for the time after the tasks. A paused run continues first.
+    pub fn finish(&self, hold: bool, after: bool) {
+        let _ = self.control.send(Control::Finish { hold, after });
     }
 
     /// Freeze the worker and what it started. Again while paused: nothing changes, the end stays.
@@ -294,6 +311,8 @@ impl Supervisor {
             }
             FromWorker::Connected { uuid } => self.send(Event::Connected { uuid }),
             FromWorker::Failed { why } => self.line(Line::error(why)),
+            FromWorker::NoConnection => self.send(Event::NoConnection),
+            FromWorker::TasksEnded => self.send(Event::TasksEnded),
             FromWorker::Appended { id, task_id } => {
                 if let Some(task) = self.tasks.iter().find(|task| task.id == id) {
                     self.reader.appended(task_id, task);
@@ -336,6 +355,17 @@ impl Supervisor {
                     }
                     self.end_by = Some(Instant::now() + self.options.stop_limit);
                     self.set_phase(Phase::Stopping);
+                }
+            }
+            Control::GoOn => {
+                let _ = commands.send(ToWorker::GoOn);
+            }
+            Control::Finish { hold, after } => {
+                if self.phase() == Phase::Running {
+                    let _ = commands.send(ToWorker::Finish { hold, after });
+                    if self.forget_pause() {
+                        self.tree.thaw();
+                    }
                 }
             }
             Control::Pause(answer) => {

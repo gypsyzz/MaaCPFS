@@ -406,6 +406,7 @@ fn the_list_of_the_day() {
     run(json!({"post_action": "back_home", "post_skip_on_error": true}));
     let first = calls();
     assert!(first.contains(r#""stage":"1-7""#) && !first.contains("candidate_stages") && !first.contains("event_end_medicine") && !first.contains("once_a_day"), "MaaCore gets none of our own settings: {first}");
+    assert!(first.contains(r#""blacklist":["讯使","嘉维尔","坚雷"]"#), "operators are never bought: {first}");
     assert!(first.contains(r#""visit_friends":true"#) && first.contains(r#""credit_fight":true"#) && first.contains(r#""force_refresh":false"#), "{first}");
     assert_eq!(first.matches("back_to_home").count(), 1, "{first}");
     let state: Value = serde_json::from_str(&std::fs::read_to_string(server.data.path().join(format!("profiles/{slug}/state.json"))).unwrap()).unwrap();
@@ -431,6 +432,69 @@ fn the_list_of_the_day() {
     assert!(server.log_texts(&slug).contains(&"warn 完成后: skipped, the run had an error".to_owned()));
     run(json!({"post_skip_on_error": false}));
     assert_eq!(calls().matches("back_to_home").count(), 1, "not ticked: whatever happened");
+}
+
+/// 设置 → 运行: the scripts around a run and what is tried when the device does not answer, with an adb of the test's own.
+#[cfg(unix)]
+#[test]
+fn scripts_and_a_device_that_answers_late() {
+    use std::os::unix::fs::PermissionsExt;
+    let server = start();
+    let slug = server.add("张三");
+    server.install_fake();
+    let said = server.data.path().join("said");
+    let adb = server.data.path().join("test-adb");
+    std::fs::write(&adb, format!("#!/bin/sh\necho \"adb $*\" >> '{}'\n", said.display())).unwrap();
+    std::fs::set_permissions(&adb, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let heard = || std::fs::read_to_string(&said).unwrap_or_default().lines().map(str::to_owned).collect::<Vec<_>>();
+    let say = |what: &str| format!("cat '{}/state/calls.log' 2>/dev/null | grep -c back_to_home > '{}'; echo {what} >> '{}'", server.data.path().join("profiles").join(&slug).display(), server.data.path().join(format!("homes-{what}")).display(), said.display());
+    let run = |kind: Value| {
+        let _ = std::fs::remove_file(&said);
+        let started = server.send("POST", &format!("/{slug}/api/run"), kind);
+        assert_eq!(started.status, 200, "{}", started.body);
+    };
+    server.set_list(&slug, json!([{"type": "Award", "params": {}}]));
+    let saved = server.set_config(&slug, json!({"connection": {"adb_path": adb, "address": "late", "adb_hard_restart": false}, "post_action": "back_home", "run": {"script_before": say("before"), "script_after": format!("{}; echo it says why; exit 4", say("after"))}}));
+    assert_eq!(saved.status, 200, "{}", saved.body);
+    let queue = || run(json!({"kind": "queue"}));
+    queue();
+    server.wait_for(&slug, "idle");
+    assert_eq!(heard(), ["before", "adb kill-server", "adb start-server"], "one step allowed, one try too few: no script after a run that never began");
+    assert_eq!(server.set_config(&slug, json!({"connection": {"adb_hard_restart": true}})).status, 200);
+    queue();
+    server.wait_for(&slug, "idle");
+    assert_eq!(heard(), ["before", "adb kill-server", "adb start-server", "adb start-server", "after"]);
+    let homes = |what: &str| std::fs::read_to_string(server.data.path().join(format!("homes-{what}"))).unwrap().trim().to_owned();
+    assert_eq!((homes("before").as_str(), homes("after").as_str()), ("0", "0"), "the script comes before 完成后");
+    let texts = server.log_texts(&slug);
+    for line in
+        ["info script before the run: started", "info script before the run: ended", "warn no connection; restarting the adb server", "warn no connection; ending adb by force and starting it again", "warn script after the run: ended with code 4: it says why", "info 完成后: back to the home screen"]
+    {
+        assert!(texts.contains(&line.to_owned()), "{line}: {texts:?}");
+    }
+
+    // 单次运行 has none of them; 停止 by hand only when that is ticked.
+    let id = server.get(&format!("/{slug}/api/queue")).body["tasks"][0]["id"].clone();
+    assert_eq!(server.set_config(&slug, json!({"connection": {"address": "127.0.0.1:5555"}})).status, 200);
+    run(json!({"kind": "task", "id": id}));
+    server.wait_for(&slug, "idle");
+    assert!(heard().is_empty());
+    server.set_list(&slug, json!([{"type": "Award", "params": {"sleep_ms": 30000}}]));
+    let stopped = |ticked: bool| {
+        assert_eq!(server.set_config(&slug, json!({"run": {"script_on_stop": ticked}})).status, 200);
+        queue();
+        server.wait_for(&slug, "running");
+        server.send("POST", &format!("/{slug}/api/stop"), json!({}));
+        server.wait_for(&slug, "idle");
+        std::thread::sleep(Duration::from_millis(700));
+        heard()
+    };
+    assert_eq!(stopped(false), ["before"]);
+    assert_eq!(stopped(true), ["before", "after"]);
+
+    // Programs are named only on this computer; the limit has its range.
+    let bad = server.set_config(&slug, json!({"run": {"limit_minutes": 0}}));
+    assert_eq!((bad.status, bad.body["field"].clone()), (400, json!("run.limit_minutes")));
 }
 
 /// 小工具: a run of its own, its result kept; and the files of 自定义基建配置.

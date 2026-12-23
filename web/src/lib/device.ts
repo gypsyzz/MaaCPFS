@@ -100,9 +100,9 @@ export function containerChoices(answer, stored, t): {options: {value: string; l
 // MaaCore's connection configs offered per system, as MAA's GUIs offer them (SPEC 5.2); "" lets the server choose by the
 // preset. A stored value that is not in the list stays offered, so the select shows what is saved.
 export const CONNECTION_CONFIGS = {
-  windows: ["General", "BlueStacks", "MuMuEmulator12", "LDPlayer", "Nox", "XYAZ", "WSA", "Compatible", "SecondResolution", "GeneralWithoutScreencapErr"],
-  macos: ["CompatMac", "Compatible"],
-  linux: ["General", "CompatPOSIXShell", "Waydroid"],
+  windows: ["General", "BlueStacks", "MuMuEmulator12", "LDPlayer", "Nox", "XYAZ", "WSA", "Compatible", "SecondResolution", "GeneralWithoutScreencapErr", "ARPS"],
+  macos: ["CompatMac", "Compatible", "ARPS"],
+  linux: ["General", "CompatPOSIXShell", "Waydroid", "ARPS"],
 };
 
 export function connectionConfigs(system, current) {
@@ -111,10 +111,22 @@ export function connectionConfigs(system, current) {
 }
 
 // MAA's GUI has names for these; the others show MaaCore's own.
-const NAMED_CONFIGS = ["General", "BlueStacks", "MuMuEmulator12", "LDPlayer", "Nox", "XYAZ", "WSA", "Compatible", "SecondResolution", "GeneralWithoutScreencapErr"];
+const NAMED_CONFIGS = ["ARPS", "General", "BlueStacks", "MuMuEmulator12", "LDPlayer", "Nox", "XYAZ", "WSA", "Compatible", "SecondResolution", "GeneralWithoutScreencapErr"];
 
 export function configOption(name: string) {
   return NAMED_CONFIGS.includes(name) ? {value: name, key: `settings.connection.config.${name}`} : {value: name, text: name};
+}
+
+// The touch modes of the settings: MaaFwAdb does not work with ARPS. A stored one stays offered.
+const TOUCH_MODES = ["ADB", "MiniTouch", "MaaTouch", "MaaFwAdb"];
+
+export function touchModes(configName: string, current: string) {
+  return TOUCH_MODES.filter((mode) => mode !== "MaaFwAdb" || configName !== "ARPS" || current === mode);
+}
+
+// 推理后端: DirectML is part of Windows; a stored one stays offered.
+export function gpuBackends(system: string, current: string) {
+  return ["auto", "directml", "webgpu"].filter((backend) => backend !== "directml" || system === "windows" || current === backend);
 }
 
 // The words for one choice of 完成后, as MAA's GUI has them: the emulator on Windows and a Mac, the PC client as itself.

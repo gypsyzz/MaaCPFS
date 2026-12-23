@@ -41,6 +41,12 @@ pub struct Plan {
     /// What follows the tasks, unless the run was stopped.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub after: Option<After>,
+    /// Once the tasks have ended, wait for the server's word before `after` (the script after a run).
+    #[serde(default)]
+    pub hold: bool,
+    /// How often the server may mend the connection (adb) when the device does not answer, each followed by one more try.
+    #[serde(default)]
+    pub reconnects: u32,
 }
 
 /// 完成后 as far as MaaCore does it: once all tasks have ended, as MAA's GUI does, not as one more task of the list.
@@ -147,6 +153,10 @@ pub enum FromWorker {
         code: i32,
         details: Value,
     },
+    /// The device does not answer, and the plan allows another try: `GoOn` when the server has done what it can.
+    NoConnection,
+    /// The tasks have ended and the plan (or `Finish`) said to hold: `GoOn` starts what follows them.
+    TasksEnded,
     /// The answer to `screencap`, base64; `None` when there is no picture.
     Image {
         png: Option<String>,
@@ -164,6 +174,13 @@ pub enum ToWorker {
     /// no process of its own can escape a stop or a pause.
     Go,
     Stop,
+    /// The answer to `NoConnection` and `TasksEnded`.
+    GoOn,
+    /// End the tasks now, as if the list were done (the time limit of a run): `after` then follows, or not.
+    Finish {
+        hold: bool,
+        after: bool,
+    },
     /// In a run: MaaCore's latest picture. In a view: a new one.
     Screencap,
     Click {

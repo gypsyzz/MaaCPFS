@@ -4,7 +4,8 @@
 //! Task params it understands: `messages` (a list of `[number, details]` sent as callbacks), `sleep_ms` (how long the
 //! task takes; a stop ends it early), `error` (the task ends with TaskChainError), `crash` (the process aborts), `print` (a
 //! line on stdout), `hang_on_stop` (a stop does not return) and `spawn` (a command that keeps running in the background).
-//! The task type `Unknown` is refused, the address `nowhere` cannot be connected to.
+//! The task type `Unknown` is refused, the address `nowhere` cannot be connected to, `late`
+//! only at the third try.
 
 use std::{
     ffi::{CStr, c_char, c_void},
@@ -12,7 +13,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicI32, AtomicU32, Ordering},
     },
     thread,
     time::{Duration, Instant},
@@ -29,6 +30,9 @@ struct Core {
     argument: usize,
     tasks: Mutex<Vec<(i32, String, Value)>>,
     connected: AtomicBool,
+    tries: AtomicU32,
+    /// The number of the last task; MaaCore never uses one twice.
+    numbers: AtomicI32,
     running: AtomicBool,
     stop: AtomicBool,
     hang: AtomicBool,
@@ -143,7 +147,7 @@ extern "system" fn AsstMaaCPFSPatch() -> u32 {
 
 #[unsafe(no_mangle)]
 unsafe extern "system" fn AsstCreateEx(callback: Callback, argument: *mut c_void) -> *mut c_void {
-    let core = Core { callback, argument: argument as usize, tasks: Mutex::default(), connected: AtomicBool::new(false), running: AtomicBool::new(false), stop: AtomicBool::new(false), hang: AtomicBool::new(false) };
+    let core = Core { callback, argument: argument as usize, tasks: Mutex::default(), connected: AtomicBool::new(false), tries: AtomicU32::new(0), numbers: AtomicI32::new(0), running: AtomicBool::new(false), stop: AtomicBool::new(false), hang: AtomicBool::new(false) };
     Box::into_raw(Box::new(Arc::new(core))).cast()
 }
 
@@ -168,7 +172,8 @@ unsafe extern "system" fn AsstAsyncConnect(handle: *mut c_void, adb: *const c_ch
     let core = unsafe { core(handle) };
     let address = unsafe { string(address) };
     log(&format!("connect {} {address} {}", unsafe { string(adb) }, unsafe { string(config) }));
-    if address == "nowhere" {
+    let tries = core.tries.fetch_add(1, Ordering::SeqCst) + 1;
+    if address == "nowhere" || (address == "late" && tries < 3) {
         core.send(2, json!({"what": "ConnectFailed", "why": "ConnectFailed", "uuid": "", "details": {"adb": "adb", "address": address, "config": ""}}));
     } else {
         core.connected.store(true, Ordering::SeqCst);
@@ -198,9 +203,9 @@ unsafe extern "system" fn AsstAppendTask(handle: *mut c_void, kind: *const c_cha
     if kind == "Unknown" {
         return 0;
     }
-    let mut tasks = unsafe { core(handle) }.tasks.lock().unwrap();
-    let id = tasks.last().map_or(1, |task| task.0 + 1);
-    tasks.push((id, kind, params));
+    let core = unsafe { core(handle) };
+    let id = core.numbers.fetch_add(1, Ordering::SeqCst) + 1;
+    core.tasks.lock().unwrap().push((id, kind, params));
     id
 }
 
@@ -214,6 +219,8 @@ unsafe extern "system" fn AsstSetTaskParams(_: *mut c_void, id: i32, params: *co
 unsafe extern "system" fn AsstStart(handle: *mut c_void) -> u8 {
     let core = Arc::clone(unsafe { core(handle) });
     log("start");
+    // A list ended by a stop can be followed by another one, as with MaaCore.
+    core.stop.store(false, Ordering::SeqCst);
     core.running.store(true, Ordering::SeqCst);
     thread::spawn(move || core.run());
     1

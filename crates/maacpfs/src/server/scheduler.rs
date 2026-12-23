@@ -159,7 +159,7 @@ async fn fire(app: &Arc<App>, profile: &Arc<Profile>, hhmm: &str, now: &ZonedDat
             return;
         }
         profile.say(Level::Warn, &format!("timer {hhmm}: stopping the current run to start the task queue"));
-        super::run::stop(profile);
+        super::run::stop(profile, false);
         wait_idle(profile).await;
     }
     let lead = if resumed.is_some() { "the update has ended; " } else { "" };

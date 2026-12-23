@@ -66,25 +66,107 @@ mod appimage_tests {
     }
 }
 
-/// Keeps a Mac awake, its screen too, while this is there: for a run. Nothing elsewhere, where it is the user's setting.
-pub struct KeepAwake(Option<std::process::Child>);
+/// Keeps the computer awake while this is there, and its screen on when asked to (设置 → 运行任务时阻止休眠): `caffeinate` on
+/// a Mac, the inhibitors of systemd and of GNOME on Linux, the thread's execution state on Windows.
+pub struct KeepAwake {
+    /// What holds it. The programs end by themselves when this program does.
+    #[cfg(not(windows))]
+    holders: Vec<std::process::Child>,
+    #[cfg(windows)]
+    holder: Option<(std::sync::mpsc::Sender<()>, std::thread::JoinHandle<()>)>,
+}
 
+#[cfg(not(windows))]
 impl KeepAwake {
-    pub fn start() -> Self {
-        if !cfg!(target_os = "macos") {
-            return Self(None);
+    pub fn start(screen: bool) -> Self {
+        let mut holders = Vec::new();
+        for (program, arguments) in keepers(cfg!(target_os = "macos"), screen) {
+            let mut command = std::process::Command::new(program);
+            // Linux: `cat` waits for the end of its input, which is the end of this program too, however it ends.
+            command.args(arguments).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+            leave_appimage(&mut command);
+            holders.extend(command.spawn());
         }
-        // `-w`: it ends with this program, whatever happens to it.
-        Self(std::process::Command::new("/usr/bin/caffeinate").args(["-d", "-i", "-w", &std::process::id().to_string()]).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).spawn().ok())
+        Self { holders }
+    }
+
+    /// Whether nothing holds the computer awake: no such program here, or all of them have given up.
+    pub fn failed(&mut self) -> bool {
+        self.holders.iter_mut().all(|holder| !matches!(holder.try_wait(), Ok(None)))
     }
 }
 
+/// The programs that keep the computer awake, with their arguments.
+#[cfg(not(windows))]
+fn keepers(mac: bool, screen: bool) -> Vec<(&'static str, Vec<String>)> {
+    let words = |words: &[&str]| words.iter().map(|word| (*word).to_owned()).collect::<Vec<_>>();
+    if mac {
+        let pid = std::process::id().to_string();
+        let mut arguments = words(&["-i", "-w", &pid]);
+        if screen {
+            arguments.insert(0, "-d".into());
+        }
+        return vec![("/usr/bin/caffeinate", arguments)];
+    }
+    let why = "a run is in progress";
+    vec![
+        ("systemd-inhibit", words(&[if screen { "--what=sleep:idle" } else { "--what=sleep" }, "--who=MaaCPFS", &format!("--why={why}"), "--mode=block", "cat"])),
+        ("gnome-session-inhibit", words(&["--app-id", "MaaCPFS", "--reason", why, "--inhibit", if screen { "suspend:idle" } else { "suspend" }, "cat"])),
+    ]
+}
+
+#[cfg(not(windows))]
 impl Drop for KeepAwake {
     fn drop(&mut self) {
-        if let Some(child) = &mut self.0 {
-            let _ = child.kill();
-            let _ = child.wait();
+        for holder in &mut self.holders {
+            // `cat` ends with its input; caffeinate has to be told.
+            drop(holder.stdin.take());
+            if cfg!(target_os = "macos") {
+                let _ = holder.kill();
+            }
+            let _ = holder.wait();
         }
+    }
+}
+
+#[cfg(windows)]
+impl KeepAwake {
+    pub fn start(screen: bool) -> Self {
+        use windows_sys::Win32::System::Power::{ES_CONTINUOUS, ES_DISPLAY_REQUIRED, ES_SYSTEM_REQUIRED, SetThreadExecutionState};
+        // The state belongs to the thread that sets it.
+        let (sender, end) = std::sync::mpsc::channel::<()>();
+        let thread = std::thread::spawn(move || {
+            unsafe { SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | if screen { ES_DISPLAY_REQUIRED } else { 0 }) };
+            let _ = end.recv();
+            unsafe { SetThreadExecutionState(ES_CONTINUOUS) };
+        });
+        Self { holder: Some((sender, thread)) }
+    }
+
+    pub fn failed(&mut self) -> bool {
+        false
+    }
+}
+
+#[cfg(windows)]
+impl Drop for KeepAwake {
+    fn drop(&mut self) {
+        if let Some((sender, thread)) = self.holder.take() {
+            drop(sender);
+            let _ = thread.join();
+        }
+    }
+}
+
+#[cfg(all(test, not(windows)))]
+mod keep_awake_tests {
+    #[test]
+    fn the_screen_is_kept_on_only_when_asked() {
+        let line = |mac, screen| super::keepers(mac, screen).into_iter().map(|(program, words)| format!("{program} {}", words.join(" "))).collect::<Vec<_>>();
+        assert!(line(true, true)[0].starts_with("/usr/bin/caffeinate -d -i -w "));
+        assert!(line(true, false)[0].starts_with("/usr/bin/caffeinate -i -w "));
+        assert_eq!(line(false, true)[0], "systemd-inhibit --what=sleep:idle --who=MaaCPFS --why=a run is in progress --mode=block cat");
+        assert!(line(false, false)[1].contains("--inhibit suspend cat"));
     }
 }
 

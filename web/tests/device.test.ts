@@ -4,7 +4,7 @@
 import assert from "./assert";
 import {test} from "vitest";
 
-import {CONTAINER_PROBLEMS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, containerChoices, emulatorPatch, extrasKind, hasContainerSection, hasEmulatorSection, onThisMachine, postActionKey, postActions, presetChoices, presetHelpKey, recordingNoteKey} from "../src/lib/device";
+import {CONTAINER_PROBLEMS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, containerChoices, emulatorPatch, extrasKind, gpuBackends, hasContainerSection, hasEmulatorSection, onThisMachine, postActionKey, postActions, presetChoices, presetHelpKey, recordingNoteKey, touchModes} from "../src/lib/device";
 
 test("with the preset Waydroid the page says that the address may stay empty", () => {
   assert.equal(addressPlaceholderKey("ADB"), "settings.connection.address_placeholder");
@@ -75,10 +75,10 @@ test("before the list has arrived, and when docker could not be asked", () => {
 });
 
 test("the connection configs per system, a stored one kept", () => {
-  assert.deepEqual(connectionConfigs("macos", ""), ["CompatMac", "Compatible"]);
+  assert.deepEqual(connectionConfigs("macos", ""), ["CompatMac", "Compatible", "ARPS"]);
   assert.ok(connectionConfigs("windows", "").includes("MuMuEmulator12"));
-  assert.deepEqual(connectionConfigs("linux", "Mine"), ["General", "CompatPOSIXShell", "Waydroid", "Mine"]);
-  assert.deepEqual(connectionConfigs("freebsd", ""), ["General", "CompatPOSIXShell", "Waydroid"]);
+  assert.deepEqual(connectionConfigs("linux", "Mine"), ["General", "CompatPOSIXShell", "Waydroid", "ARPS", "Mine"]);
+  assert.deepEqual(connectionConfigs("freebsd", ""), ["General", "CompatPOSIXShell", "Waydroid", "ARPS"]);
 });
 
 test("the screenshot extras only on Windows, by the config", () => {
@@ -134,4 +134,13 @@ test("the PC client without administrator rights: what helps where the page is o
   assert.equal(adminNoteKey("can", true), "settings.window.need_admin");
   assert.equal(adminNoteKey("cannot", true), "settings.window.admin_by_hand");
   for (const elevation of ["can", "cannot"]) assert.equal(adminNoteKey(elevation, false), "settings.window.admin_elsewhere");
+});
+
+test("what a phone and each system can use", () => {
+  assert.deepEqual(touchModes("ARPS", "MaaTouch"), ["ADB", "MiniTouch", "MaaTouch"]);
+  assert.ok(touchModes("ARPS", "MaaFwAdb").includes("MaaFwAdb"), "what is stored is shown");
+  assert.ok(touchModes("", "MaaTouch").includes("MaaFwAdb"));
+  assert.deepEqual(gpuBackends("linux", "auto"), ["auto", "webgpu"]);
+  assert.deepEqual(gpuBackends("linux", "directml"), ["auto", "directml", "webgpu"]);
+  assert.deepEqual(gpuBackends("windows", "auto"), ["auto", "directml", "webgpu"]);
 });

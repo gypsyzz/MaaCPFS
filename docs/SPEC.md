@@ -76,6 +76,8 @@ Messages travel on a channel of their own: a loopback connection the server open
 | `{"t": "ready", "core": "v6.23.5", "patch": 1}` | library and resources loaded; `patch` is the number of our patch, 0 with MAA's own library |
 | `{"t": "appended", "id": "k3f9a1", "task_id": 3}` | MaaCore's number for a task of the list |
 | `{"t": "connected", "uuid": ""}` | connected; when it fails, `failed` comes instead |
+| `{"t": "no_connection"}` | the device does not answer and the plan's `reconnects` allow another try; the worker waits for `go_on` |
+| `{"t": "tasks_ended"}` | the tasks have ended and the plan (or `finish`) says to `hold`; the worker waits for `go_on` before `after` |
 | `{"t": "failed", "why": ""}` | something before the start failed; the exit code says which step |
 | `{"t": "msg", "code": 10002, "details": {…}}` | every MaaCore callback, its JSON untouched |
 | `{"t": "image", "png": "<base64>"}` | answer to `screencap`; `null` without a picture |
@@ -87,6 +89,8 @@ A message is with the system before the callback returns, so the last ones befor
 |---|---|
 | `{"cmd": "go"}` | begin. Sent once the server has the worker's process under control, so nothing it starts can escape a stop or a pause |
 | `{"cmd": "stop"}` | `AsstStop`, then exit |
+| `{"cmd": "go_on"}` | the answer to `no_connection` and `tasks_ended` |
+| `{"cmd": "finish", "hold": false, "after": true}` | end the tasks as if the list were done (the time limit of a run); `after` then follows, or not |
 | `{"cmd": "screencap"}`, `{"cmd": "click", "x": 0, "y": 0}` | for devices without adb (5.4). In a run, `screencap` gives MaaCore's latest picture; in a view, a new one |
 
 Exit codes: 0 all tasks completed; 1 a task ended with an error; 2 no connection; 3 library, resource or a task refused; 4 stopped; 5 no server.
@@ -183,8 +187,10 @@ Same behaviour as in maa-webui. They do not touch maa-cli today, apart from the 
 - Address, adb location, touch mode (`minitouch`, `maatouch`, `adb`), ADB Lite, kill adb on exit, deployment with pause: as today.
 - Connection config: the names of MaaCore's own `resource/config.json` (18 in v6.23.5), offered per system as MAA's GUIs offer them. Windows: General, BlueStacks, MuMuEmulator12, LDPlayer, Nox, XYAZ, WSA, Compatible, SecondResolution, GeneralWithoutScreencapErr. macOS: CompatMac, Compatible. Linux: General, CompatPOSIXShell, Waydroid.
 - Windows extras, as in the GUI: MuMu 截图增强 (install folder, instance number, bridge mode) and 雷电截图增强 (install folder, instance number, process id), passed with `AsstSetConnectionExtras`.
-- In the profile's `config.json`, section `emulator`: `mumu_extras`, `mumu_path`, `mumu_bridge`, `mumu_index`, `ld_extras`, `ld_path`, `ld_index` (null: from the address). MaaCore gets them as MAA's GUI passes them: MuMu `{path, touch: false, client_type[, index with the bridge]}`, LDPlayer `{path, index, pid}` with the process id from `ldconsole list2`. `server/emulator.rs` holds MAA's tables (process names, adb places, usual addresses, the instance number from an address, the consoles that stop an instance), as plain functions tested on every system.
+- In the profile's `config.json`, section `emulator`: `mumu_extras`, `mumu_path`, `mumu_bridge`, `mumu_index`, `ld_extras`, `ld_path`, `ld_index` (null: from the address). MaaCore gets them as MAA's GUI passes them: MuMu `{path, touch, client_type[, index with the bridge]}`, where `touch` is `mumu_touch` (启用 MuMu 触控增强), which also sets the touch mode `MumuExtras`, LDPlayer `{path, index, pid}` with the process id from `ldconsole list2`. `server/emulator.rs` holds MAA's tables (process names, adb places, usual addresses, the instance number from an address, the consoles that stop an instance), as plain functions tested on every system.
 - **Find it for me** (Windows, `GET /api/emulators`): the running emulator by its process name (`HD-Player`, `dnplayer`, `Nox`, `MuMuPlayer`, `MuMuNxDevice`, `MEmu`), its own adb beside it, the addresses from `adb devices`, else the GUI's list of usual ports per emulator. BlueStacks under Hyper-V: the port read from `bluestacks.conf` at every start.
+- **ARPS** (every system, MaaCore's own connection config for real phones with Android 12 or later): the profile's section `arps` holds `power_on`, `keep_on` and `exit` (`restore_previous`, `keep_on`, `turn_off`), passed as the extras `ARPS`. It does not work with MaaFwAdb, so MaaTouch is taken then; when MaaCore reports another way of taking screenshots the run ends with the reason, as in MAA's GUI. Not tried on a phone yet.
+- **No connection:** as MAA's GUI does, the server tries `adb disconnect`, then `connection.adb_restart` (`kill-server`, `start-server`), then `connection.adb_hard_restart` (the adb processes ended by force), each followed by one more try of MaaCore. The adb server is left alone while another account's run uses it.
 - adb itself: the emulator's own when found; else one on `PATH`; else Google's platform tools, downloaded when the user asks (the GUI's 强制替换 ADB).
 
 **`playcover`**
@@ -194,6 +200,7 @@ Same behaviour as in maa-webui. They do not touch maa-cli today, apart from the 
 **`window`**
 - Screenshot method (FramePool, PrintWindow, ScreenDC, DesktopDup of the window), mouse method (Seize, SendMessage with cursor position, SendMessage with window position), keyboard method (Seize, SendMessage, PostMessage): the choices and numbers of the Windows GUI.
 - The server must run in the logged-in desktop session, never as a Windows service.
+- `window.mute` (任务运行时游戏静音): the game's sessions in the volume mixer are muted during a run and get back what they had before 完成后 closes the game (`mute.rs`). Not tried on a PC yet.
 - As built (M5): the connection preset `PC`, offered on Windows; the profile's section `window` holds `screencap`, `mouse` and `keyboard` by MaaCore's numbers, by default FramePool (WGC, 2), AnchoredTouch (1024) and SendMessage (2). The GUI's defaults, PrintWindow (16) and PostMessage with the window's position (256, which forces PrintWindow), do not work on the client as it is: tried on a real PC on 2026-12-22 (CN client, 1920x1080 without a border), it ignores those clicks, and PrintWindow does not see its announcement, which is another window. FramePool works with AnchoredTouch, also while another window covers the game (the first click brings the game to the front). ScreenDC (32) works with AnchoredTouch, with PostMessage at the cursor's position (64) and with Seize (1), which takes the pointer, but it copies the screen: covered, it sees the window on top (0.1.3 had it as the default). DesktopDup was not tried. 开始唤醒 is sent with `start_game_enabled: false`: MaaCore cannot start this client. 退出明日方舟 works. MaaCore loads `MaaWin32ControlUnit.dll` by name, so the worker names MaaCore's folder with `SetDllDirectoryW` first. Before a run the window is found by its exact title for the client type (明日方舟, Arknights, アークナイツ, 명일방주) and MaaCrossPlatform must run as administrator, as MAA's GUI asks. 以管理员身份重启 (`POST /api/restart-elevated`, from this machine only, not during a run) starts the app again with those rights (`ShellExecuteW` `runas`; Windows asks the user) with `--after=<pid>`, `--data=<folder>` and `--hidden`, and ends this one once the permission is given; `capabilities.elevation` is `has`, `can`, `cannot` or null. Without the rights 一键长草 and 设置 say that the PC client cannot be connected; on another device, where nobody can answer Windows' question, that it must be restarted on the computer itself. Without them the run ends with the reason before MaaCore starts. The connection test checks both. The screenshot panel answers that it is not available for this kind yet (5.4's view worker is not built).
 
 ### 5.3 Starting and stopping the device
@@ -267,6 +274,9 @@ The rule that the game is never started by itself stays: an emulator or containe
 | 自动战斗: 作业 by code from prts.plus, 肉鸽 and the other modes with shared settings | unchanged |
 | 小工具: 公招识别, 干员识别, 仓库识别 (`server/toolbox.rs`, `GET /api/toolbox`, runs of the kind `tool`), with the export formats of MAA's GUI; not in maa-webui (the user's choice, 2026-12-23) | on every system |
 | What the list makes of the day (`server/today.rs`, the same choice): 候选关卡 of 理智作战 (the first open one), 活动结束前 48H 吃当周过期理智药, 一日只执行一次 of 信用收支; 完成后: 返回主屏幕 and 任务出错时跳过, which the worker does after the list (`after` in the run file) | on every system; 返回主屏幕 on Android only |
+| 设置 → 运行设置 (the same choice; section `run`): 开始前脚本 and 结束后脚本 (`server/script.rs`; for the whole list, for 自动战斗 and after 停止 when ticked; settable only on the computer itself, 4.3), 限制单次运行时长 (the whole list, from the connection on), 运行任务时阻止休眠 (`platform::KeepAwake`) | on every system |
+| 性能: 推理后端 (`static_options.gpu_backend`): 自动 is MaaCore's choice, DirectML on Windows, CoreML on a Mac and none on Linux, where OCR stays on the CPU; WebGPU by name | on every system; DirectML on Windows only |
+| 信用收支 (`server/mall.rs`): the names our list offers go to MaaCore in the client's language, and the operators the store sells are always on the blacklist, both as in MAA's GUI | on every system |
 | 牛杂: shops, 自动提升潜能, 干员培养, 缺口材料合成, event entries | unchanged |
 | 库存合成, 合成数量, 双芯片 and their operator rules | on every system with the patched MaaCore; greyed with MAA's own (section 9) |
 | Screenshot, taps, swipes, 返回键, 仅查看, 暂停任务 / 继续任务 | unchanged on adb devices; tap only on PlayCover and the Windows client (5.4) |
@@ -473,7 +483,7 @@ M5's plan (2026-12-22), in this order, each step checked on GitHub's Windows run
 5. **The game's Windows client:** its window found and attached (`AsstAsyncAttachWindow`), the screenshot and input methods, tap-only touch from the page (5.4).
 
 As built for M6 (2026-12-22), before anyone has tried it with the game:
-- **The app:** closing its window leaves it in the menu bar and the Dock; a click on either shows it again. Its menu bar carries 编辑, without which ⌘C and ⌘V do nothing in the window, and its own 退出 for ⌘Q, which ends a run properly. It asks macOS not to put it to sleep (App Nap), and `caffeinate` keeps the Mac and its screen awake during a run.
+- **The app:** closing its window leaves it in the menu bar and the Dock; a click on either shows it again. Its menu bar carries 编辑, without which ⌘C and ⌘V do nothing in the window, and its own 退出 for ⌘Q, which ends a run properly. It asks macOS not to put it to sleep (App Nap), and `caffeinate` keeps the Mac and its screen awake during a run (运行任务时阻止休眠, on by default on a Mac).
 - **PlayCover:** the preset has the address of the game's title bar and the screenshot mode. 优化加速模式 is the default here, not 系统屏幕捕捉 as in the Mac GUI, because it needs no permission. A missing permission is a warning in the log, not a refusal: macOS may tell a program of a new permission only after a restart.
 - **MaaCore's package for macOS** keeps everything in a folder of its own name and holds two links between libraries; both are unpacked, a link only to a plain name beside it.
 - **`packaging/macos/check.sh`** (in `release.yml`) opens the app from the `.dmg` on GitHub's Mac, installs MaaCore through it, loads it and starts a run that finds no device. It passes on the Intel machine and, since `v0.1.6`, on an Apple Silicon one (macOS 15), which GitHub seldom has free.

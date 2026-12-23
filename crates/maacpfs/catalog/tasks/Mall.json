@@ -16,10 +16,7 @@
     "blacklist": [
       "碳",
       "家具",
-      "加急许可",
-      "讯使",
-      "嘉维尔",
-      "坚雷"
+      "加急许可"
     ],
     "force_shopping_if_credit_full": false,
     "only_buy_discount": false,
@@ -163,8 +160,8 @@
         "en": "Whitelist"
       },
       "help": {
-        "zh": "商品名，子串即可，需与游戏客户端语言一致。",
-        "en": "Item names; a substring is enough. Must match the game client language."
+        "zh": "商品名，子串即可；列表中的商品名会自动换成客户端的语言，自己填写的需与客户端语言一致。",
+        "en": "Item names; a substring is enough. The names offered are turned into the client's language, your own have to be in it."
       },
       "tab": "advanced",
       "default": [],
@@ -219,8 +216,8 @@
         "en": "Blacklist"
       },
       "help": {
-        "zh": "商品名，子串即可，需与游戏客户端语言一致。",
-        "en": "Item names; a substring is enough. Must match the game client language."
+        "zh": "不购买的商品，子串即可；列表中的商品名会自动换成客户端的语言，自己填写的需与客户端语言一致。信用交易所出售的干员始终不购买。",
+        "en": "Items that are not bought; a substring is enough. The names offered are turned into the client's language, your own have to be in it. The operators the store sells are never bought."
       },
       "tab": "advanced",
       "default": [],

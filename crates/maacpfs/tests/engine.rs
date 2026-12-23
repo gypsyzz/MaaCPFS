@@ -8,7 +8,7 @@ use common::fake_core;
 use maacpfs::{
     engine::{self, Ended, Event, Options, Phase, Run},
     lines::Level,
-    protocol::{Connection, Extras, InstanceOptions, Mode, Plan, Task, exit},
+    protocol::{After, Connection, Extras, InstanceOptions, Mode, Plan, Task, exit},
 };
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -40,6 +40,8 @@ impl Fixture {
             connection: Connection::Adb { adb_path: "adb".into(), address: "127.0.0.1:5555".into(), config: "General".into(), extras: None },
             tasks,
             after: None,
+            hold: false,
+            reconnects: 0,
         };
         let mut options = Options::new(env!("CARGO_BIN_EXE_maacpfs").into(), folder.path().join("run"));
         options.stop_limit = Duration::from_secs(10);
@@ -61,6 +63,8 @@ struct Seen {
     messages: Vec<i32>,
     appended: Vec<(String, i32)>,
     ready: Option<(String, u32)>,
+    /// What the worker asked the server for.
+    asked: Vec<&'static str>,
     ended: Option<Ended>,
 }
 
@@ -75,6 +79,8 @@ impl Seen {
                     Event::Appended { id, task_id } => self.appended.push((id, task_id)),
                     Event::Ready { core, patch } => self.ready = Some((core, patch)),
                     Event::Connected { uuid } => assert_eq!(uuid, "fake"),
+                    Event::NoConnection => self.asked.push("connection"),
+                    Event::TasksEnded => self.asked.push("ended"),
                     Event::Ended(ended) => self.ended = Some(ended),
                 }
                 if enough(self) {
@@ -156,6 +162,81 @@ async fn every_way_to_fail_has_its_code_and_its_line() {
         let seen = Seen::to_the_end(&mut events).await;
         assert_eq!(seen.ended, Some(Ended { code: Some(code), stopped: false }), "{:?}", seen.lines);
         assert!(seen.has(Level::Error, text), "{text}: {:?}", seen.lines);
+    }
+}
+
+#[tokio::test]
+async fn a_device_that_answers_late() {
+    let mut fixture = Fixture::new(vec![("Award", json!({}))]);
+    if let Connection::Adb { address, .. } = &mut fixture.plan.connection {
+        *address = "late".into();
+    }
+    fixture.plan.reconnects = 3;
+    let (run, mut events) = fixture.start().await;
+    let mut seen = Seen::default();
+    for tries in 1..3 {
+        seen.follow(&mut events, |seen| seen.asked.len() == tries).await;
+        sleep(Duration::from_millis(200)).await;
+        assert_eq!(fixture.calls().iter().filter(|call| call.starts_with("connect ")).count(), tries, "it waits for the word of the server");
+        run.go_on();
+    }
+    seen.follow(&mut events, |_| false).await;
+    assert_eq!(seen.ended, Some(Ended { code: Some(exit::DONE), stopped: false }), "{:?}", seen.lines);
+    assert_eq!(seen.asked.len(), 2, "no more than needed");
+
+    // Not enough tries, and a stop while the worker waits.
+    fixture.plan.reconnects = 1;
+    let (run, mut events) = fixture.start().await;
+    let mut seen = Seen::default();
+    seen.follow(&mut events, |seen| seen.asked.len() == 1).await;
+    run.go_on();
+    seen.follow(&mut events, |_| false).await;
+    assert_eq!(seen.ended.unwrap().code, Some(exit::NO_CONNECTION));
+    let (run, mut events) = fixture.start().await;
+    let mut seen = Seen::default();
+    seen.follow(&mut events, |seen| seen.asked.len() == 1).await;
+    run.stop();
+    seen.follow(&mut events, |_| false).await;
+    assert_eq!(seen.ended, Some(Ended { code: Some(exit::STOPPED), stopped: true }));
+}
+
+#[tokio::test]
+async fn what_follows_the_tasks_waits_for_the_server() {
+    let mut fixture = Fixture::new(vec![("Award", json!({}))]);
+    fixture.plan.hold = true;
+    fixture.plan.after = Some(After { home: true, ..After::default() });
+    let (run, mut events) = fixture.start().await;
+    let mut seen = Seen::default();
+    seen.follow(&mut events, |seen| seen.asked == ["ended"]).await;
+    sleep(Duration::from_millis(200)).await;
+    assert!(!fixture.calls().contains(&"back_to_home".into()));
+    run.go_on();
+    seen.follow(&mut events, |_| false).await;
+    assert_eq!(seen.ended, Some(Ended { code: Some(exit::DONE), stopped: false }));
+    assert!(fixture.calls().contains(&"back_to_home".into()));
+}
+
+#[tokio::test]
+async fn a_list_ended_by_its_time_limit() {
+    let close = Task { id: "close-down".into(), kind: "CloseDown".into(), name: String::new(), params: Default::default() };
+    for (hold, after, asked, closed) in [(true, true, 1, true), (false, false, 0, false)] {
+        let mut fixture = Fixture::new(vec![("Roguelike", json!({"sleep_ms": 30000})), ("Mall", json!({}))]);
+        fixture.plan.after = Some(After { skip_on_error: true, home: false, close: Some(close.clone()) });
+        let (run, mut events) = fixture.start().await;
+        let mut seen = Seen::default();
+        seen.follow(&mut events, |seen| seen.ticks() > 1).await;
+        let began = Instant::now();
+        run.finish(hold, after);
+        if hold {
+            seen.follow(&mut events, |seen| !seen.asked.is_empty()).await;
+            assert!(!fixture.calls().iter().any(|call| call.starts_with("task CloseDown")));
+            run.go_on();
+        }
+        seen.follow(&mut events, |_| false).await;
+        assert!(began.elapsed() < Duration::from_secs(10));
+        assert_eq!((seen.ended, seen.asked.len()), (Some(Ended { code: Some(exit::DONE), stopped: false }), asked), "{:?}", seen.lines);
+        assert!(!seen.has(Level::Info, "Mall Start"), "nothing more of the list");
+        assert_eq!(seen.has(Level::Info, "CloseDown Completed"), closed, "{:?}", seen.lines);
     }
 }
 

@@ -996,7 +996,7 @@ async fn webui_update(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String
         if matches!(done, Ok(Ok(()))) {
             for profile in worker.listed().iter().filter(|profile| !profile.is_idle()) {
                 profile.say(Level::Warn, "MaaCPFS restarts for its update");
-                run::stop(profile);
+                run::stop(profile, false);
                 scheduler::wait_idle(profile).await;
             }
             worker.restart.store(true, std::sync::atomic::Ordering::SeqCst);
@@ -1088,7 +1088,7 @@ async fn session(State(app): State<Arc<App>>, headers: HeaderMap, request: axum:
 
 async fn stop_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
-    Ok(axum::Json(run::stop(&profile)).into_response())
+    Ok(axum::Json(run::stop(&profile, true)).into_response())
 }
 
 async fn pause_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {

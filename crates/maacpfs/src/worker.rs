@@ -9,7 +9,7 @@ use std::{
         atomic::{AtomicBool, Ordering},
     },
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use base64::{Engine as _, engine::general_purpose::STANDARD as BASE64};
@@ -18,11 +18,13 @@ use serde_json::Value;
 
 use crate::{
     platform,
-    protocol::{Connection, FromWorker, InstanceOptions, Mode, Plan, RunFile, Task, ToWorker, exit, msg},
+    protocol::{After, Connection, FromWorker, InstanceOptions, Mode, Plan, RunFile, Task, ToWorker, exit, msg},
 };
 
 /// A worker whose server is gone stops MaaCore; when MaaCore does not stop within this time, the process ends itself.
 const ORPHAN_LIMIT: Duration = Duration::from_secs(20);
+/// How long MaaCore may take to end its tasks for `Finish`; then what follows them is left out.
+const FINISH_LIMIT: Duration = Duration::from_secs(60);
 
 /// The way to the server. A message is with the system when `send` returns, so the last ones before a crash of MaaCore
 /// still arrive.
@@ -38,6 +40,13 @@ impl Out {
     }
 }
 
+/// `ToWorker::Finish`.
+#[derive(Clone, Copy)]
+struct Finish {
+    hold: bool,
+    after: bool,
+}
+
 #[derive(Default)]
 struct Shared {
     go: AtomicBool,
@@ -45,12 +54,32 @@ struct Shared {
     /// The server has gone away.
     orphan: AtomicBool,
     task_error: AtomicBool,
+    /// The server's answer to a question of the worker.
+    go_on: AtomicBool,
+    finish: Mutex<Option<Finish>>,
     assistant: Mutex<Option<Arc<Assistant>>>,
 }
 
 impl Shared {
     fn assistant(&self) -> Option<Arc<Assistant>> {
         self.assistant.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    fn finish(&self) -> Option<Finish> {
+        *self.finish.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Ask the server and wait for its `GoOn`; false when the run is stopped instead.
+    fn ask(&self, out: &Out, question: FromWorker) -> bool {
+        self.go_on.store(false, Ordering::SeqCst);
+        out.send(question);
+        while !self.go_on.load(Ordering::SeqCst) {
+            if self.stop.load(Ordering::SeqCst) {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        true
     }
 
     fn set_assistant(&self, assistant: Option<Arc<Assistant>>) {
@@ -130,6 +159,8 @@ fn read_commands(stream: TcpStream, shared: &Shared, out: &Out, view: bool) {
         match serde_json::from_str(&line) {
             Ok(ToWorker::Go) => shared.go.store(true, Ordering::SeqCst),
             Ok(ToWorker::Stop) => shared.stop.store(true, Ordering::SeqCst),
+            Ok(ToWorker::GoOn) => shared.go_on.store(true, Ordering::SeqCst),
+            Ok(ToWorker::Finish { hold, after }) => *shared.finish.lock().unwrap_or_else(PoisonError::into_inner) = Some(Finish { hold, after }),
             Ok(ToWorker::Screencap) => {
                 let picture = assistant.and_then(|assistant| if view { assistant.screencap() } else { assistant.last_image() });
                 out.send(FromWorker::Image { png: picture.map(|png| BASE64.encode(png)) });
@@ -185,18 +216,48 @@ fn work(plan: &Plan, shared: &Arc<Shared>, out: &Out) -> Result<i32, Failure> {
     if stopped() {
         return Ok(exit::STOPPED);
     }
-    if connect(&assistant, &plan.connection).is_err() {
-        return Err(Failure { code: exit::NO_CONNECTION, why: "no connection to the device".into() });
+    let mut reconnects = plan.reconnects;
+    while connect(&assistant, &plan.connection).is_err() {
+        if stopped() {
+            return Ok(exit::STOPPED);
+        }
+        if reconnects == 0 {
+            return Err(Failure { code: exit::NO_CONNECTION, why: "no connection to the device".into() });
+        }
+        reconnects -= 1;
+        if !shared.ask(out, FromWorker::NoConnection) {
+            return Ok(exit::STOPPED);
+        }
     }
     out.send(FromWorker::Connected { uuid: assistant.uuid().unwrap_or_default() });
 
     if plan.mode == Mode::Run && !stopped() {
         assistant.start().map_err(failure(exit::NOT_LOADED))?;
     }
-    while !stopped() && (plan.mode == Mode::View || assistant.running()) {
+    while !stopped() && shared.finish().is_none() && (plan.mode == Mode::View || assistant.running()) {
         thread::sleep(Duration::from_millis(50));
     }
-    if let Some(after) = plan.after.as_ref().filter(|after| !stopped() && !(after.skip_on_error && shared.task_error.load(Ordering::SeqCst))) {
+    let finish = shared.finish();
+    if finish.is_some() && !stopped() {
+        // MaaCore's tasks end here, its instance stays for what follows them.
+        let _ = assistant.stop();
+        let until = Instant::now() + FINISH_LIMIT;
+        while !stopped() && assistant.running() {
+            if Instant::now() >= until {
+                return Err(Failure { code: exit::TASK_ERROR, why: format!("MaaCore did not end its tasks within {} s", FINISH_LIMIT.as_secs()) });
+            }
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+    if finish.map_or(plan.hold, |finish| finish.hold) && !stopped() {
+        shared.ask(out, FromWorker::TasksEnded);
+    }
+    // A list ended by its time limit has no error to skip 完成后 for, as in MAA's GUI.
+    let follows = |after: &&After| match finish {
+        Some(finish) => finish.after,
+        None => !(after.skip_on_error && shared.task_error.load(Ordering::SeqCst)),
+    };
+    if let Some(after) = plan.after.as_ref().filter(follows).filter(|_| !stopped()) {
         if after.home {
             assistant.back_to_home().map_err(failure(exit::TASK_ERROR))?;
         }
