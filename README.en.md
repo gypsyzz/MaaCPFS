@@ -31,7 +31,7 @@ The design is in [docs/SPEC.md](docs/SPEC.md).
 | M5 | Windows | test builds; MuMu and adb over the network work on a real PC, the game's PC client in part |
 | M6 | macOS | in testing: PlayCover, Mac emulators, one app for Apple Silicon and Intel |
 
-Linux, Windows and macOS are built and tested on GitHub Actions, with a stand-in for MaaCore; it is started by hand when a milestone is done, not on every push.
+Linux, Windows and macOS are built and tested on GitHub Actions. I have no ARM Mac; on the others I test the whole flow of the game locally as far as I can.
 
 ## Install (Linux)
 

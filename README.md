@@ -31,7 +31,7 @@ MaaCrossPlatform 是围绕 [MaaCore](https://github.com/MaaAssistantArknights/Ma
 | M5 | Windows | 测试版；MuMu 和网络 ADB 已在真实电脑上可用，PC 端部分可用 |
 | M6 | macOS | 测试中：PlayCover、Mac 模拟器、通用 App（Apple 芯片和 Intel） |
 
-Linux、Windows 和 macOS 的编译和测试在 GitHub Actions 上进行，测试使用一个假的 MaaCore；每个里程碑完成时手动运行一次，而不是每次推送都运行。
+Linux、Windows 和 macOS 的编译和测试在 GitHub Actions 上进行。本人没有 ARM macOS，其余尽量在本地测试完整游戏流程。
 
 ## 安装（Linux）
 
