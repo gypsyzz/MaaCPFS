@@ -934,7 +934,8 @@ textarea.input {
 }
 
 .task-row.dragging,
-.ordered-row.dragging {
+.ordered-row.dragging,
+.local-profile.dragging {
   position: relative;
   z-index: 2;
   background: var(--bg);
@@ -3584,18 +3585,9 @@ pre.webui-log {
   color: var(--text-2);
 }
 
-.local-profile-main {
-  padding: 0 8px;
-  border: 1px solid var(--primary-line);
-  border-radius: 999px;
-  background: var(--primary-soft);
-  color: var(--primary);
-  font-size: 12px;
-  white-space: nowrap;
-}
-
 .local-profile-actions {
   display: flex;
+  align-items: center;
   gap: 6px;
 }
 

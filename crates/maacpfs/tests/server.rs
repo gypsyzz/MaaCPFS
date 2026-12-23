@@ -1489,6 +1489,22 @@ fn the_password_and_the_local_settings() {
     assert_eq!((ui["restart"].clone(), ui["settings"]["lang"].clone(), ui["settings"]["theme"].clone()), (json!(false), json!("en"), json!("dark")), "applies at once");
     assert_eq!(local("PUT", "/local/api/settings", Some(json!({"theme": "pink"}))).body["field"], "theme");
     assert_eq!(local("PUT", "/local/api/settings", Some(json!({"lang": null}))).body["settings"]["lang"], Value::Null, "the browser's again");
+    // The users' order: at once, a user it does not name last, and each only once.
+    let slugs = |server: &Server| -> Vec<String> { server.get("/api/instances").body.as_array().unwrap().iter().map(|item| item["slug"].as_str().unwrap().to_owned()).collect() };
+    assert_eq!((server.add("甲"), server.add("乙")), ("jia".to_owned(), "yi".to_owned()));
+    assert_eq!(slugs(&server), [slug.as_str(), "jia", "yi"], "as they were added");
+    let moved = local("PUT", "/local/api/settings", Some(json!({"order": ["yi", slug]}))).body;
+    assert_eq!((moved["restart"].clone(), moved["settings"]["order"].clone()), (json!(false), json!(["yi", slug])));
+    assert_eq!(slugs(&server), ["yi", slug.as_str(), "jia"]);
+    let again = App::open(server.data.path(), ServerSettings::load(&server.data.path().join("server.json")), None);
+    assert_eq!(again.listed().iter().map(|profile| profile.slug.clone()).collect::<Vec<_>>(), ["yi", slug.as_str(), "jia"], "after a restart too");
+    for bad in [json!(["yi", "yi"]), json!(["nobody"]), json!("yi"), json!([1])] {
+        assert_eq!(local("PUT", "/local/api/settings", Some(json!({"order": bad}))).body["field"], "order");
+    }
+    assert_eq!(local("DELETE", "/local/api/profiles/yi", None).status, 200);
+    assert_eq!(slugs(&server), [slug.as_str(), "jia"], "one that is gone leaves the others' order");
+    assert_eq!(local("DELETE", "/local/api/profiles/jia", None).status, 200);
+    local("PUT", "/local/api/settings", Some(json!({"order": null})));
     let changed = local("PUT", "/local/api/settings", Some(json!({"allowed_hosts": ["maa.example:1"]}))).body;
     assert_eq!((changed["restart"].clone(), changed["settings"]["allowed_hosts"].clone()), (json!(true), json!(["maa.example:1"])));
 

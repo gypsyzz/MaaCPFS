@@ -157,24 +157,32 @@ async fn put_settings(State(app): State<Arc<App>>, bytes: Bytes) -> ApiResult<Re
         }
     }
     doc::write_json(&path, &stored).map_err(|error| ApiError::new(500, format!("cannot write server.json: {error}")))?;
+    *app.order.write().expect("order lock") = order_of(&stored);
     let mut answer = settings_doc(&app);
     answer["settings"] = {
         let mut shown = stored.clone();
         shown.as_object_mut().expect("an object").remove("password");
         shown
     };
-    // The language, the theme and 多用户模式 apply at once (read at each request), the rest at the next start.
+    // The language, the theme, 多用户模式 (read at each request) and the users' order apply at once, the rest at the
+    // next start.
     let without_ui = |doc: &Value| {
         let mut copy = doc.clone();
         if let Some(object) = copy.as_object_mut() {
             object.remove("lang");
             object.remove("theme");
             object.remove("multi_user");
+            object.remove("order");
         }
         copy
     };
     answer["restart"] = json!(without_ui(&stored) != without_ui(&before));
     Ok(axum::Json(answer).into_response())
+}
+
+/// The users' order in `server.json`.
+pub fn order_of(stored: &Value) -> Vec<String> {
+    stored["order"].as_array().into_iter().flatten().filter_map(|slug| slug.as_str().map(str::to_owned)).collect()
 }
 
 fn text(value: &Value, key: &str) -> ApiResult<String> {
@@ -183,7 +191,7 @@ fn text(value: &Value, key: &str) -> ApiResult<String> {
 
 /// What each local setting may hold; `profile` says whether a slug is a profile's.
 pub fn check(key: &str, value: &Value, profile: &dyn Fn(&str) -> bool) -> ApiResult<()> {
-    const KEYS: [&str; 14] = ["host", "port", "allowed_hosts", "stage_table_urls", "main", "lang", "theme", "multi_user", "docker", "waydroid", "systemd_run", "activity_url", "copilot_url", "containers"];
+    const KEYS: [&str; 15] = ["host", "port", "allowed_hosts", "stage_table_urls", "main", "order", "lang", "theme", "multi_user", "docker", "waydroid", "systemd_run", "activity_url", "copilot_url", "containers"];
     // null takes a setting away: back to its default.
     if value.is_null() && KEYS.contains(&key) {
         return Ok(());
@@ -226,6 +234,12 @@ pub fn check(key: &str, value: &Value, profile: &dyn Fn(&str) -> bool) -> ApiRes
         "main" => {
             if !(value.is_null() || value.as_str().is_some_and(profile)) {
                 return Err(ApiError::invalid("main must be a profile's slug or null", key));
+            }
+        }
+        "order" => {
+            let slugs: Option<Vec<&str>> = value.as_array().and_then(|items| items.iter().map(|item| item.as_str().filter(|slug| profile(slug))).collect());
+            if !slugs.is_some_and(|slugs| slugs.iter().collect::<std::collections::BTreeSet<_>>().len() == slugs.len()) {
+                return Err(ApiError::invalid("order must list profiles by their slugs, each once", key));
             }
         }
         "docker" | "waydroid" | "systemd_run" | "activity_url" | "copilot_url" => {

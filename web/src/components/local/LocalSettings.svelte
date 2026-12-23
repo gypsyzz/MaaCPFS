@@ -72,6 +72,16 @@
     for (const key of ["port", ...PROGRAMS.map(([key]) => key), ...TEXTS, ...LISTS, "containers"]) fill(key);
   }
 
+  // The users' order (用户): shown at once, saved one after the other, and taken from the server again after a refusal.
+  let ordering: Promise<unknown> = Promise.resolve();
+
+  function reorder(next: any[]) {
+    profiles = next;
+    ordering = ordering.then(async () => {
+      if (!(await save({order: next.map((profile) => profile.slug)}))) await loadProfiles().catch(() => {});
+    });
+  }
+
   async function loadProfiles() {
     const list = await request("GET", "/api/instances", undefined, {root: true});
     profiles = Array.isArray(list) ? list : [];
@@ -257,7 +267,7 @@
 
     <PasswordSection hasPassword={doc.password === true} remote={on} {setPassword} />
 
-    <ProfilesSection {profiles} main={typeof settings.main === "string" ? settings.main : null} mainError={errors.main} multi={settings.multi_user === true} multiError={errors.multi_user} {ask} {save} onChanged={() => loadProfiles().then(() => fill("containers")).catch(() => {})} />
+    <ProfilesSection {profiles} orderError={errors.order} onReorder={reorder} multi={settings.multi_user === true} multiError={errors.multi_user} {ask} {save} onChanged={() => loadProfiles().then(() => fill("containers")).catch(() => {})} />
 
     <!-- docker, Waydroid and systemd-run are on Linux only. -->
     {#if doc.system === "linux"}

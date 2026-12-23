@@ -65,6 +65,8 @@ pub struct ServerSettings {
     pub systemd_run: String,
     /// A profile's container while its `container.name` is null (maa-webui's `MAA_WEBUI_CONTAINER`).
     pub containers: BTreeMap<String, String>,
+    /// The users' order as set in 设置 → 用户, by slug; empty: none was set (`App::listed`).
+    pub order: Vec<String>,
     /// The argon2id hash of the page's password (SPEC 7); none: no password.
     pub password: Option<String>,
 }
@@ -84,6 +86,7 @@ impl Default for ServerSettings {
             waydroid: "waydroid".into(),
             systemd_run: "systemd-run".into(),
             containers: BTreeMap::new(),
+            order: Vec::new(),
             password: None,
         }
     }
@@ -101,6 +104,7 @@ impl ServerSettings {
             }
             settings.allowed_hosts = stored["allowed_hosts"].as_array().into_iter().flatten().filter_map(|host| host.as_str().map(str::to_owned)).collect();
             settings.main = stored["main"].as_str().map(str::to_owned);
+            settings.order = super::local::order_of(&stored);
             if let Some(url) = stored["activity_url"].as_str() {
                 settings.activity_url = url.to_owned();
             }
@@ -141,6 +145,8 @@ pub struct App {
     pub shutdown: tokio::sync::watch::Sender<bool>,
     /// The page's password as it is now (a change applies at once), and the browsers logged in.
     pub password: std::sync::RwLock<Option<String>>,
+    /// The users' order, changed at once by the local settings.
+    pub order: std::sync::RwLock<Vec<String>>,
     pub sessions: auth::Sessions,
     /// The token of the local settings (`local-token`).
     pub local_token: String,
@@ -201,6 +207,7 @@ impl App {
             boot: random_id(),
             shutdown: tokio::sync::watch::Sender::new(false),
             password: std::sync::RwLock::new(settings.password.clone()),
+            order: std::sync::RwLock::new(settings.order.clone()),
             sessions: auth::Sessions::open(data),
             local_token: local::token(data),
             quit: tokio::sync::Notify::new(),
@@ -224,11 +231,13 @@ impl App {
         self.profiles.read().expect("profiles lock").get(slug).cloned().ok_or_else(|| ApiError::not_found("no such profile"))
     }
 
-    /// The profiles in the selector's order: the main one first, then in the order they were added.
+    /// The profiles in the selector's order: the one set in 设置 → 用户, where a profile added since comes last. Without
+    /// one, the main profile first, then in the order they were added.
     pub fn listed(&self) -> Vec<Arc<Profile>> {
         let mut list: Vec<Arc<Profile>> = self.profiles.read().expect("profiles lock").values().cloned().collect();
-        let main = self.settings.main.clone();
-        list.sort_by(|a, b| (Some(&a.slug) != main.as_ref(), &a.added, &a.slug).cmp(&(Some(&b.slug) != main.as_ref(), &b.added, &b.slug)));
+        let order = self.order.read().expect("order lock");
+        let main = self.settings.main.as_ref().filter(|_| order.is_empty());
+        list.sort_by_cached_key(|profile| (order.iter().position(|slug| *slug == profile.slug).unwrap_or(usize::MAX), Some(&profile.slug) != main, profile.added.clone(), profile.slug.clone()));
         list
     }
 
@@ -238,7 +247,7 @@ impl App {
     }
 
     /// Without 多用户模式 there is always one user: made here when there is none, named 默认 (Default in English),
-    /// at `/default`. The one `/` opens: the main profile, else the first listed.
+    /// at `/default`. The one `/` opens: the first listed.
     pub async fn single_profile(&self) -> Option<String> {
         if self.listed().is_empty() {
             let name = if super::page::machine_ui(&self.data).0 == Some("en") { "Default" } else { "默认" };
@@ -246,8 +255,7 @@ impl App {
                 eprintln!("the one user could not be made: {}", error.message);
             }
         }
-        let listed = self.listed();
-        listed.iter().find(|profile| self.settings.main.as_deref() == Some(profile.slug.as_str())).or(listed.first()).map(|profile| profile.slug.clone())
+        self.listed().first().map(|profile| profile.slug.clone())
     }
 
     async fn add_profile_as(&self, name: &str, slug: Option<&str>) -> ApiResult<(String, String)> {

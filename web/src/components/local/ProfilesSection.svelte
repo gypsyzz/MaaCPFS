@@ -1,14 +1,15 @@
 <script lang="ts">
   // 用户 (SPEC 4.1, 4.3): 多用户模式 (off: one user, `/` opens its 一键长草; on: the user selector and 添加用户; at once),
   // every profile with 重命名 (at once) and 移除 (its folder goes to the data folder's removed/, never deleted; refused
-  // while it has a run), and which one is the main profile, listed first on the user selector.
+  // while it has a run). Two or more are moved by dragging the grip, with ↑ / ↓ on it, or by the arrow buttons, as the
+  // lists of the forms: the user selector shows them in this order, and without 多用户模式 `/` opens the first.
   import {tick} from "svelte";
   import {ApiError, errorText} from "../../lib/api";
+  import {moveItem, sortable} from "../../lib/drag";
   import {t} from "../../lib/i18n.svelte";
   import {nextId} from "../../lib/ids";
   import {openDialog} from "../../state/ui.svelte";
   import Icon from "../Icon.svelte";
-  import Row from "../views/settings/Row.svelte";
   import LocalSection from "./LocalSection.svelte";
 
   interface Profile {
@@ -17,7 +18,7 @@
   }
 
   const NAME_MAX = 40;
-  let {profiles, main, mainError = "", multi, multiError = "", ask, save, onChanged}: {profiles: Profile[]; main: string | null; mainError?: string; multi: boolean; multiError?: string; ask: (method: string, path: string, body?: unknown) => Promise<any>; save: (changes: Record<string, unknown>) => Promise<boolean>; onChanged: () => Promise<void>} = $props();
+  let {profiles, orderError = "", onReorder, multi, multiError = "", ask, save, onChanged}: {profiles: Profile[]; orderError?: string; onReorder: (next: Profile[]) => void; multi: boolean; multiError?: string; ask: (method: string, path: string, body?: unknown) => Promise<any>; save: (changes: Record<string, unknown>) => Promise<boolean>; onChanged: () => Promise<void>} = $props();
 
   let editing: string | null = $state(null);
   let editName = $state("");
@@ -25,6 +26,7 @@
   let rowErrors: Record<string, string> = $state({});
   let removedNote = $state("");
   let editInput: HTMLInputElement | undefined = $state();
+  let list: HTMLUListElement | undefined = $state();
 
   const shown = (profile: Profile) => profile.name || profile.slug;
   const multiId = nextId("multi");
@@ -37,6 +39,16 @@
     switching = false;
   }
   const path = (slug: string) => `/local/api/profiles/${encodeURIComponent(slug)}`;
+
+  async function move(from: number, to: number, focusSelector: string) {
+    if (to < 0 || to >= profiles.length) return;
+    onReorder(moveItem(profiles.slice(), from, to));
+    await tick();
+    // The same button in the row's new place, or its grip when that button is now disabled (first or last row).
+    const row = list?.children[to];
+    const button = row?.querySelector(focusSelector) as HTMLButtonElement | null;
+    (button && !button.disabled ? button : (row?.querySelector(".grip") as HTMLElement | null))?.focus();
+  }
 
   async function startRename(profile: Profile) {
     editing = profile.slug;
@@ -116,8 +128,8 @@
   <p class="field-error" hidden={!multiError}>{multiError}</p>
   <p class="help">{t("local.profiles.multi_help")}</p>
   {#if profiles.length}
-    <ul class="local-profiles">
-      {#each profiles as profile (profile.slug)}
+    <ul class="local-profiles" bind:this={list} {@attach sortable({item: ".local-profile", handle: ".grip", onMove: (from, to) => move(from, to, ".grip")})}>
+      {#each profiles as profile, index (profile.slug)}
         <li class="local-profile">
           {#if editing === profile.slug}
             <form class="local-profile-edit" onsubmit={(event) => rename(event, profile)}>
@@ -126,11 +138,15 @@
               <button type="button" class="btn btn-small" disabled={busy} onclick={stopRename}>{t("local.cancel")}</button>
             </form>
           {:else}
+            {#if profiles.length > 1}<button type="button" class="grip" aria-label={t("btn.drag")} title={t("btn.drag")}><Icon name="grip" size={14} /></button>{/if}
             <span class="local-profile-name" title={shown(profile)}>{shown(profile)}</span>
             <span class="local-profile-slug">/{profile.slug}</span>
-            {#if profile.slug === main}<span class="local-profile-main">{t("local.profiles.main")}</span>{/if}
             <span class="spacer"></span>
             <span class="local-profile-actions">
+              {#if profiles.length > 1}
+                <button type="button" class="icon-btn" data-move="up" aria-label={t("btn.move_up")} title={t("btn.move_up")} disabled={index === 0} onclick={() => move(index, index - 1, "[data-move=up]")}><Icon name="up" size={14} /></button>
+                <button type="button" class="icon-btn" data-move="down" aria-label={t("btn.move_down")} title={t("btn.move_down")} disabled={index === profiles.length - 1} onclick={() => move(index, index + 1, "[data-move=down]")}><Icon name="down" size={14} /></button>
+              {/if}
               <button type="button" class="btn btn-small" disabled={busy} onclick={() => startRename(profile)}><Icon name="pencil" size={13} /><span>{t("local.profiles.rename")}</span></button>
               <button type="button" class="btn btn-small" disabled={busy} onclick={() => remove(profile)}><Icon name="trash" size={13} /><span>{t("local.profiles.remove")}</span></button>
             </span>
@@ -139,17 +155,10 @@
         </li>
       {/each}
     </ul>
+    <p class="field-error" role="alert" data-config-path="order" hidden={!orderError}>{orderError}</p>
+    {#if profiles.length > 1}<p class="help">{t("local.profiles.order_help")}</p>{/if}
   {:else}
     <p class="muted">{t("local.profiles.none")}</p>
   {/if}
   <p class="local-done" role="status" hidden={!removedNote}>{removedNote}</p>
-  <Row path="main" labelKey="local.profiles.main" helpKey="local.profiles.main_help" error={mainError}>
-    {#snippet children(id)}
-      <select class="input" {id} value={main ?? ""} disabled={!profiles.length && !main} onchange={(event) => save({main: event.currentTarget.value || null})}>
-        <option value="">{t("local.profiles.main_none")}</option>
-        {#each profiles as profile (profile.slug)}<option value={profile.slug}>{shown(profile)}</option>{/each}
-        {#if main && !profiles.some((profile) => profile.slug === main)}<option value={main}>{main}</option>{/if}
-      </select>
-    {/snippet}
-  </Row>
 </LocalSection>
