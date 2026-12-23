@@ -31,7 +31,7 @@ use super::{
     install::{self, InstallLock},
     local,
     log::Level,
-    names, niuza, options, page, playcover,
+    names, niuza, options, page, playcover, power,
     profile::Profile,
     release, render, resource,
     run::{self, Start},
@@ -65,6 +65,9 @@ pub struct ServerSettings {
     pub systemd_run: String,
     /// A profile's container while its `container.name` is null (maa-webui's `MAA_WEBUI_CONTAINER`).
     pub containers: BTreeMap<String, String>,
+    /// 睡眠 and 关机 of 完成后: a program in place of the system's own, and how long they can be cancelled (`power`).
+    pub power_program: Option<String>,
+    pub power_wait: Duration,
     /// The users' order as set in 设置 → 用户, by slug; empty: none was set (`App::listed`).
     pub order: Vec<String>,
     /// The argon2id hash of the page's password (SPEC 7); none: no password.
@@ -86,6 +89,8 @@ impl Default for ServerSettings {
             waydroid: "waydroid".into(),
             systemd_run: "systemd-run".into(),
             containers: BTreeMap::new(),
+            power_program: None,
+            power_wait: power::WAIT,
             order: Vec::new(),
             password: None,
         }
@@ -115,6 +120,10 @@ impl ServerSettings {
             }
             settings.containers = stored["containers"].as_object().into_iter().flatten().filter_map(|(slug, name)| name.as_str().filter(|name| container::is_name(name)).map(|name| (slug.clone(), name.to_owned()))).collect();
             settings.update_sources = update::Sources::load(&stored["update_sources"]);
+            settings.power_program = stored["power"]["program"].as_str().map(str::to_owned);
+            if let Some(seconds) = stored["power"]["wait_seconds"].as_u64() {
+                settings.power_wait = Duration::from_secs(seconds);
+            }
             settings.password = stored["password"].as_str().filter(|hash| hash.starts_with("$argon2")).map(str::to_owned);
             if let Some(urls) = stored["stage_table_urls"].as_array() {
                 settings.stage_table_urls = urls.iter().filter_map(|url| url.as_str().map(str::to_owned)).collect();
@@ -171,6 +180,8 @@ pub struct App {
     pub core_patch: std::sync::Mutex<Option<(PathBuf, u32)>>,
     /// The Android containers docker lists, shared for 3 s.
     pub containers: tokio::sync::Mutex<Option<(std::time::Instant, container::Listing)>>,
+    /// 睡眠 or 关机 that is about to follow a list.
+    pub power: std::sync::Mutex<Option<power::Pending>>,
     adding: tokio::sync::Mutex<()>,
 }
 
@@ -222,6 +233,7 @@ impl App {
             stage_drops,
             waydroid,
             core_patch: std::sync::Mutex::new(None),
+            power: std::sync::Mutex::new(None),
             containers: tokio::sync::Mutex::new(None),
             adding: tokio::sync::Mutex::new(()),
         })
@@ -316,6 +328,8 @@ impl App {
             "touch": true,
             "enabled": state.timers_enabled(),
             "setup_hint": state.setup_hint(),
+            // 睡眠 or 关机 is about to follow a list: which, and in how many seconds.
+            "power": self.power.lock().expect("power lock").as_ref().map(power::Pending::to_json),
             "capabilities": capabilities,
         })
     }
@@ -686,12 +700,13 @@ pub async fn start_queue_with(app: &Arc<App>, profile: &Arc<Profile>, restart_ga
         (store.config().clone(), store.tasks().to_vec())
     };
     let client_type = config["client_type"].as_str().unwrap_or("Official").to_owned();
-    let plan = render::plan_queue(&tasks, &client_type, jiff::Timestamp::now(), &app.catalog.weekly_types());
+    let all = tasks;
+    let plan = render::plan_queue(&all, &client_type, jiff::Timestamp::now(), &app.catalog.weekly_types());
     if let Some(refusal) = plan.refusal() {
         return Err(refusal);
     }
     let installed = install::installed(&app.data).ok_or_else(install::not_installed)?;
-    let adjusted = today::adjust(app, profile, plan.run.clone(), &client_type).await?;
+    let adjusted = today::adjust(app, profile, plan.run.clone(), &all, &client_type).await?;
     let (tasks, mut warnings) = prepare_stock(adjusted.tasks, &installed, false)?;
     warnings.extend(adjusted.left_out.into_iter().map(|why| format!("{why}; left out of this run")));
     let device_stops = container::device_of(app, profile, &config).is_some();
@@ -721,9 +736,9 @@ async fn start_task(app: &Arc<App>, profile: &Arc<Profile>, id: Option<&Value>) 
         Some(Value::String(id)) if !id.is_empty() => id.clone(),
         _ => return Err(ApiError::invalid("id is required", "id")),
     };
-    let (config, task) = {
+    let (config, task, all) = {
         let store = profile.store.lock().await;
-        (store.config().clone(), store.find_task(&id).cloned())
+        (store.config().clone(), store.find_task(&id).cloned(), store.tasks().to_vec())
     };
     let task = task.ok_or_else(|| ApiError::not_found(format!("no task with id '{id}'")).field("id"))?;
     if let Some(why) = render::nothing_to_do(&task) {
@@ -733,7 +748,7 @@ async fn start_task(app: &Arc<App>, profile: &Arc<Profile>, id: Option<&Value>) 
     let mut task = task;
     task["enabled"] = json!(true);
     let client_type = config["client_type"].as_str().unwrap_or("Official").to_owned();
-    let adjusted = today::adjust(app, profile, vec![task.clone()], &client_type).await?;
+    let adjusted = today::adjust(app, profile, vec![task.clone()], &all, &client_type).await?;
     if let Some(why) = adjusted.left_out.into_iter().next() {
         return Err(ApiError::invalid(why, "params.stage").code("no_open_stage"));
     }
@@ -1086,6 +1101,11 @@ async fn session(State(app): State<Arc<App>>, headers: HeaderMap, request: axum:
     axum::Json(auth::session_doc(needed, logged_in(&app, &headers), auth::is_local(peer_of(&request), host_of(&headers)))).into_response()
 }
 
+async fn power_cancel(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
+    app.profile(&slug)?;
+    Ok(axum::Json(power::cancel_request(&app)?).into_response())
+}
+
 async fn stop_request(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     Ok(axum::Json(run::stop(&profile, true)).into_response())
@@ -1419,6 +1439,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/{slug}/api/queue/import", post(import_queue))
         .route("/{slug}/api/run", post(run_request))
         .route("/{slug}/api/stop", post(stop_request))
+        .route("/{slug}/api/power/cancel", post(power_cancel))
         .route("/{slug}/api/pause", post(pause_request))
         .route("/{slug}/api/niuza", get(niuza_get))
         .route("/{slug}/api/niuza/refresh", post(niuza_refresh))

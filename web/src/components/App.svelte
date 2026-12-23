@@ -12,6 +12,7 @@
   import {catalog, config, loadAbout, loadCatalog, queue, refreshInfo, refreshOptions, runState, setInfo} from "../state/store.svelte";
   import Dialogs from "./Dialogs.svelte";
   import LogPanel from "./LogPanel.svelte";
+  import PowerNotice from "./PowerNotice.svelte";
   import RunBadge from "./RunBadge.svelte";
   import SaveState from "./SaveState.svelte";
   import ShotPanel from "./ShotPanel.svelte";
@@ -115,6 +116,7 @@
     // A result of 识别 in 牛杂: 公招识别, or a finished 干员识别 or 仓库识别 (also as a task of the list).
     logStore.onToolbox = () => niuza?.toolChanged();
     logStore.onSetupHint = () => runState.refresh().catch(() => {});
+    logStore.onPower = () => runState.refresh().catch(() => {});
     // The label of the top row, the versions of 更新设置 and its own part follow the server (DESIGN 10, 13).
     logStore.onWebui = () => {
       runState.refresh().catch(() => {});
@@ -238,6 +240,7 @@
     {/if}
   </div>
 </header>
+<PowerNotice />
 <main class="app" id="app" data-view={view}>
   {#if booted}
     <FarmView bind:this={farm} active={shown === "farm"} onOpenSettings={openConnection} />

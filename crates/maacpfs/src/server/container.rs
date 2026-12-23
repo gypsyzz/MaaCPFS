@@ -339,17 +339,17 @@ pub async fn not_running_note(app: &App, profile: &Profile, config: &Value) -> O
 /// A run of the whole list has ended by itself (`device_of` its device): the device is stopped at once, as MAA's GUI closes the
 /// emulator (the user's choice, 2026-12-22; maa-webui waits some minutes first). It stays on when a timer's run is
 /// already waiting, which stops it in its turn, and when another run has started meanwhile. This is 完成后 on 一键长草,
-/// the only place it is chosen, as in MAA's GUI.
-pub fn close(app: &Arc<App>, profile: &Arc<Profile>, config: Value, device: &'static str) {
+/// the only place it is chosen, as in MAA's GUI. The task that does it, for what waits for it.
+pub fn close(app: &Arc<App>, profile: &Arc<Profile>, config: Value, device: &'static str) -> Option<tokio::task::JoinHandle<()>> {
     if profile.deferred.lock().expect("deferred lock").is_some() {
         profile.say(Level::Info, &format!("{device}: left on, a timer's run is waiting"));
-        return;
+        return None;
     }
     let choice = if device == "emulator" { "退出 模拟器" } else { "退出 容器" };
     profile.say(Level::Info, &format!("{device}: stopping it now (完成后: {choice})"));
     let name = name_of(app, profile, &config);
     let (app, profile) = (app.clone(), profile.clone());
-    tokio::spawn(async move {
+    Some(tokio::spawn(async move {
         let result = match device {
             "waydroid" => {
                 let check = profile.clone();
@@ -371,7 +371,7 @@ pub fn close(app: &Arc<App>, profile: &Arc<Profile>, config: Value, device: &'st
             Ok(None) => profile.say(Level::Info, &format!("{device}: stop skipped, a run has started")),
             Err(reason) => profile.say(Level::Error, &format!("{device}: stop failed: {reason}")),
         }
-    });
+    }))
 }
 
 /// `GET /api/containers`: the containers 设置 → 容器 offers, the one in effect, and why docker could not be asked; one

@@ -266,6 +266,7 @@
 
   // 完成后: 退出容器 only with something to stop (DESIGN 9.5).
   const postAction = $derived((void config.gen, config.doc.post_action || "none"));
+  const postPower = $derived((void config.gen, config.doc.post_power || "none"));
   const skipOnError = $derived((void config.gen, config.doc.post_skip_on_error === true));
   const postValues = $derived((void config.gen, postActions(postAction, config.doc.connection && config.doc.connection.preset, runState.container || runState.devicePower)));
 
@@ -407,7 +408,11 @@
       <select class="input" id={postId} value={postAction} onchange={(event) => config.patch({post_action: event.currentTarget.value})}>
         {#each postValues as value (value)}<option {value}>{t(postActionKey(value, runState.system, runState.deviceKind))}</option>{/each}
       </select>
-      <label class="check check-small" title={t("post_action.skip_on_error_help")} hidden={postAction === "none"}><input type="checkbox" checked={skipOnError} onchange={(event) => config.patch({post_skip_on_error: event.currentTarget.checked})} /><span>{t("post_action.skip_on_error")}</span></label>
+      <!-- 睡眠 and 关机 of the computer, after the action above. -->
+      <select class="input" aria-label={t("post_power.label")} title={t("post_power.help")} value={postPower} onchange={(event) => config.patch({post_power: event.currentTarget.value})}>
+        {#each ["none", "sleep", "shutdown"] as value (value)}<option {value}>{t(`post_power.${value}`)}</option>{/each}
+      </select>
+      <label class="check check-small" title={t("post_action.skip_on_error_help")} hidden={postAction === "none" && postPower === "none"}><input type="checkbox" checked={skipOnError} onchange={(event) => config.patch({post_skip_on_error: event.currentTarget.checked})} /><span>{t("post_action.skip_on_error")}</span></label>
     </div>
     <button type="button" class={["btn", "btn-start", !idle && "is-stop"]} disabled={run.state === "stopping" || starting || runState.justEnded} onclick={startOrStop}><span>{t(idle ? "btn.link_start" : run.state === "stopping" ? "state.stopping" : "btn.stop")}</span></button>
   </section>

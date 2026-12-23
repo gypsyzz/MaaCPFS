@@ -38,7 +38,7 @@ pub const SHOT_INTERVAL_SECONDS: (i64, i64) = (1, 60);
 /// The GUI's default list, seeded on first start: type and whether it is ticked.
 pub const DEFAULT_QUEUE: &[(&str, bool)] = &[("StartUp", true), ("Fight", true), ("Recruit", true), ("Infrast", true), ("Mall", true), ("Award", true), ("Roguelike", false), ("Reclamation", false)];
 
-const TOP_KEYS: &[&str] = &["version", "connection", "instance_options", "static_options", "client_type", "post_action", "post_skip_on_error", "timers", "niuza", "updates", "container", "emulator", "window", "playcover", "arps", "run", "recruit_calc", "ui"];
+const TOP_KEYS: &[&str] = &["version", "connection", "instance_options", "static_options", "client_type", "post_action", "post_power", "post_skip_on_error", "timers", "niuza", "updates", "container", "emulator", "window", "playcover", "arps", "run", "recruit_calc", "ui"];
 const SECTIONS: &[(&str, &[&str])] = &[
     ("connection", &["preset", "adb_path", "address", "config", "adb_restart", "adb_hard_restart"]),
     ("instance_options", &["touch_mode", "deployment_with_pause", "adb_lite_enabled", "kill_adb_on_exit"]),
@@ -48,7 +48,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
     ("updates", &["auto", "interval_hours"]),
     ("container", &["name", "start"]),
     ("emulator", &["mumu_extras", "mumu_touch", "mumu_path", "mumu_bridge", "mumu_index", "ld_extras", "ld_path", "ld_index", "program", "args", "wait_seconds"]),
-    ("window", &["screencap", "mouse", "keyboard", "mute"]),
+    ("window", &["screencap", "mouse", "keyboard", "mute", "start", "program", "args", "wait_seconds"]),
     ("playcover", &["screencap"]),
     ("arps", &["power_on", "keep_on", "exit"]),
     ("run", &["script_before", "script_after", "script_on_battle", "script_on_stop", "limit", "limit_minutes", "limit_post_action", "keep_awake", "keep_screen_on"]),
@@ -63,7 +63,7 @@ const LEGACY_VALUES: &[(&str, &str, &[&str])] = &[("connection", "preset", &["Mu
 /// Settings that name programs, their arguments or folders programs are loaded from: only this machine may change them
 /// (SPEC 4.3: commands and paths are never settable from the remote page). `connection.adb_path` could be typed in the
 /// page from the start and still can on Linux and macOS (SPEC 15).
-const OWNER_SETTINGS: &[(&str, &str)] = &[("emulator", "program"), ("emulator", "args"), ("emulator", "mumu_path"), ("emulator", "ld_path"), ("run", "script_before"), ("run", "script_after")];
+const OWNER_SETTINGS: &[(&str, &str)] = &[("emulator", "program"), ("emulator", "args"), ("emulator", "mumu_path"), ("emulator", "ld_path"), ("window", "program"), ("window", "args"), ("run", "script_before"), ("run", "script_after")];
 
 /// The first of those settings two configs differ in, as `section.key`.
 pub fn owner_change(before: &Value, after: &Value, windows: bool) -> Option<String> {
@@ -85,7 +85,9 @@ pub fn default_config() -> Value {
         "static_options": {"gpu_ocr": null, "gpu_backend": "auto"},
         "client_type": "Official",
         "post_action": "none",
-        // 任务出错时跳过: nothing of `post_action` when a task had an error.
+        // 睡眠 or 关机 of the computer, after `post_action`.
+        "post_power": "none",
+        // 任务出错时跳过: nothing of the two when a task had an error.
         "post_skip_on_error": false,
         "timers": {"force": false, "items": timers},
         "niuza": {"selected": "SS@Store@Begin", "selected_battle": "Copilot", "options": {}},
@@ -96,8 +98,8 @@ pub fn default_config() -> Value {
         // that starts the emulator, its arguments and the longest wait for Android (5.3).
         "emulator": {"mumu_extras": false, "mumu_touch": false, "mumu_path": "", "mumu_bridge": false, "mumu_index": 0, "ld_extras": false, "ld_path": "", "ld_index": null, "program": "", "args": "", "wait_seconds": 120},
         // The game's Windows client (preset PC): MaaCore's methods, by default those that work on it (FramePool,
-        // AnchoredTouch, SendMessage).
-        "window": {"screencap": 2, "mouse": 1024, "keyboard": 2, "mute": false},
+        // AnchoredTouch, SendMessage); the program that opens it, its arguments and the longest wait for its window.
+        "window": {"screencap": 2, "mouse": 1024, "keyboard": 2, "mute": false, "start": false, "program": "", "args": "", "wait_seconds": 60},
         "playcover": {"screencap": super::playcover::SCREENCAPS[0]},
         // The connection config ARPS, for real phones: their screen before, during and after a run, as MAA's GUI has it.
         "arps": {"power_on": true, "keep_on": true, "exit": ARPS_EXITS[0]},
@@ -157,6 +159,7 @@ pub fn validate_config(config: &Value) -> ApiResult<()> {
     doc::choice(&top["static_options"]["gpu_backend"], "static_options.gpu_backend", GPU_BACKENDS)?;
     doc::choice(&top["client_type"], "client_type", CLIENT_TYPES)?;
     doc::choice(&top["post_action"], "post_action", POST_ACTIONS)?;
+    doc::choice(&top["post_power"], "post_power", super::power::ACTIONS)?;
     doc::boolean(&top["post_skip_on_error"], "post_skip_on_error")?;
 
     let timers = &top["timers"];
@@ -213,7 +216,15 @@ pub fn validate_config(config: &Value) -> ApiResult<()> {
         }
     }
     doc::choice(&top["playcover"]["screencap"], "playcover.screencap", super::playcover::SCREENCAPS)?;
-    doc::boolean(&top["window"]["mute"], "window.mute")?;
+    for key in ["mute", "start"] {
+        doc::boolean(&top["window"][key], &format!("window.{key}"))?;
+    }
+    for key in ["program", "args"] {
+        doc::string(&top["window"][key], &format!("window.{key}"))?;
+    }
+    if !in_range(&top["window"]["wait_seconds"], (10, 900)) {
+        return Err(ApiError::invalid("window.wait_seconds must be a whole number of seconds from 10 to 900", "window.wait_seconds"));
+    }
     for key in ["power_on", "keep_on"] {
         doc::boolean(&top["arps"][key], &format!("arps.{key}"))?;
     }
@@ -686,11 +697,11 @@ mod tests {
         old["window"] = json!({"screencap": 32, "mouse": 1024, "keyboard": 2});
         assert_eq!(fill_config(&old)["window"], default_config()["window"], "0.1.3's");
         old["connection"]["preset"] = json!("PC");
-        let with_mute = |window: &Value| json!({"screencap": window["screencap"], "mouse": window["mouse"], "keyboard": window["keyboard"], "mute": false});
-        assert_eq!(fill_config(&old)["window"], with_mute(&old["window"]), "chosen by somebody who uses it");
+        let modes = |window: &Value| [window["screencap"].clone(), window["mouse"].clone(), window["keyboard"].clone()];
+        assert_eq!(modes(&fill_config(&old)["window"]), modes(&old["window"]), "chosen by somebody who uses it");
         old["connection"]["preset"] = json!("ADB");
         old["window"]["keyboard"] = json!(4);
-        assert_eq!(fill_config(&old)["window"], with_mute(&old["window"]), "not those defaults");
+        assert_eq!(modes(&fill_config(&old)["window"]), modes(&old["window"]), "not those defaults");
     }
 
     #[test]

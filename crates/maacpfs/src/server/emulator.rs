@@ -383,6 +383,39 @@ pub fn game_window(config: &Value) -> Result<u64, String> {
     system::windows_titled(title).first().copied().ok_or_else(|| format!("the game's window \"{title}\" is not open"))
 }
 
+/// Whether a run may open the game's Windows client (启动设置, PC 客户端连接失败时尝试启动客户端): switched on, with its program.
+fn client_program(config: &Value) -> Option<&str> {
+    let settings = &config["window"];
+    settings["program"].as_str().map(str::trim).filter(|program| !program.is_empty() && settings["start"] == true)
+}
+
+/// Before a run on the game's Windows client: when its window is not there, its program is started and the window waited
+/// for. MAA's GUI waits its seconds to the end; here they are the most it may take.
+pub async fn prepare_client(profile: &super::profile::Profile, config: &Value) -> Result<(), super::container::Failure> {
+    use super::{container::Failure, container::until, log::Level};
+    let title = game_window_title(config["client_type"].as_str().unwrap_or("Official"));
+    let there = || !system::windows_titled(title).is_empty();
+    // Without administrator rights the run cannot attach to it anyway; `game_window` says so.
+    let Some(program) = client_program(config).filter(|_| system::elevated() && !there()).map(str::to_owned) else { return Ok(()) };
+    let arguments = config["window"]["args"].as_str().unwrap_or_default().trim().to_owned();
+    profile.say(Level::Info, format!("PC client: not open; starting {program} {arguments}").trim_end());
+    let starting = program.clone();
+    let started = until(profile, tokio::task::spawn_blocking(move || system::start(Path::new(&starting), &arguments))).await?;
+    started.map_err(std::io::Error::other).and_then(|started| started).map_err(|error| Failure::Failed(format!("cannot start {program}: {error}")))?;
+    let wait = config["window"]["wait_seconds"].as_u64().unwrap_or(60);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(wait);
+    while !there() {
+        if std::time::Instant::now() >= deadline {
+            return Err(Failure::Failed(format!("its window did not open within {wait} s")));
+        }
+        until(profile, tokio::time::sleep(std::time::Duration::from_secs(1))).await?;
+    }
+    // The window is there before the game draws anything in it.
+    until(profile, tokio::time::sleep(std::time::Duration::from_secs(5))).await?;
+    profile.say(Level::Info, "PC client: open");
+    Ok(())
+}
+
 /// The connection test's steps for the game's Windows client.
 pub fn window_test(config: &Value) -> Value {
     let title = game_window_title(config["client_type"].as_str().unwrap_or("Official"));
@@ -920,6 +953,15 @@ mod tests {
             assert_eq!(game_window(&json!({})), Err("the game's Windows client works only on Windows".to_owned()));
             assert_eq!(window_test(&json!({}))["ok"], false);
         }
+    }
+
+    #[test]
+    fn the_client_is_opened_only_when_asked_to() {
+        let config = |start: bool, program: &str| json!({"window": {"start": start, "program": program}});
+        assert_eq!(client_program(&config(true, " C:\\game.lnk ")), Some("C:\\game.lnk"));
+        assert_eq!(client_program(&config(false, "C:\\game.lnk")), None);
+        assert_eq!(client_program(&config(true, " ")), None);
+        assert_eq!(client_program(&json!({})), None);
     }
 
     #[test]

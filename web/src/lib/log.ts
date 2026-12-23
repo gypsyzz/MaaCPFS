@@ -51,6 +51,7 @@ export class LogStore {
   onPermits: Handler = null;
   onToolbox: Handler = null;
   onSetupHint: Handler = null;
+  onPower: Handler = null;
   onWebui: Handler = null;
   onVersions: Handler = null;
 
@@ -97,6 +98,8 @@ export class LogStore {
     source.addEventListener("toolbox", () => this.onToolbox && this.onToolbox());
     // The first-visit hint has ended: a device has answered, or it was dismissed on another page (DESIGN 11).
     source.addEventListener("setup_hint", () => this.onSetupHint && this.onSetupHint());
+    // 睡眠 or 关机 is about to follow a list, or no longer.
+    source.addEventListener("power", () => this.onPower && this.onPower());
     // The label of the top row may have changed: a new release, a failed automatic MAA update (DESIGN 13, 10).
     source.addEventListener("webui", () => this.onWebui && this.onWebui());
     // The MAA installation has changed (an update here or for another profile): versions to load again (DESIGN 10).

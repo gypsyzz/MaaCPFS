@@ -25,6 +25,7 @@ pub mod niuza;
 pub mod options;
 pub mod page;
 pub mod playcover;
+pub mod power;
 pub mod profile;
 pub mod release;
 pub mod render;

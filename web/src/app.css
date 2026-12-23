@@ -2676,6 +2676,29 @@ pre.webui-log {
   white-space: nowrap;
 }
 
+/* 睡眠 or 关机 is about to follow a list ------------------------------------------------------------------------------ */
+.power-notice {
+  position: fixed;
+  z-index: 60;
+  top: 56px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  padding: 10px 14px;
+  border: 1px solid var(--warn-line);
+  border-radius: var(--radius);
+  background: var(--warn-soft);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 25%);
+  transform: translateX(-50%);
+}
+
+.power-notice > .icon {
+  color: var(--warn);
+}
+
 /* Dialogs and toasts -------------------------------------------------------------------------------------------------- */
 
 .dialog {

@@ -1,6 +1,6 @@
 //! What a run makes of the list's tasks for the day it runs on, as MAA's GUI does when it hands them to MaaCore: the
-//! first open one of 理智作战's 候选关卡, 理智药 that expires this week near the end of an event, and 信用收支's
-//! 一日只执行一次. The settings for it are `local` fields of the forms (`render::sent_params`): MaaCore never sees them.
+//! first open one of 理智作战's 候选关卡, 当前/上次 in place of an event stage that is over, 理智药 that expires this week near
+//! the end of an event, and 信用收支's 一日只执行一次 and its OF-1. The settings for it are `local` fields of the forms (`render::sent_params`): MaaCore never sees them.
 
 use std::sync::Arc;
 
@@ -20,6 +20,8 @@ use super::{
 pub const CANDIDATES: &str = "candidate_stages";
 /// 理智作战: 活动结束前 48H 吃当周过期理智药.
 pub const EVENT_END: &str = "event_end_medicine";
+/// 理智作战: 过期活动关卡重置为, `current` (当前/上次) or `keep`.
+pub const EXPIRED: &str = "expired_stage";
 /// 信用收支, by the param it switches off: the setting, its default (the GUI's), what is written in the log, and the
 /// steps of MaaCore that say it was done.
 const ONCE: [(&str, &str, bool, &str, &[&str]); 2] = [("visit_friends", "visit_friends_once_a_day", false, "friends have been visited", &["VisitLimited", "VisitNextBlack"]), ("credit_fight", "credit_fight_once_a_day", true, "OF-1 has been fought", &["StageDrops-Stars-3"])];
@@ -53,6 +55,27 @@ fn is_open(stage: &str, stages: &Value) -> bool {
     }
 }
 
+/// Whether `stage` belongs to an event that has ended: a code of an event, or an `SSReopen-XX`, that is no longer listed.
+/// Without MAA's activity data nobody can tell. The GUI resets such a stage in its settings; here the setting stays.
+fn is_over(stage: &str, stages: &Value) -> bool {
+    let code = options::stage_code(stage);
+    if stages["activity"] != true || !(is_event_code(code) || stage.starts_with("SSReopen-")) {
+        return false;
+    }
+    let listed = |entry: &Value| entry["value"] == stage || entry["value"] == code || (entry["kind"] == "permanent" && is_event_code(code) && entry["value"].as_str().is_some_and(|value| is_event_code(value) && value[..3] == code[..3]));
+    !stages["options"].as_array().into_iter().flatten().any(listed)
+}
+
+/// The stage alone, without 候选关卡, whose event is over and that is to become 当前/上次.
+fn resets(task: &Value, stages: &Value) -> bool {
+    task["params"][EXPIRED] == "current" && candidates(task).is_empty() && is_over(task["params"]["stage"].as_str().unwrap_or_default().trim(), stages)
+}
+
+/// Whether this task of the list fights 当前/上次.
+fn fights_current(task: &Value, stages: &Value) -> bool {
+    task["type"] == "Fight" && task["enabled"] == true && !task["weekdays"].as_array().is_some_and(Vec::is_empty) && (task["params"]["stage"].as_str().unwrap_or_default().trim().is_empty() || resets(task, stages))
+}
+
 /// 理智作战 for today: its stage and the expiring 理智药. The lines for the log, or why it has nothing to fight.
 fn fight(task: &mut Value, stages: &Value, now: Timestamp) -> Result<Vec<String>, String> {
     let label = task_label(task);
@@ -68,6 +91,9 @@ fn fight(task: &mut Value, stages: &Value, now: Timestamp) -> Result<Vec<String>
             lines.push(format!("{label}: {} is not open today; {chosen} instead", plan[0]));
         }
         task["params"]["stage"] = json!(chosen);
+    } else if resets(task, stages) {
+        lines.push(format!("{label}: the event of {} is over; the current or last stage instead", plan[0]));
+        task["params"]["stage"] = json!("");
     }
     if watches_event(task) {
         let stage = task["params"]["stage"].as_str().unwrap_or_default();
@@ -90,8 +116,9 @@ fn fight(task: &mut Value, stages: &Value, now: Timestamp) -> Result<Vec<String>
     Ok(lines)
 }
 
-/// 信用收支 for today: what it does once a day and has done is switched off for this run.
-fn mall(task: &mut Value, done: &Value, today: &str) -> Vec<String> {
+/// 信用收支 for today: what it does once a day and has done is switched off for this run; and OF-1 when a 理智作战 of the list
+/// (`current`: its name) fights 当前/上次, which would be OF-1 from then on, as MAA's GUI does.
+fn mall(task: &mut Value, done: &Value, today: &str, current: Option<&str>) -> Vec<String> {
     let label = task_label(task);
     let id = task["id"].as_str().unwrap_or_default().to_owned();
     let mut lines = Vec::new();
@@ -102,10 +129,14 @@ fn mall(task: &mut Value, done: &Value, today: &str) -> Vec<String> {
             lines.push(format!("{label}: {what} already today; left out"));
         }
     }
+    if let Some(current) = current.filter(|_| task["params"]["credit_fight"] == true) {
+        task["params"]["credit_fight"] = json!(false);
+        lines.push(format!("{label}: {current} fights the current or last stage; OF-1 left out"));
+    }
     lines
 }
 
-/// The stage list a run needs to choose from; asked for only when a task has candidates or watches an event's end.
+/// The stage list a run needs to choose from; asked for only when a task has candidates or looks at an event's end.
 async fn stage_list(app: &Arc<App>, client_type: &str, now: Timestamp) -> ApiResult<Value> {
     let (app, client) = (app.clone(), client_type.to_owned());
     tokio::task::spawn_blocking(move || {
@@ -124,12 +155,16 @@ pub struct Adjusted {
     pub left_out: Vec<String>,
 }
 
-pub async fn adjust(app: &Arc<App>, profile: &Profile, tasks: Vec<Value>, client_type: &str) -> ApiResult<Adjusted> {
+/// `all`: the whole list as it is stored, which 信用收支 looks at.
+pub async fn adjust(app: &Arc<App>, profile: &Profile, tasks: Vec<Value>, all: &[Value], client_type: &str) -> ApiResult<Adjusted> {
     let now = Timestamp::now();
-    let wanted = tasks.iter().any(|task| task["type"] == "Fight" && (!candidates(task).is_empty() || watches_event(task)));
+    let mall_fights = tasks.iter().any(|task| task["type"] == "Mall" && task["params"]["credit_fight"] == true);
+    let asks = |task: &Value| task["type"] == "Fight" && (!candidates(task).is_empty() || watches_event(task) || task["params"][EXPIRED] == "current");
+    let wanted = tasks.iter().any(asks) || (mall_fights && all.iter().any(asks));
     let stages = if wanted { stage_list(app, client_type, now).await? } else { Value::Null };
     let today = game_day(now, client_type).to_string();
     let done = profile.state.lock().expect("state lock").get(DONE).clone();
+    let current = all.iter().find(|task| fights_current(task, &stages)).map(task_label);
     let mut adjusted = Adjusted { tasks: Vec::new(), lines: Vec::new(), left_out: Vec::new() };
     for mut task in tasks {
         match task["type"].as_str() {
@@ -140,7 +175,7 @@ pub async fn adjust(app: &Arc<App>, profile: &Profile, tasks: Vec<Value>, client
                     continue;
                 }
             },
-            Some("Mall") => adjusted.lines.extend(mall(&mut task, &done, &today)),
+            Some("Mall") => adjusted.lines.extend(mall(&mut task, &done, &today, current.as_deref())),
             _ => {}
         }
         adjusted.tasks.push(task);
@@ -204,6 +239,38 @@ mod tests {
     }
 
     #[test]
+    fn the_stage_of_an_event_that_is_over() {
+        let now: Timestamp = "2026-12-23T04:00:00Z".parse().unwrap();
+        let run = |stage: &str, reset: &str, more: Value| {
+            let mut task = json!({"type": "Fight", "name": "作战", "params": {"stage": stage, "expired_stage": reset, "candidate_stages": more}});
+            let lines = fight(&mut task, &stages(3), now);
+            (task["params"]["stage"].as_str().unwrap().to_owned(), lines)
+        };
+        assert_eq!(run("AD-7", "current", json!([])), (String::new(), Ok(vec!["作战: the event of AD-7 is over; the current or last stage instead".into()])));
+        assert_eq!(run("SSReopen-AD", "current", json!([])).0, "");
+        assert_eq!(run("AD-7", "keep", json!([])).0, "AD-7");
+        for stage in ["UR-5", "XX-3", "CE-6", "CE-5", "4-10", "Annihilation", "H10-1-HARD"] {
+            assert_eq!(run(stage, "current", json!([])), (stage.into(), Ok(vec![])), "running, not begun, closed today, no event at all");
+        }
+        assert_eq!(run("AD-7", "current", json!(["1-7"])).0, "1-7", "候选关卡 come first");
+        let mut unknown = stages(3);
+        unknown["activity"] = json!(false);
+        assert!(!is_over("AD-7", &unknown));
+
+        // OF-1 of 信用收支 would become the last stage.
+        let fights = |task: Value| fights_current(&task, &stages(3));
+        assert!(fights(json!({"type": "Fight", "enabled": true, "weekdays": [2], "params": {"stage": ""}})), "whatever the day");
+        assert!(fights(json!({"type": "Fight", "enabled": true, "params": {"stage": "AD-7", "expired_stage": "current"}})));
+        assert!(!fights(json!({"type": "Fight", "enabled": true, "params": {"stage": "AD-7"}})));
+        assert!(!fights(json!({"type": "Fight", "enabled": false, "params": {"stage": ""}})));
+        assert!(!fights(json!({"type": "Fight", "enabled": true, "weekdays": [], "params": {"stage": ""}})));
+        let mut store = json!({"id": "m", "type": "Mall", "name": "", "params": {"credit_fight": true}});
+        assert_eq!(mall(&mut store, &json!({}), "2026-12-23", Some("作战")), ["Mall: 作战 fights the current or last stage; OF-1 left out"]);
+        assert_eq!(store["params"]["credit_fight"], false);
+        assert!(mall(&mut store, &json!({}), "2026-12-23", Some("作战")).is_empty(), "not ticked: nothing to say");
+    }
+
+    #[test]
     fn the_weeks_medicine_at_the_end_of_an_event() {
         let run = |now: &str, weekday: i64, on: bool, before: i64| {
             let mut task = json!({"type": "Fight", "name": "", "params": {"stage": "UR-5", "event_end_medicine": on, "medicine_expire_days": before}});
@@ -225,7 +292,7 @@ mod tests {
         let done = json!({"a": {"visit_friends": "2026-12-23", "credit_fight": "2026-12-23"}});
         let run = |params: Value, id: &str, today: &str| {
             let mut task = json!({"id": id, "type": "Mall", "name": "", "params": params});
-            let lines = mall(&mut task, &done, today).len();
+            let lines = mall(&mut task, &done, today, None).len();
             (task["params"]["visit_friends"] == true, task["params"]["credit_fight"] == true, lines)
         };
         let both = json!({"visit_friends": true, "credit_fight": true});

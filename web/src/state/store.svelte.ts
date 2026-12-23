@@ -486,6 +486,7 @@ class RunStore extends Emitter {
   lastAutoUpdate = $state.raw<{at: string; ok: boolean; log_seq: number | null} | null>(null);
   enabled = $state(true); // the timer switch (DESIGN 12.4)
   setupHint = $state(false); // the first-visit hint of 一键长草 (DESIGN 11)
+  power: {action: string; until: number} | null = $state.raw(null); // 睡眠 or 关机 about to follow a list
   // While there is a device container in effect (chosen under 设置 → 容器, else the server's default): its planned stop.
   container = $state.raw<{configured: boolean; available?: boolean} | null>(null);
   containerAvailable = $state(false); // docker is there to choose one under 设置 → 容器 (DESIGN 9.2)
@@ -548,6 +549,7 @@ class RunStore extends Emitter {
     this.screenRecording = doc.capabilities && typeof doc.capabilities.screen_recording === "boolean" ? doc.capabilities.screen_recording : null;
     this.devicePower = Boolean(doc.capabilities && doc.capabilities.device_power);
     this.setupHint = doc.setup_hint === true;
+    if ("power" in doc) this.power = doc.power && typeof doc.power.seconds === "number" ? {action: doc.power.action, until: Date.now() + doc.power.seconds * 1000} : null;
     if (!this.streamConnected) this.setRun(doc.run);
     this.emit("state", doc);
   }

@@ -12,7 +12,8 @@
     "medicine_expire_days": 0,
     "stone": 0,
     "series": 0,
-    "DrGrandet": false
+    "DrGrandet": false,
+    "expired_stage": "current"
   },
   "fields": [
     {
@@ -300,6 +301,38 @@
       "tab": "advanced",
       "default": false,
       "omit": "default",
+      "local": true
+    },
+    {
+      "key": "expired_stage",
+      "kind": "enum",
+      "label": {
+        "zh": "过期活动关卡重置为",
+        "en": "Closed stage is reset to"
+      },
+      "help": {
+        "zh": "「关卡指定」是已结束活动的关卡时，改打当前/上次关卡；关卡设置本身不会改变。填写候选关卡后不生效。",
+        "en": "When the stage belongs to an event that has ended, the current or last stage is fought instead; the setting itself stays. Without effect when there are candidates."
+      },
+      "tab": "advanced",
+      "default": "keep",
+      "omit": "default",
+      "options": [
+        {
+          "value": "current",
+          "label": {
+            "zh": "当前/上次",
+            "en": "Current/Last"
+          }
+        },
+        {
+          "value": "keep",
+          "label": {
+            "zh": "不切换",
+            "en": "Don't switch"
+          }
+        }
+      ],
       "local": true
     },
     {

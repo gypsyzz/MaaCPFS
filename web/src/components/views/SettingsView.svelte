@@ -7,7 +7,7 @@
   // config is taken (a `reload`), never while the reader types.
   import {onMount, tick, untrack} from "svelte";
   import {errorText, get, post} from "../../lib/api";
-  import {PLAYCOVER_SCREENCAPS, WINDOW_METHODS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, emulatorPatch, extrasKind, gpuBackends, hasContainerSection, hasEmulatorSection, onThisMachine, presetChoices, presetHelpKey, recordingNoteKey, touchModes} from "../../lib/device";
+  import {PLAYCOVER_SCREENCAPS, WINDOW_METHODS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, emulatorPatch, extrasKind, gpuBackends, hasContainerSection, hasStartupSection, onThisMachine, presetChoices, presetHelpKey, recordingNoteKey, touchModes} from "../../lib/device";
   import {SHOT_SECONDS} from "../../lib/shot";
   import {formatTime, lang, setLang, t} from "../../lib/i18n.svelte";
   import {nextId} from "../../lib/ids";
@@ -428,7 +428,7 @@
   let resizer: ResizeObserver | null = null;
 
   const showsContainer = $derived(hasContainerSection(runState.system, runState.container, runState.containerAvailable));
-  const showsStartup = $derived(hasEmulatorSection(runState.system, preset));
+  const showsStartup = $derived(hasStartupSection(runState.system, preset));
   // On a Mac an emulator is an app: other words for its path and arguments.
   const forMac = $derived(runState.system === "macos" ? "_macos" : "");
 
@@ -818,16 +818,29 @@
         {#if showsStartup}
           <!-- 设置 → 启动设置 (SPEC 5.3), as in MAA's GUI: the emulator's program, started when the device does not answer. 完成后 on 一键长草 closes it. -->
           <Section key="emulator">
-            <Row path="emulator.program" labelKey="settings.emulator.program" helpKey={owner ? `settings.emulator.program_help${forMac}` : LOCAL_ONLY} error={errors["emulator.program"]}>
-              {#snippet children(id)}{@render text("emulator.program", id, `settings.emulator.program_placeholder${forMac}`, !owner)}{/snippet}
-            </Row>
-            <Row path="emulator.args" labelKey="settings.emulator.args" error={errors["emulator.args"]}>
-              {#snippet children(id)}{@render text("emulator.args", id, forMac ? undefined : "settings.emulator.args_placeholder", !owner)}{/snippet}
-            </Row>
-            <Row path="emulator.wait_seconds" labelKey="settings.emulator.wait" helpKey="settings.emulator.wait_help" error={errors["emulator.wait_seconds"]}>
-              {#snippet children(id)}<input type="number" class="input input-number" {id} min="10" max="900" step="1" value={String(value("emulator.wait_seconds") ?? 120)} inputmode="numeric" oninput={wholeInput("emulator.wait_seconds", 10, 900)} />{/snippet}
-            </Row>
-            <Check path="container.start" labelKey="settings.emulator.start" helpKey="settings.emulator.start_help" checked={value("container.start") === true} disabled={!emulatorSet} error={errors["container.start"]} onchange={(checked) => set("container.start", checked)} />
+            {#if preset === "PC"}
+              {@render box("window.start", "settings.window.start_help")}
+              <Row path="window.program" labelKey="settings.window.program" helpKey={owner ? "settings.window.program_help" : LOCAL_ONLY} error={errors["window.program"]}>
+                {#snippet children(id)}{@render text("window.program", id, "settings.window.program_placeholder", !owner)}{/snippet}
+              </Row>
+              <Row path="window.args" labelKey="settings.emulator.args" error={errors["window.args"]}>
+                {#snippet children(id)}{@render text("window.args", id, undefined, !owner)}{/snippet}
+              </Row>
+              <Row path="window.wait_seconds" labelKey="settings.window.wait" helpKey="settings.window.wait_help" error={errors["window.wait_seconds"]}>
+                {#snippet children(id)}<input type="number" class="input input-number" {id} min="10" max="900" step="1" value={String(value("window.wait_seconds") ?? 60)} inputmode="numeric" oninput={wholeInput("window.wait_seconds", 10, 900)} />{/snippet}
+              </Row>
+            {:else}
+              <Row path="emulator.program" labelKey="settings.emulator.program" helpKey={owner ? `settings.emulator.program_help${forMac}` : LOCAL_ONLY} error={errors["emulator.program"]}>
+                {#snippet children(id)}{@render text("emulator.program", id, `settings.emulator.program_placeholder${forMac}`, !owner)}{/snippet}
+              </Row>
+              <Row path="emulator.args" labelKey="settings.emulator.args" error={errors["emulator.args"]}>
+                {#snippet children(id)}{@render text("emulator.args", id, forMac ? undefined : "settings.emulator.args_placeholder", !owner)}{/snippet}
+              </Row>
+              <Row path="emulator.wait_seconds" labelKey="settings.emulator.wait" helpKey="settings.emulator.wait_help" error={errors["emulator.wait_seconds"]}>
+                {#snippet children(id)}<input type="number" class="input input-number" {id} min="10" max="900" step="1" value={String(value("emulator.wait_seconds") ?? 120)} inputmode="numeric" oninput={wholeInput("emulator.wait_seconds", 10, 900)} />{/snippet}
+              </Row>
+              <Check path="container.start" labelKey="settings.emulator.start" helpKey="settings.emulator.start_help" checked={value("container.start") === true} disabled={!emulatorSet} error={errors["container.start"]} onchange={(checked) => set("container.start", checked)} />
+            {/if}
           </Section>
         {/if}
 

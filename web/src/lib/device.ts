@@ -52,9 +52,10 @@ export function recordingNoteKey(allowed: boolean | null, screencap: string, own
   return owner ? "settings.playcover.not_allowed" : "settings.playcover.not_allowed_elsewhere";
 }
 
-// Whether 设置 → 启动设置 is there: for an emulator of this computer, on Windows and on a Mac (SPEC 5.3).
-export function hasEmulatorSection(system: string, preset: string) {
-  return (system === "windows" || system === "macos") && preset !== "PC" && preset !== "PlayCover";
+// Whether 设置 → 启动设置 is there: for an emulator of this computer, on Windows and on a Mac (SPEC 5.3), and for the game's
+// Windows client, on Windows.
+export function hasStartupSection(system: string, preset: string) {
+  return system === "windows" || (system === "macos" && preset !== "PC" && preset !== "PlayCover");
 }
 
 // Whether 设置 → 容器 is there (DESIGN 9.2): with a container in effect, or docker to choose one; on Linux only (the user's

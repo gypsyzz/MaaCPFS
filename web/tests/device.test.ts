@@ -4,7 +4,7 @@
 import assert from "./assert";
 import {test} from "vitest";
 
-import {CONTAINER_PROBLEMS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, containerChoices, emulatorPatch, extrasKind, gpuBackends, hasContainerSection, hasEmulatorSection, onThisMachine, postActionKey, postActions, presetChoices, presetHelpKey, recordingNoteKey, touchModes} from "../src/lib/device";
+import {CONTAINER_PROBLEMS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, containerChoices, emulatorPatch, extrasKind, gpuBackends, hasContainerSection, hasStartupSection, onThisMachine, postActionKey, postActions, presetChoices, presetHelpKey, recordingNoteKey, touchModes} from "../src/lib/device";
 
 test("with the preset Waydroid the page says that the address may stay empty", () => {
   assert.equal(addressPlaceholderKey("ADB"), "settings.connection.address_placeholder");
@@ -104,7 +104,7 @@ test("the presets per system: Waydroid on Linux, the game's Windows client on Wi
   assert.equal(presetHelpKey("ADB", "macos"), "settings.connection.preset_help_macos");
   assert.equal(presetHelpKey("PlayCover", "macos"), "settings.connection.preset_help_playcover");
   assert.equal(addressPlaceholderKey("PlayCover"), "settings.connection.address_placeholder_playcover");
-  assert.deepEqual([["windows", "ADB"], ["macos", "ADB"], ["macos", "PlayCover"], ["windows", "PC"], ["linux", "ADB"]].map(([system, preset]) => hasEmulatorSection(system, preset)), [true, true, false, false, false]);
+  assert.deepEqual([["windows", "ADB"], ["macos", "ADB"], ["macos", "PlayCover"], ["windows", "PC"], ["linux", "ADB"]].map(([system, preset]) => hasStartupSection(system, preset)), [true, true, false, true, false]);
 });
 
 test("PlayCover's screen capture without the permission of macOS", () => {

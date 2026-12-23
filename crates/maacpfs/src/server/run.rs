@@ -15,7 +15,7 @@ use super::{
     generated,
     install::{self, Held},
     log::Level,
-    playcover,
+    playcover, power,
     profile::{Profile, RunInfo},
     render::{self, ProfileFolders},
     resource::{self, ItemTable},
@@ -125,6 +125,8 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, mut start: 
         let lock = app.install.share()?;
         *active = Some(Active { engine: None, stop_requested: false, by_hand: false, _lock: lock });
     }
+    // Whatever starts, the computer is needed.
+    power::cancel(app);
     profile.set_state(|run| {
         *run = RunInfo { state: "starting", kind: Some(start.kind), label: start.label.clone(), started_at: Some(now_iso()), ..RunInfo::default() };
     });
@@ -173,6 +175,7 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, mut start: 
                 let name = container::name_of(&app, &profile, &config);
                 container::prepare(&app, &profile, &config, &name).await.map(|_| ())
             }
+            _ if config["connection"]["preset"] == "PC" && starts => emulator::prepare_client(&profile, &config).await,
             // The game under PlayCover is the device: open, or opened when the list starts it.
             _ if playcover::chosen(&config) => {
                 let restart = start.tasks.first().is_some_and(|task| task.kind == "CloseDown" && task.id == "restart");
@@ -184,6 +187,7 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, mut start: 
         };
         let what = match device {
             _ if playcover::chosen(&config) => ("the game", "PlayCover"),
+            _ if config["connection"]["preset"] == "PC" => ("the PC client", "PC client"),
             Some("waydroid") => ("Waydroid", "waydroid"),
             Some("emulator") => ("the emulator", "emulator"),
             _ => ("the device's container", "container"),
@@ -582,21 +586,31 @@ async fn finish(app: &Arc<App>, profile: &Arc<Profile>, end: End) {
         let (config, profile) = (config.clone(), profile.clone());
         tokio::spawn(async move { script::run(&profile, &config, When::After).await });
     }
-    // 完成后: none of it after a task's error, when the user has ticked 任务出错时跳过; after the time limit only when ticked.
-    let wanted = kind == "queue" && config["post_action"] != "none" && code.is_some() && !stopped && limited != Some(false);
-    if wanted && limited.is_none() && code != Some(0) && config["post_skip_on_error"] == true {
+    // 完成后 on 一键长草: only after the whole list (Link Start! or a timer), never after 单次运行, 牛杂 or 自动战斗 (the user's
+    // choice, 2026-12-22). And only when MaaCore ended by itself or by the time limit, whatever its exit code: after 停止 or
+    // a forced timer the device stays on, as with MAA's GUI. After the time limit only when that is ticked.
+    let ended = kind == "queue" && code.is_some() && !stopped && limited != Some(false);
+    let power = power::chosen(&config);
+    if !ended || (config["post_action"] == "none" && power.is_none()) {
+        return;
+    }
+    // None of it after a task's error, when the user has ticked 任务出错时跳过.
+    if limited.is_none() && code != Some(0) && config["post_skip_on_error"] == true {
         profile.say(Level::Warn, "完成后: skipped, the run had an error");
         return;
     }
-    if wanted && render::after(&config, false).is_some_and(|after| after.home) {
+    if render::after(&config, false).is_some_and(|after| after.home) {
         profile.say(Level::Info, "完成后: back to the home screen");
     }
-    let Some(device) = container::device_of(app, profile, &config) else { return };
-    // 完成后 on 一键长草: only after the whole list (Link Start! or a timer), never after 单次运行, 牛杂 or 自动战斗 (the user's
-    // choice, 2026-12-22). And only when MaaCore ended by itself or by the time limit, whatever its exit code: after 停止 or
-    // a forced timer the device stays on, as with MAA's GUI.
-    if wanted && config["post_action"] == "exit_container" {
-        container::close(app, profile, config, device);
+    let closing = container::device_of(app, profile, &config).filter(|_| config["post_action"] == "exit_container").and_then(|device| container::close(app, profile, config, device));
+    if let Some(action) = power {
+        let (app, profile) = (app.clone(), profile.clone());
+        tokio::spawn(async move {
+            if let Some(closing) = closing {
+                let _ = closing.await;
+            }
+            power::after_list(&app, &profile, action).await;
+        });
     }
 }
 

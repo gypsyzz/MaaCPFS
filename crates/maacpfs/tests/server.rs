@@ -58,6 +58,8 @@ fn start_custom(activity_url: &str, copilot_url: &str, change: impl FnOnce(&mut 
     let mut settings = ServerSettings { host: "127.0.0.1".into(), port, activity_url: activity_url.into(), copilot_url: copilot_url.into(), stage_table_urls: vec![format!("{copilot_url}/stage_table.json")], ..ServerSettings::default() };
     // Never the real servers: a test that updates gives its stand-in.
     settings.update_sources = maacpfs::server::update::Sources { maa_api: "http://127.0.0.1:9/maa-api".into(), github_api: "http://127.0.0.1:9/github".into(), resource_zip: "http://127.0.0.1:9/main.zip".into(), resource_version: "http://127.0.0.1:9/version.json".into(), ..Default::default() };
+    // Nor this computer: 睡眠 and 关机 only with a stand-in of the test's own.
+    settings.power_program = Some("/nonexistent/power".into());
     change(&mut settings);
     // Small shells of the page, so the tests do not depend on a build of web/.
     let web = data.path().join("web");
@@ -432,6 +434,77 @@ fn the_list_of_the_day() {
     assert!(server.log_texts(&slug).contains(&"warn 完成后: skipped, the run had an error".to_owned()));
     run(json!({"post_skip_on_error": false}));
     assert_eq!(calls().matches("back_to_home").count(), 1, "not ticked: whatever happened");
+}
+
+/// 完成后: 睡眠 and 关机, with a program of the test's own in the place of the system's.
+#[cfg(unix)]
+#[test]
+fn the_computer_after_the_list() {
+    use std::os::unix::fs::PermissionsExt;
+    let folder = tempfile::tempdir().unwrap();
+    let (program, said) = (folder.path().join("power"), folder.path().join("said"));
+    std::fs::write(&program, format!("#!/bin/sh\necho \"$*\" >> '{}'\n", said.display())).unwrap();
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let server = start_custom("http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| {
+        settings.power_program = Some(program.display().to_string());
+        settings.power_wait = Duration::from_secs(2);
+    });
+    let (slug, other) = (server.add("张三"), server.add("李四"));
+    server.install_fake();
+    let heard = || std::fs::read_to_string(&said).unwrap_or_default().lines().map(str::to_owned).collect::<Vec<_>>();
+    let power = |slug: &str| server.get(&format!("/{slug}/api/state")).body["power"].clone();
+    let queue = |slug: &str, tasks: Value| {
+        server.set_list(slug, tasks);
+        let started = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"}));
+        assert_eq!(started.status, 200, "{}", started.body);
+    };
+    let quick = json!([{"type": "Award", "params": {}}]);
+    let pending = |slug: &str| {
+        let until = Instant::now() + Duration::from_secs(10);
+        while power(slug).is_null() {
+            assert!(Instant::now() < until, "{:?}", server.log_texts(slug));
+            std::thread::sleep(Duration::from_millis(30));
+        }
+    };
+    assert_eq!(server.set_config(&slug, json!({"post_power": "nap"})).body["field"], "post_power");
+    assert_eq!(server.set_config(&slug, json!({"post_power": "sleep"})).status, 200);
+
+    // It shows on every account's page, and 取消 works from there.
+    queue(&slug, quick.clone());
+    pending(&slug);
+    assert_eq!(power(&other)["action"], "sleep");
+    assert_eq!(server.send("POST", &format!("/{other}/api/power/cancel"), json!({})).status, 200);
+    std::thread::sleep(Duration::from_millis(2300));
+    assert!(heard().is_empty() && power(&slug).is_null());
+    assert_eq!(server.send("POST", &format!("/{slug}/api/power/cancel"), json!({})).status, 409);
+
+    // A run that starts cancels it as well; one that goes on elsewhere keeps the computer on.
+    queue(&slug, quick.clone());
+    pending(&slug);
+    queue(&other, json!([{"type": "Award", "params": {"sleep_ms": 30000}}]));
+    std::thread::sleep(Duration::from_millis(2300));
+    assert!(heard().is_empty() && power(&slug).is_null());
+    queue(&slug, quick.clone());
+    server.wait_for(&slug, "idle");
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(power(&slug).is_null());
+    assert!(server.log_texts(&slug).contains(&"info the computer stays on, others are running: 李四".to_owned()), "{:?}", server.log_texts(&slug));
+    server.send("POST", &format!("/{other}/api/stop"), json!({}));
+    server.wait_for(&other, "idle");
+
+    // Not after a task's error when that is ticked, nor after 单次运行; else it happens, once.
+    server.set_config(&slug, json!({"post_skip_on_error": true, "post_power": "shutdown"}));
+    queue(&slug, json!([{"type": "Award", "params": {"error": true}}]));
+    server.wait_for(&slug, "idle");
+    let list = server.set_list(&slug, quick);
+    server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": list["tasks"][0]["id"]}));
+    server.wait_for(&slug, "idle");
+    std::thread::sleep(Duration::from_millis(400));
+    assert!(power(&slug).is_null());
+    server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"}));
+    pending(&slug);
+    std::thread::sleep(Duration::from_millis(2600));
+    assert_eq!(heard(), ["shutdown"]);
 }
 
 /// 设置 → 运行: the scripts around a run and what is tried when the device does not answer, with an adb of the test's own.

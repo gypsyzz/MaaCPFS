@@ -456,7 +456,8 @@
      "medicine_expire_days": 0,
      "stone": 0,
      "series": 0,
-     "DrGrandet": false
+     "DrGrandet": false,
+     "expired_stage": "current"
     },
     "fields": [
      {
@@ -744,6 +745,38 @@
       "tab": "advanced",
       "default": false,
       "omit": "default",
+      "local": true
+     },
+     {
+      "key": "expired_stage",
+      "kind": "enum",
+      "label": {
+       "zh": "过期活动关卡重置为",
+       "en": "Closed stage is reset to"
+      },
+      "help": {
+       "zh": "「关卡指定」是已结束活动的关卡时，改打当前/上次关卡；关卡设置本身不会改变。填写候选关卡后不生效。",
+       "en": "When the stage belongs to an event that has ended, the current or last stage is fought instead; the setting itself stays. Without effect when there are candidates."
+      },
+      "tab": "advanced",
+      "default": "keep",
+      "omit": "default",
+      "options": [
+       {
+        "value": "current",
+        "label": {
+         "zh": "当前/上次",
+         "en": "Current/Last"
+        }
+       },
+       {
+        "value": "keep",
+        "label": {
+         "zh": "不切换",
+         "en": "Don't switch"
+        }
+       }
+      ],
       "local": true
      },
      {
@@ -7293,7 +7326,7 @@
     "settings.emulator.ld_path": "LD 安装路径",
     "settings.emulator.ld_index_placeholder": "留空按连接地址推算",
     "settings.connection.preset_pc": "明日方舟 PC 端（社区维护）",
-    "settings.connection.preset_help_pc": "请先打开 PC 端，并以管理员身份运行 MaaCPFS；开始唤醒不会启动它。窗口按客户端类型的标题查找（例如「明日方舟」），不要最小化；被其他窗口遮挡时，第一次点击会把它切到前台。截图面板暂不支持。",
+    "settings.connection.preset_help_pc": "请以管理员身份运行 MaaCPFS，并先打开 PC 端，或在「启动设置」中设置自动启动。窗口按客户端类型的标题查找（例如「明日方舟」），不要最小化；被其他窗口遮挡时，第一次点击会把它切到前台。截图面板暂不支持。",
     "settings.window.screencap": "截图方式",
     "settings.window.screencap.16": "PrintWindow（后台，稳定，可最小化）",
     "settings.window.screencap.2": "WGC（推荐，后台，高效，不可最小化）",
@@ -7443,7 +7476,21 @@
     "settings.performance.gpu_backend.webgpu": "WebGPU（实验性）",
     "settings.performance.gpu_backend_help.windows": "自动模式会选择最成熟稳定的后端（DirectML）；WebGPU 仍处于实验阶段。",
     "settings.performance.gpu_backend_help.macos": "自动模式使用 CoreML；WebGPU 仍处于实验阶段。",
-    "settings.performance.gpu_backend_help.linux": "Linux 上自动模式没有可用的 GPU 后端，仍使用 CPU；要使用 GPU 请选择 WebGPU（实验性），没有显卡时反而更慢。"
+    "settings.performance.gpu_backend_help.linux": "Linux 上自动模式没有可用的 GPU 后端，仍使用 CPU；要使用 GPU 请选择 WebGPU（实验性），没有显卡时反而更慢。",
+    "post_power.label": "电脑",
+    "post_power.none": "电脑保持开启",
+    "post_power.sleep": "电脑睡眠",
+    "post_power.shutdown": "电脑关机",
+    "post_power.help": "在以上动作之后执行，开始前有 60 秒可以取消。其他用户正在运行任务时不会执行。",
+    "power.sleep": "已刷完，{n} 秒后睡眠",
+    "power.shutdown": "已刷完，{n} 秒后关机",
+    "settings.window.start": "PC 客户端连接失败时尝试启动客户端",
+    "settings.window.start_help": "一键长草、定时任务和单次运行「开始唤醒」时，找不到游戏窗口就启动客户端，并等待窗口打开。",
+    "settings.window.program": "PC 客户端路径",
+    "settings.window.program_help": "可选择 PC 客户端本体或其快捷方式，并可通过 ｢附加命令｣ 补充启动参数。",
+    "settings.window.program_placeholder": "示例：C:\\Users\\Public\\Desktop\\明日方舟.lnk",
+    "settings.window.wait": "等待 PC 客户端启动时间（秒）",
+    "settings.window.wait_help": "最长等待时间；游戏窗口打开后立即继续。"
    },
    "en": {
     "nav.farm": "Farming",
@@ -7994,7 +8041,7 @@
     "settings.emulator.ld_path": "LD Emulator exec path",
     "settings.emulator.ld_index_placeholder": "Empty: from the address",
     "settings.connection.preset_pc": "Arknights PC Client (Community-maintained)",
-    "settings.connection.preset_help_pc": "Open the PC client first and run MaaCPFS as administrator; 开始唤醒 does not start it. The window is found by its title for the client type (such as 明日方舟): do not minimise it; when another window covers it, the first click brings it to the front. The screenshot panel does not work with it yet.",
+    "settings.connection.preset_help_pc": "Run MaaCPFS as administrator, and open the PC client first or have it started under Startup. The window is found by its title for the client type (such as 明日方舟): do not minimise it; when another window covers it, the first click brings it to the front. The screenshot panel does not work with it yet.",
     "settings.window.screencap": "Screencap Method",
     "settings.window.screencap.16": "PrintWindow (Background, Stable, Can Minimize)",
     "settings.window.screencap.2": "FramePool (Recommended, Background, Efficient, Cannot Minimize)",
@@ -8144,7 +8191,21 @@
     "settings.performance.gpu_backend.webgpu": "WebGPU (Experimental)",
     "settings.performance.gpu_backend_help.windows": "Auto selects the most stable provider (DirectML); WebGPU is still experimental.",
     "settings.performance.gpu_backend_help.macos": "Auto uses CoreML; WebGPU is still experimental.",
-    "settings.performance.gpu_backend_help.linux": "On Linux Auto finds no GPU provider and stays on the CPU; choose WebGPU (experimental) to use the GPU; without a graphics card it is slower."
+    "settings.performance.gpu_backend_help.linux": "On Linux Auto finds no GPU provider and stays on the CPU; choose WebGPU (experimental) to use the GPU; without a graphics card it is slower.",
+    "post_power.label": "Computer",
+    "post_power.none": "Computer stays on",
+    "post_power.sleep": "Computer sleeps",
+    "post_power.shutdown": "Computer shuts down",
+    "post_power.help": "After the action above, with 60 seconds to cancel it. Not while another user's run is active.",
+    "power.sleep": "Completed, sleeping in {n} s",
+    "power.shutdown": "Completed, shutting down in {n} s",
+    "settings.window.start": "Try to start the PC client after connection failure",
+    "settings.window.start_help": "For the whole list, timers and Login on its own: when the game's window is not found, the client is started and its window waited for.",
+    "settings.window.program": "PC client path",
+    "settings.window.program_help": "Select the PC client executable or shortcut. Extra launch parameters can be supplied through the additional command.",
+    "settings.window.program_placeholder": "Example: C:\\Users\\Public\\Desktop\\Arknights.lnk",
+    "settings.window.wait": "PC client startup delay (s)",
+    "settings.window.wait_help": "The longest wait; the run goes on as soon as the game's window is open."
    }
   },
   "problems": []
@@ -8175,7 +8236,8 @@
    "medicine_expire_days": 0,
    "stone": 0,
    "series": 0,
-   "DrGrandet": false
+   "DrGrandet": false,
+   "expired_stage": "current"
   },
   "Infrast": {
    "mode": 0,
