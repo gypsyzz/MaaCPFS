@@ -185,6 +185,8 @@
   "settings.performance.gpu": "Use GPU for inference acceleration",
   "settings.performance.gpu_help": "Using GPU inference can significantly reduce CPU load with minimal GPU usage. When unticked, OCR runs on the CPU. Takes effect the next time MaaCore starts.",
   "settings.performance.gpu_index": "GPU index",
+  "settings.performance.shot_interval": "Screenshot refresh interval (seconds)",
+  "settings.performance.shot_interval_help": "How often the screenshot panel refreshes: 1 second at the least, 3 by default. A shorter interval keeps the device and the computer busier.",
   "settings.schedule.force_help": "Stop current task, restart game and start new tasks: every scheduled start closes the game first, also when nothing is running (updates are never interrupted). Login in the task list then starts the game, so keep it as the first task. When unticked, a scheduled start is skipped if something is running, and the game is never closed",
   "settings.schedule.next": "Next scheduled start: {time}",
   "settings.schedule.next_none": "No timer enabled",

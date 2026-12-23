@@ -1,6 +1,6 @@
 <script lang="ts">
   // Collapsible screenshot panel (GET /api/screenshot.png) in the side column of 一键长草, 自动战斗 and 牛杂. The picture
-  // refreshes every 3 s while the panel is open, a view with the side column is shown (`active`) and the browser tab is
+  // refreshes every few seconds (设置 → 性能设置 → 截图刷新间隔, lib/shot.ts) while the panel is open, a view with the side column is shown (`active`) and the browser tab is
   // visible; one request at a time. When that becomes true again, a picture older than the interval is replaced at once.
   //
   // With touch input allowed by the server (`touch` in /api/state) and 仅查看 unticked, the picture also taps, swipes
@@ -16,12 +16,13 @@
   import {onLangChange, t} from "../lib/i18n.svelte";
   import {nextId} from "../lib/ids";
   import {at, storageKey} from "../lib/prefix";
+  import {shotIntervalMs} from "../lib/shot";
   import {blockReason, gestureAction, leftText, pauseShown, resumeDeadline, runBlocks, toImagePoint} from "../lib/touch";
   import {config, runState, type Run} from "../state/store.svelte";
   import Icon from "./Icon.svelte";
   import IconButton from "./IconButton.svelte";
 
-  const INTERVAL_MS = 3000;
+  const interval = () => shotIntervalMs(config.doc.ui && config.doc.ui.shot_interval);
   // Per profile: every profile has the same origin, and 仅查看 must not change elsewhere.
   const STORAGE_KEY = storageKey("maa-webui.screenshot");
   const AFTER_ACTION_MS = [400, 1000]; // new pictures after an action: the game animates
@@ -122,7 +123,7 @@
 
   // The panel opened, back on a view with it, or in a visible tab: take a new picture now if the one shown is old.
   function resume() {
-    if (running() && Date.now() - shotAt >= INTERVAL_MS) {
+    if (running() && Date.now() - shotAt >= interval()) {
       if (timer) clearTimeout(timer);
       timer = null;
       capture();
@@ -144,7 +145,7 @@
     timer = setTimeout(() => {
       timer = null;
       capture();
-    }, INTERVAL_MS);
+    }, interval());
   }
 
   function capture(): Promise<void> {

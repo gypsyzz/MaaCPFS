@@ -8,6 +8,7 @@
   import {onMount, tick, untrack} from "svelte";
   import {errorText, get, post} from "../../lib/api";
   import {PLAYCOVER_SCREENCAPS, WINDOW_METHODS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, emulatorPatch, extrasKind, hasContainerSection, hasEmulatorSection, onThisMachine, presetChoices, presetHelpKey, recordingNoteKey} from "../../lib/device";
+  import {SHOT_SECONDS} from "../../lib/shot";
   import {formatTime, lang, setLang, t} from "../../lib/i18n.svelte";
   import {nextId} from "../../lib/ids";
   import type {LogStore} from "../../lib/log";
@@ -835,6 +836,9 @@
             <p class="field-error" hidden={!errors["static_options.gpu_ocr"]}>{errors["static_options.gpu_ocr"] || ""}</p>
             <p class="help">{t("settings.performance.gpu_help")}</p>
           </div>
+          <Row path="ui.shot_interval" labelKey="settings.performance.shot_interval" helpKey="settings.performance.shot_interval_help" error={errors["ui.shot_interval"]}>
+            {#snippet children(id)}<input type="number" class="input input-number" {id} min={SHOT_SECONDS.low} max={SHOT_SECONDS.high} step="1" value={String(value("ui.shot_interval") ?? SHOT_SECONDS.usual)} inputmode="numeric" oninput={wholeInput("ui.shot_interval", SHOT_SECONDS.low, SHOT_SECONDS.high)} />{/snippet}
+          </Row>
         </Section>
 
         <Section key="ui">

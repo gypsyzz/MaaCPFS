@@ -27,6 +27,8 @@ pub const POST_ACTIONS: &[&str] = &["none", "exit_game", "exit_container"];
 pub const UI_LANGS: &[&str] = &["zh", "en"];
 pub const UI_THEMES: &[&str] = &["system", "light", "dark"];
 pub const UPDATE_INTERVAL_HOURS: (i64, i64) = (1, 168);
+/// 截图刷新间隔 of the page's screenshot panel.
+pub const SHOT_INTERVAL_SECONDS: (i64, i64) = (1, 60);
 /// The GUI's default list, seeded on first start: type and whether it is ticked.
 pub const DEFAULT_QUEUE: &[(&str, bool)] = &[("StartUp", true), ("Fight", true), ("Recruit", true), ("Infrast", true), ("Mall", true), ("Award", true), ("Roguelike", false), ("Reclamation", false)];
 
@@ -42,7 +44,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
     ("emulator", &["mumu_extras", "mumu_path", "mumu_bridge", "mumu_index", "ld_extras", "ld_path", "ld_index", "program", "args", "wait_seconds"]),
     ("window", &["screencap", "mouse", "keyboard"]),
     ("playcover", &["screencap"]),
-    ("ui", &["lang", "theme", "hide_closed_stages"]),
+    ("ui", &["lang", "theme", "hide_closed_stages", "shot_interval"]),
 ];
 /// Keys older versions stored: dropped on load instead of failing validation; the API still rejects them.
 const LEGACY_KEYS: &[(&str, &[&str])] = &[("static_options", &["cpu_ocr"]), ("niuza", &["startup_first"]), ("container", &["stop", "stop_delay_minutes"])];
@@ -85,7 +87,7 @@ pub fn default_config() -> Value {
         // AnchoredTouch, SendMessage).
         "window": {"screencap": 2, "mouse": 1024, "keyboard": 2},
         "playcover": {"screencap": super::playcover::SCREENCAPS[0]},
-        "ui": {"lang": "zh", "theme": "system", "hide_closed_stages": true},
+        "ui": {"lang": "zh", "theme": "system", "hide_closed_stages": true, "shot_interval": 3},
     })
 }
 
@@ -181,6 +183,10 @@ pub fn validate_config(config: &Value) -> ApiResult<()> {
     doc::choice(&top["ui"]["lang"], "ui.lang", UI_LANGS)?;
     doc::choice(&top["ui"]["theme"], "ui.theme", UI_THEMES)?;
     doc::boolean(&top["ui"]["hide_closed_stages"], "ui.hide_closed_stages")?;
+    if !in_range(&top["ui"]["shot_interval"], SHOT_INTERVAL_SECONDS) {
+        let (low, high) = SHOT_INTERVAL_SECONDS;
+        return Err(ApiError::invalid(format!("ui.shot_interval must be a whole number of seconds from {low} to {high}"), "ui.shot_interval"));
+    }
     Ok(())
 }
 
@@ -676,7 +682,7 @@ mod tests {
         let filled = fill_config(&stored);
         validate_config(&filled).unwrap();
         assert_eq!(filled["connection"]["preset"], "ADB");
-        assert_eq!(filled["ui"]["theme"], "system");
+        assert_eq!((filled["ui"]["theme"].as_str(), filled["ui"]["shot_interval"].as_i64()), (Some("system"), Some(3)));
         assert_eq!(filled["timers"]["items"].as_array().unwrap().len(), 8);
     }
 
@@ -685,9 +691,13 @@ mod tests {
         let mut current = default_config();
         current["niuza"]["options"] = json!({"A": {"x": 1}, "B": {"y": 2}});
         let merged = merge_config(&current, &json!({"ui": {"theme": "dark"}, "niuza": {"options": {"A": null, "C": {"z": 3}}}})).unwrap();
-        assert_eq!(merged["ui"], json!({"lang": "zh", "theme": "dark", "hide_closed_stages": true}));
+        assert_eq!(merged["ui"], json!({"lang": "zh", "theme": "dark", "hide_closed_stages": true, "shot_interval": 3}));
         assert_eq!(merged["niuza"]["options"], json!({"B": {"y": 2}, "C": {"z": 3}}));
         assert_eq!(merge_config(&current, &json!({"ui": {"theme": "pink"}})).unwrap_err().field.as_deref(), Some("ui.theme"));
+        for seconds in [json!(0), json!(61), json!(1.5), json!("3")] {
+            assert_eq!(merge_config(&current, &json!({"ui": {"shot_interval": seconds}})).unwrap_err().field.as_deref(), Some("ui.shot_interval"));
+        }
+        assert_eq!(merge_config(&current, &json!({"ui": {"shot_interval": 1}})).unwrap()["ui"]["shot_interval"], 1);
     }
 
     #[test]

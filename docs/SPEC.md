@@ -230,6 +230,7 @@ The rule that the game is never started by itself stays: an emulator or containe
 ### 5.4 Screenshot and touch outside a run
 
 - `adb` devices: through adb directly, as today (tap, swipe, long press, back key).
+- How often the panel takes a picture is a setting (the user's choice, 2026-12-23): 性能设置 → 截图刷新间隔, `ui.shot_interval`, 1 to 60 s, by default 3: the wait after a picture has arrived, so the pace is approximate.
 - Always on, not a setting (the user's choice, 2026-12-22, in place of maa-webui's `MAA_WEBUI_TOUCH`, which was off by default): `/api/state` always says `touch: true`, and 仅查看 in the panel turns it off for that page. Anyone who may open the page may therefore tap the game: with remote access on, a password keeps it to whoever has it.
 - `playcover` (as built, M6): the server speaks the MaaTools protocol itself (`server/playcover.rs`): a connection for each picture and each touch, with tap, swipe and long press; iOS has no back key, so the page hides 返回键. During a run, paused or not, MaaCore has the game for itself: no picture and no touch, and the panel says so. To check: whether MaaTools takes a second connection, which would lift that.
 - `window`: not built. The plan was a view worker (3.2) while somebody has the screenshot panel open, ended two minutes after the last request and at once when a run starts, with a tap only, as MaaCore's interface has no swipe, long press or key.
