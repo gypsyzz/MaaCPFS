@@ -640,7 +640,9 @@ fn the_toolbox_and_the_base_plans() {
     server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": list["tasks"][0]["id"]}));
     server.wait_for(&slug, "idle");
     let calls = std::fs::read_to_string(server.data.path().join(format!("profiles/{slug}/state/calls.log"))).unwrap();
-    assert!(calls.contains(&plans.join("243_layout_3_times_a_day.json").to_string_lossy().replace('\\', "\\\\")), "{calls}");
+    // Windows: backslashes, escaped in JSON, and both kinds in the test's own path.
+    let file = plans.join("243_layout_3_times_a_day.json").to_string_lossy().replace('\\', "/");
+    assert!(calls.replace("\\\\", "/").contains(&file), "{file}: {calls}");
     let stored = server.get(&format!("/{slug}/api/queue")).body["tasks"][0]["params"].clone();
     assert_eq!((stored["filename"].clone(), stored["plan_index"].clone()), (json!("builtin:243_layout_3_times_a_day.json"), json!(1)), "the next plan, the name kept");
 }
