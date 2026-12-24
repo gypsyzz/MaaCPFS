@@ -250,6 +250,7 @@ jobs:
           ls -la "${assets[@]}"
           if gh release view "maacore-$tag" -R "$REPO" > /dev/null 2>&1; then
             gh release upload "maacore-$tag" "${assets[@]}" --clobber -R "$REPO"
+            gh release edit "maacore-$tag" -R "$REPO" --notes-file "$(ls built/*/SOURCE | head -n 1)" # the source of these files, not of the first
           else
             gh release create "maacore-$tag" "${assets[@]}" -R "$REPO" --title "MaaCore $tag with the MaaCPFS patch" --notes-file "$(ls built/*/SOURCE | head -n 1)" --target "$GITHUB_SHA"
           fi
