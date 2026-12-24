@@ -27,6 +27,7 @@ use super::{
     catalog::Catalog,
     container, copilot, device, doc, emulator,
     error::{ApiError, ApiResult},
+    fit,
     guards::{self, Guard},
     install::{self, InstallLock},
     local,
@@ -414,6 +415,8 @@ async fn instances(State(app): State<Arc<App>>) -> Response {
             "state": state, "label": label, "next_timer": next_timer, "enabled": enabled,
             // A timer that starts in a few minutes, for the app's notification.
             "notice": profile.notice.lock().expect("notice lock").as_ref().map(scheduler::Notice::to_json),
+            // Settings of the game that MaaCore cannot work with, for the app's popup.
+            "device_warning": fit::current(&profile),
         }));
     }
     axum::Json(Value::Array(list)).into_response()

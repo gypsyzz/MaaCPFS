@@ -674,7 +674,7 @@ pub fn running() -> Vec<Found> {
     found
 }
 
-pub use system::{close_window_of, elevated, kill, processes, start_elevated};
+pub use system::{close_window_of, elevated, game_settings, kill, processes, start_elevated};
 
 #[cfg(windows)]
 mod system {
@@ -776,6 +776,36 @@ mod system {
         let mut size = size_of_val(&buffer[..]) as u32;
         let answer = unsafe { RegGetValueW(HKEY_LOCAL_MACHINE, wide(key).as_ptr(), wide(name).as_ptr(), RRF_RT_REG_SZ, std::ptr::null_mut(), buffer.as_mut_ptr().cast(), &mut size) };
         (answer == 0).then(|| text(&buffer)).filter(|text| !text.is_empty())
+    }
+
+    /// What the official game client has saved under 设置, as its engine keeps it: bytes in the user's registry, by the
+    /// name `common_setting` with a number behind it.
+    pub fn game_settings() -> Option<String> {
+        use windows_sys::Win32::{
+            Foundation::ERROR_NO_MORE_ITEMS,
+            System::Registry::{HKEY, HKEY_CURRENT_USER, KEY_READ, REG_BINARY, RegCloseKey, RegEnumValueW, RegOpenKeyExW},
+        };
+        let path: Vec<u16> = r"Software\Hypergryph\Arknights".encode_utf16().chain([0]).collect();
+        let mut key: HKEY = std::ptr::null_mut();
+        if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, KEY_READ, &mut key) } != 0 {
+            return None;
+        }
+        let mut found = None;
+        let mut data = vec![0u8; 256 * 1024];
+        for index in 0..10_000 {
+            let mut name = [0u16; 256];
+            let (mut name_length, mut kind, mut size) = (name.len() as u32, 0u32, data.len() as u32);
+            let answer = unsafe { RegEnumValueW(key, index, name.as_mut_ptr(), &mut name_length, std::ptr::null(), &mut kind, data.as_mut_ptr(), &mut size) };
+            if answer == ERROR_NO_MORE_ITEMS {
+                break;
+            }
+            if answer == 0 && kind == REG_BINARY && text(&name).starts_with("common_setting_h") {
+                found = Some(String::from_utf8_lossy(&data[..size as usize]).into_owned());
+                break;
+            }
+        }
+        unsafe { RegCloseKey(key) };
+        found
     }
 
     /// Ends every process of this program.
@@ -911,6 +941,10 @@ mod system {
 
     pub fn windows_titled(_title: &str) -> Vec<u64> {
         Vec::new()
+    }
+
+    pub fn game_settings() -> Option<String> {
+        None
     }
 
     /// A Mac app opened as from the Finder, with its extra arguments split at spaces.

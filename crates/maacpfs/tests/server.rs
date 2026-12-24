@@ -132,7 +132,7 @@ fn users_are_added_by_name() {
     let list = server.get("/api/instances").body;
     let slugs: Vec<&str> = list.as_array().unwrap().iter().map(|item| item["slug"].as_str().unwrap()).collect();
     assert_eq!(slugs, ["lisi", "lvbu", "l-bu"], "in the order they were added");
-    assert_eq!(list[0], json!({"slug": "lisi", "name": "李四", "main": false, "state": "idle", "label": "", "next_timer": null, "enabled": true, "notice": null}));
+    assert_eq!(list[0], json!({"slug": "lisi", "name": "李四", "main": false, "state": "idle", "label": "", "next_timer": null, "enabled": true, "notice": null, "device_warning": null}));
     let about: Value = serde_json::from_str(&std::fs::read_to_string(server.data.path().join("profiles/lisi/profile.json")).unwrap()).unwrap();
     assert_eq!(about["name"], "李四");
 
@@ -769,6 +769,28 @@ fn callbacks_feed_the_depot_and_the_base_plan() {
     let texts = server.log_texts(&slug);
     assert!(texts.contains(&"info base plan: 午班 is in place; the next base shift uses 夜班 (plan 2)".to_owned()), "{texts:?}");
     assert!(texts.contains(&"info stock crafting: crafted 2 [3303] (2/2)".to_owned()), "{texts:?}");
+}
+
+#[test]
+fn a_resolution_maacore_refuses() {
+    let server = start();
+    let slug = server.add("张三");
+    server.install_fake();
+    server.set_list(&slug, json!([{"type": "Award", "params": {}}]));
+    let run = |address: &str| {
+        assert_eq!(server.set_config(&slug, json!({"connection": {"address": address}})).status, 200);
+        assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
+        let code = server.wait_for(&slug, "idle")["exit_code"].clone();
+        (code, server.get("/api/instances").body[0]["device_warning"].clone())
+    };
+    // Every size it takes is fine.
+    assert_eq!(run("size-2560x1440"), (json!(0), Value::Null), "{:?}", server.log_texts(&slug));
+    let (code, warning) = run("size-1600x1000");
+    let texts = server.log_texts(&slug);
+    assert_eq!(code, 2, "no connection: {texts:?}");
+    assert!(texts.last().unwrap().contains("no connection to the device"), "{texts:?}");
+    assert!(warning["text"]["zh"].as_str().unwrap().contains("1600x1000") && warning["title"]["en"].is_string(), "{warning}");
+    assert_eq!(texts.iter().filter(|line| *line == "error UnsupportedResolution 1600x1000").count(), 1, "no other try: {texts:?}");
 }
 
 #[test]

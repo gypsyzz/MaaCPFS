@@ -4,7 +4,8 @@
 //! - the longer waits for the game's server: the steps that tap something which changes the account on the server and
 //!   then only look for the next screen look longer for it;
 //! - the reading of the recruitment permits: on the 公开招募 page, which every Recruit task passes, MaaCore reads the
-//!   number in the top row without a tap of its own.
+//!   number in the top row without a tap of its own;
+//! - the 获得物资 popup of the mail, closed where MAA's own steps only look for the way home (not in maa-webui).
 //!
 //! The tasks are merged as MaaCore's TaskData does it, so a step that an update changes is followed by itself, and one
 //! that no longer qualifies is left out. maa-cli loaded the client's own folders after the web UI's file; ours load
@@ -60,6 +61,13 @@ const PERMITS_ROI: [i64; 4] = [760, 10, 140, 60];
 const RECOGNITION: [&str; 12] = ["algorithm", "text", "roi", "fullMatch", "isAscii", "withoutDet", "useRaw", "binThreshold", "ocrReplace", "replaceFull", "orderBy", "cache"];
 /// Fields of the number's base task that would make the reading do more than read.
 const FLOW: [&str; 6] = ["sub", "subErrorIgnored", "onErrorNext", "exceededNext", "reduceOtherTimes", "maxTimes"];
+
+/// Taken for "all mail collected" by its icon, which can show a moment before the 获得物资 popup opens (seen on the PC
+/// client, 2026-12-24): its next steps do not know the popup, and 领取奖励 ended there.
+pub const MAIL_DONE: &str = "ReceivedAllMail";
+/// Closes that popup in the 信用商店: found by the icon above its title, tapped at the button below.
+pub const ITEMS_POPUP: &str = "CreditShop-Bought";
+pub const MAIL_ITEMS: &str = "MaaCPFSMailItems";
 
 /// A task name as it stands in a list; anything else is an expression (#self, A#next, A*3, A+B, ...).
 fn plain_name(name: &str) -> bool {
@@ -358,6 +366,24 @@ pub fn permits(tasks: &Tasks) -> Tasks {
     generated
 }
 
+/// The popup of the mail's items as the last thing MAIL_DONE looks for, and after it what MAIL_DONE looks for itself.
+/// Nothing when the resource has no such steps, or MAIL_DONE goes on in any case or knows the popup by now.
+pub fn mail(tasks: &Tasks) -> Tasks {
+    let Ok(nexts) = task_list(tasks, MAIL_DONE, "next") else { return Tasks::new() };
+    let taps = field(tasks, ITEMS_POPUP, "action", Value::Null).is_ok_and(|action| action == "ClickRect");
+    let icon = |name: &str| field(tasks, name, "template", Value::Null).unwrap_or_default();
+    let known = |name: &String| field(tasks, name, "algorithm", Value::Null).is_ok_and(|algorithm| algorithm == "JustReturn") || (icon(name) != Value::Null && icon(name) == icon(ITEMS_POPUP));
+    if nexts.is_empty() || !taps || icon(ITEMS_POPUP) == Value::Null || tasks.contains_key(MAIL_ITEMS) || nexts.iter().any(known) {
+        return Tasks::new();
+    }
+    let popup = [MAIL_ITEMS.to_owned()];
+    let (after, looked_for) = ([&popup[..], &nexts].concat(), [&nexts, &popup[..]].concat());
+    let mut generated = Tasks::new();
+    generated.insert(MAIL_ITEMS.into(), json!({"baseTask": ITEMS_POPUP, "next": after}));
+    generated.insert(MAIL_DONE.into(), json!({"next": looked_for}));
+    generated
+}
+
 /// The tasks as MaaCore has them for the client type: the resource folders in its order, then the client's own.
 pub fn load(installation: &Installation, client_type: &str) -> Result<Tasks, String> {
     let folders = resource::dirs(installation);
@@ -377,8 +403,8 @@ pub fn load(installation: &Installation, client_type: &str) -> Result<Tasks, Str
 pub fn write(layer: &Path, installation: &Installation, client_type: &str, with_permits: bool) -> (bool, Option<String>) {
     let folder = layer.join("resource/tasks");
     let (generated, warning) = match load(installation, client_type) {
-        Ok(tasks) => ([("waits.json", waits(&tasks, WAIT_LOOKS)), ("permits.json", if with_permits { permits(&tasks) } else { Tasks::new() })], None),
-        Err(reason) => ([("waits.json", Tasks::new()), ("permits.json", Tasks::new())], Some(format!("cannot read the resource's tasks, so this run does not wait longer for the game's server nor read the recruitment permits: {reason}"))),
+        Ok(tasks) => ([("waits.json", waits(&tasks, WAIT_LOOKS)), ("mail.json", mail(&tasks)), ("permits.json", if with_permits { permits(&tasks) } else { Tasks::new() })], None),
+        Err(reason) => ([("waits.json", Tasks::new()), ("mail.json", Tasks::new()), ("permits.json", Tasks::new())], Some(format!("cannot read the resource's tasks, so this run does not wait longer for the game's server nor read the recruitment permits: {reason}"))),
     };
     let mut reading = false;
     for (name, tasks) in generated {
@@ -412,6 +438,34 @@ mod tests {
         merge(&mut merged, tasks(json!({"A": {"next": ["C"]}, "B": {"baseTask": "#none", "roi": [1, 2, 3, 4]}})));
         assert_eq!(merged["A"], json!({"algorithm": "OcrDetect", "text": ["x"], "next": ["C"]}));
         assert_eq!(merged["B"], json!({"roi": [1, 2, 3, 4]}));
+    }
+
+    #[test]
+    fn the_mail_s_popup_is_closed() {
+        let resource = json!({
+            "ReceivedAllMail": {"method": "HSVCount", "next": ["ReceivedAllMail@LoadingText", "Home@ReturnButtons#next"]},
+            "LoadingText": {"algorithm": "OcrDetect"},
+            "CreditShop-Bought": {"template": "ItemObtainedIcon.png", "action": "ClickRect", "next": ["CreditShop-Bought", "Stop"]},
+        });
+        let made = mail(&tasks(resource.clone()));
+        assert_eq!(made[MAIL_DONE], json!({"next": ["ReceivedAllMail@LoadingText", "Home@ReturnButtons#next", "MaaCPFSMailItems"]}));
+        assert_eq!(made[MAIL_ITEMS], json!({"baseTask": "CreditShop-Bought", "next": ["MaaCPFSMailItems", "ReceivedAllMail@LoadingText", "Home@ReturnButtons#next"]}));
+        // MAA closes it by itself one day, by the icon or whatever is on the screen; or the steps are gone.
+        let changed = |change: &dyn Fn(&mut Value)| {
+            let mut resource = resource.clone();
+            change(&mut resource);
+            mail(&tasks(resource))
+        };
+        assert!(changed(&|all| all["ReceivedAllMail"]["next"] = json!(["CloseMail"])).len() == 2, "a name of no task is left as it is");
+        for change in [
+            &(|all: &mut Value| (all["CloseMail"], all["ReceivedAllMail"]["next"]) = (json!({"baseTask": "CreditShop-Bought"}), json!(["CloseMail"]))) as &dyn Fn(&mut Value),
+            &|all: &mut Value| (all["CloseMail"], all["ReceivedAllMail"]["next"]) = (json!({"algorithm": "JustReturn"}), json!(["CloseMail"])),
+            &|all: &mut Value| all["ReceivedAllMail"] = json!({}),
+            &|all: &mut Value| drop(all.as_object_mut().unwrap().remove("CreditShop-Bought")),
+            &|all: &mut Value| all["CreditShop-Bought"]["action"] = json!("ClickSelf"),
+        ] {
+            assert!(changed(change).is_empty());
+        }
     }
 
     #[test]

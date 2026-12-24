@@ -53,6 +53,7 @@ export class LogStore {
   onSetupHint: Handler = null;
   onPower: Handler = null;
   onTimerSoon: ((notice: any) => void) | null = null;
+  onDeviceWarning: ((warning: any) => void) | null = null;
   onWebui: Handler = null;
   onVersions: Handler = null;
 
@@ -103,6 +104,8 @@ export class LogStore {
     source.addEventListener("power", () => this.onPower && this.onPower());
     // A timer starts in a few minutes (`timers.notify`): its number, time and the minutes.
     source.addEventListener("timer_soon", (event) => this.onTimerSoon && this.onTimerSoon(parse((event as MessageEvent).data)));
+    // A run has found settings of the game that MaaCore cannot work with.
+    source.addEventListener("device_warning", (event) => this.onDeviceWarning && this.onDeviceWarning(parse((event as MessageEvent).data)));
     // The label of the top row may have changed: a new release, a failed automatic MAA update (DESIGN 13, 10).
     source.addEventListener("webui", () => this.onWebui && this.onWebui());
     // The MAA installation has changed (an update here or for another profile): versions to load again (DESIGN 10).

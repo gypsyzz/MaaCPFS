@@ -21,6 +21,11 @@ pub fn choose(lang: Option<&str>) {
     );
 }
 
+/// The language as the server names it.
+pub fn lang() -> &'static str {
+    if english() { "en" } else { "zh" }
+}
+
 fn english() -> bool {
     static SYSTEM: OnceLock<bool> = OnceLock::new();
     match CHOSEN.load(Ordering::Relaxed) {

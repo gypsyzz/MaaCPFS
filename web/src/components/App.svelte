@@ -3,14 +3,15 @@
   // screenshot panel). Loads the catalog, config and queue, opens the event stream and routes its events.
   import {onMount, tick} from "svelte";
   import {errorText} from "../lib/api";
-  import {initI18n, onLangChange, t} from "../lib/i18n.svelte";
+  import {IN_APP} from "../lib/appwindow";
+  import {initI18n, L, onLangChange, t} from "../lib/i18n.svelte";
   import {LogStore} from "../lib/log";
   import {MULTI, PREFIX} from "../lib/prefix";
   import {hasSideColumn, isView, viewHref, viewOfPath, VIEWS, type View} from "../lib/router";
   import {goneTypes} from "../lib/shared";
   import {UPDATE_HASH, needsReload} from "../lib/webui";
   import {catalog, config, loadAbout, loadCatalog, queue, refreshInfo, refreshOptions, runState, setInfo} from "../state/store.svelte";
-  import {toast} from "../state/ui.svelte";
+  import {openDialog, toast} from "../state/ui.svelte";
   import Dialogs from "./Dialogs.svelte";
   import LogPanel from "./LogPanel.svelte";
   import PowerNotice from "./PowerNotice.svelte";
@@ -97,6 +98,8 @@
     settings?.showUpdate();
   }
 
+  let warned = false; // the dialog about the game's settings is open
+
   async function openConnection() {
     await go("settings");
     settings?.showSection("connection");
@@ -121,6 +124,13 @@
     // The app shows a notification of the system as well.
     logStore.onTimerSoon = (notice) => {
       if (notice) toast(t("timers.soon", {n: notice.timer, time: notice.time, minutes: notice.minutes}), "warn", 30000);
+    };
+    // In the app a window of its own says it, above the others (its `notify.rs`). One at a time.
+    logStore.onDeviceWarning = async (warning) => {
+      if (IN_APP || warned || !warning) return;
+      warned = true;
+      await openDialog({title: L(warning.title), message: L(warning.text)});
+      warned = false;
     };
     // The label of the top row, the versions of 更新设置 and its own part follow the server (DESIGN 10, 13).
     logStore.onWebui = () => {

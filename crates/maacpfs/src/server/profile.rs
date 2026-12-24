@@ -19,7 +19,7 @@ use super::{
 pub const STATE_VERSION: i64 = 1;
 
 /// Something the page's event stream tells (maa-webui DESIGN section 8): `line` (with its `seq` as the event id),
-/// `state`, `enabled`, `depot`, `stages`, `queue`, `permits`, `setup_hint`, `webui`, `versions`, `timer_soon`.
+/// `state`, `enabled`, `depot`, `stages`, `queue`, `permits`, `setup_hint`, `webui`, `versions`, `timer_soon`, `device_warning`.
 #[derive(Clone, Debug)]
 pub struct Event {
     pub name: &'static str,
@@ -147,6 +147,8 @@ pub struct Profile {
     pub deferred: StdMutex<Option<(String, jiff::ZonedDateTime)>>,
     /// The notice before a timer (`timers.notify`), until its time.
     pub notice: StdMutex<Option<super::scheduler::Notice>>,
+    /// The last popup about the game's settings, and when (`fit.rs`).
+    pub device_warning: StdMutex<Option<(std::time::Instant, Value)>>,
     /// The run while one is active (`run.rs`).
     pub active: StdMutex<Option<super::run::Active>>,
     pub events: broadcast::Sender<Event>,
@@ -183,6 +185,7 @@ impl Profile {
             permits: StdMutex::new(permits),
             deferred: StdMutex::new(None),
             notice: StdMutex::new(None),
+            device_warning: StdMutex::new(None),
             shots: Mutex::new(super::device::Shots::default()),
             container_lock: Mutex::new(()),
             update_waiting: std::sync::atomic::AtomicBool::new(false),

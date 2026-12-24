@@ -51,6 +51,8 @@ test("the device and the timers around it", () => {
     "timer 04:02: an update is running; the task queue starts when it ends (waiting at most 30 min)": "定时 04:02: 正在更新，结束后开始运行任务列表（最多等待 30 分钟）",
     "not scheduled for Tuesday (game day 2026-12-22), skipped: 剿灭": "周二（游戏日 2026-12-22）未安排，已跳过: 剿灭",
     "run stopped while waiting for the emulator; MaaCore was not started": "等待模拟器时已停止，MaaCore 没有启动",
+    "PC client: the game's UI scale is not 100%, so most tasks will fail; set it in the game under 设置 → 游戏 → UI 缩放": "PC 客户端: 游戏的 UI 缩放不是 100%，大部分任务会失败；请在游戏的 设置 → 游戏 → UI 缩放 中修改",
+    "UnsupportedResolution 1600x1000": "分辨率 1600x1000 不支持，请设置为 720p 或更高，且为 16:9 比例，推荐使用 1280x720 或 1920x1080",
     "base plan: 早班 (plan 0) is in place; the next base shift uses plan 1": "自定义基建配置: 早班（第 0 班）已换班；下次换班使用第 1 班",
   };
   for (const [line, text] of Object.entries(log)) assert.equal(zh(line), text, line);

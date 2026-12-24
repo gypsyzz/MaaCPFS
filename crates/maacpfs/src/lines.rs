@@ -136,7 +136,11 @@ impl Reader {
                     self.error(line);
                 }
             }
-            "UnsupportedResolution" => self.error("UnsupportedResolution"),
+            // With the size, which maa-cli leaves out.
+            "UnsupportedResolution" => {
+                let side = |key: &str| details?.get(key)?.as_i64();
+                self.error(side("width").zip(side("height")).map_or_else(|| "UnsupportedResolution".to_owned(), |(width, height)| format!("UnsupportedResolution {width}x{height}")));
+            }
             "ResolutionError" => self.error("ResolutionAcquisitionFailure"),
             "Connected" => self.info("Connected"),
             "Disconnect" => self.warn("Disconnected"),

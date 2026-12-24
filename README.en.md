@@ -57,7 +57,7 @@ On a first start nothing else is installed yet: an update under 设置 → 更�
 
 ## Build and test
 
-Needs Rust 1.88 or later, and Node.js to build the page, which then goes into the program (without it the program builds too, and its pages say the page is missing).
+Needs Rust 1.88 or later (1.94 for the app), and Node.js to build the page, which then goes into the program (without it the program builds too, and its pages say the page is missing).
 
 ```sh
 (cd web && npm ci && npm run build)

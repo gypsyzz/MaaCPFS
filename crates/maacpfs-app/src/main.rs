@@ -378,7 +378,10 @@ fn run(start: Start) {
     texts::choose(maacpfs::server::page::machine_ui(&data).0);
     let base = base_of(&data);
     let own = !answers(&base);
-    let built = tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(not(windows))]
+    let builder = builder.plugin(tauri_plugin_dialog::init());
+    let built = builder
         .plugin(tauri_plugin_single_instance::init(|app, _arguments, _folder| show(app)))
         .plugin(tauri_plugin_autostart::Builder::new().app_name("MaaCPFS").args([HIDDEN]).build())
         .plugin(tauri_plugin_opener::init())

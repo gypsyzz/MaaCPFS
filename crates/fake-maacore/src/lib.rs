@@ -5,7 +5,7 @@
 //! task takes; a stop ends it early), `error` (the task ends with TaskChainError), `crash` (the process aborts), `print` (a
 //! line on stdout), `hang_on_stop` (a stop does not return) and `spawn` (a command that keeps running in the background).
 //! The task type `Unknown` is refused, the address `nowhere` cannot be connected to, `late`
-//! only at the third try.
+//! only at the third try, and `size-<width>x<height>` is a device of that resolution.
 
 use std::{
     ffi::{CStr, c_char, c_void},
@@ -173,7 +173,14 @@ unsafe extern "system" fn AsstAsyncConnect(handle: *mut c_void, adb: *const c_ch
     let address = unsafe { string(address) };
     log(&format!("connect {} {address} {}", unsafe { string(adb) }, unsafe { string(config) }));
     let tries = core.tries.fetch_add(1, Ordering::SeqCst) + 1;
-    if address == "nowhere" || (address == "late" && tries < 3) {
+    // `size-1600x1000`: a device with this resolution, taken or refused as MaaCore does.
+    let size: Option<(i64, i64)> = address.strip_prefix("size-").and_then(|size| size.split_once('x')).and_then(|(width, height)| Some((width.parse().ok()?, height.parse().ok()?)));
+    let refused = size.is_some_and(|(width, height)| width < 1280 || height < 720 || width * 9 != height * 16);
+    if let Some((width, height)) = size {
+        let (what, why) = if refused { ("UnsupportedResolution", "Not 16:9") } else { ("ResolutionInfo", "Normal") };
+        core.send(2, json!({"uuid": "fake", "what": what, "why": why, "details": {"width": width, "height": height}}));
+    }
+    if refused || address == "nowhere" || (address == "late" && tries < 3) {
         core.send(2, json!({"what": "ConnectFailed", "why": "ConnectFailed", "uuid": "", "details": {"adb": "adb", "address": address, "config": ""}}));
     } else {
         core.connected.store(true, Ordering::SeqCst);

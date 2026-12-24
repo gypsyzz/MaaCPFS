@@ -101,6 +101,7 @@ export const RULES: [string, string][] = [
   ["ScreencapFailed", "截图失败，如反复出现请尝试重启或更换模拟器！"],
   ["FastestWayToScreencap {method} {cost}", "最快截图耗时: {cost}ms ({method})"],
   ["TouchModeNotAvailable", "触控模式不可用。请进入 ｢设置 - 连接设置｣ 切换其他触控模式。"],
+  ["UnsupportedResolution {size}", "分辨率 {size} 不支持，请设置为 720p 或更高，且为 16:9 比例，推荐使用 1280x720 或 1920x1080"],
   ["UnsupportedResolution", "模拟器分辨率不支持，请设置为 720p 或更高，且为 16:9 比例，推荐使用 1280x720 或 1920x1080"],
   ["ResolutionAcquisitionFailure", "模拟器分辨率获取失败，建议重启模拟器与 ADB 或重启电脑，或更换模拟器后再次尝试"],
   ["Failed to connect to android device, {why}, Please check your connect configuration: {rest}", "连接失败: {why}。请 ｢检查连接设置｣ → ｢尝试重启模拟器与 ADB｣ → ｢重启电脑｣ {rest}"],
@@ -112,6 +113,7 @@ export const RULES: [string, string][] = [
   // The game's Windows client, opened by us.
   ["PC client: not open; starting {program}", "PC 客户端: 未打开，正在尝试启动: {program}"],
   ["PC client: open", "PC 客户端: 已打开"],
+  ["PC client: the game's UI scale is not 100%, so most tasks will fail; set it in the game under 设置 → 游戏 → UI 缩放", "PC 客户端: 游戏的 UI 缩放不是 100%，大部分任务会失败；请在游戏的 设置 → 游戏 → UI 缩放 中修改"],
   ["PC client: {what:line}", "PC 客户端: {what}"],
   ["its window did not open within {n} s", "游戏窗口在 {n} 秒内没有打开"],
   ["the PC client", " PC 客户端"],

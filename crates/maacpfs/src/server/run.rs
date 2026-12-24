@@ -12,7 +12,7 @@ use super::{
     container, device, emulator,
     error::{ApiError, ApiResult},
     facts::{Move, PermitWatch, RunFacts, base_shift, next_plan, plan_file, plans_left, reached_goal},
-    generated,
+    fit, generated,
     install::{self, Held},
     log::Level,
     playcover, power,
@@ -143,8 +143,18 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, mut start: 
     let permits = matches!(start.kind, "queue" | "task") && start.tasks.iter().any(|task| task.kind == "Recruit");
     let options = Options::new(app.program.clone(), folders.state.join("run"));
     let object = profile.run_object();
-    let context =
-        Context { config: Value::Null, mends: VecDeque::new(), kind: start.kind, installation: installed.installation, client_type: config["client_type"].as_str().unwrap_or("Official").to_owned(), files: folders.files.clone(), facts, table: None, permits: permits.then(PermitWatch::default) };
+    let context = Context {
+        config: Value::Null,
+        mends: VecDeque::new(),
+        fit: fit::Check::default(),
+        kind: start.kind,
+        installation: installed.installation,
+        client_type: config["client_type"].as_str().unwrap_or("Official").to_owned(),
+        files: folders.files.clone(),
+        facts,
+        table: None,
+        permits: permits.then(PermitWatch::default),
+    };
     let (app, profile, mut config, library) = (app.clone(), profile.clone(), config.clone(), installed.library);
     let device = if DEVICE_KINDS.contains(&start.kind) { container::device_of(&app, &profile, &config) } else { None };
     // Only the whole list (Link Start! or a timer) and a run that opens the game itself start the device: any other single
@@ -252,7 +262,10 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, mut start: 
         // The game's Windows client: its window now (SPEC 5.1).
         if let Connection::Window { window, .. } = &mut plan.connection {
             match emulator::game_window(&config) {
-                Ok(found) => *window = found,
+                Ok(found) => {
+                    *window = found;
+                    context.fit.client(&profile, &config);
+                }
                 Err(reason) => {
                     profile.say(Level::Error, &format!("{reason}; MaaCore was not started"));
                     finish(&app, &profile, end).await;
@@ -350,6 +363,8 @@ struct Context {
     config: Value,
     /// What is still to be tried when the device does not answer.
     mends: VecDeque<device::Mend>,
+    /// Whether MaaCore can work with the game as it is set.
+    fit: fit::Check,
 }
 
 /// The number of permits the chains of this run give, kept and sent to open pages.
@@ -505,6 +520,7 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
                     context.facts.appended.insert(task_id, id);
                 }
                 Some(Event::Connected { .. }) => {
+                    context.fit.tell(profile, &context.config);
                     deadline = limit.map(|minutes| Instant::now() + Duration::from_secs(minutes * 60));
                     if awake.as_mut().is_some_and(KeepAwake::failed) {
                         profile.say(Level::Warn, "this computer cannot be kept awake");
@@ -534,6 +550,9 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
                         // The game has its sound back before a task or 完成后 closes it: Windows remembers the state.
                         mute.take();
                     }
+                    if code == msg::CONNECTION_INFO {
+                        context.fit.message(&details);
+                    }
                     if code == msg::CONNECTION_INFO
                         && let Some((line_level, text, stops)) = emulator::check_enhancements(&context.config, &details)
                     {
@@ -549,10 +568,16 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
                     while let Ok(event) = events.try_recv() {
                         match event {
                             Event::Line(line) => profile.say(level(line.level), &line.text),
-                            Event::Message { code, details } => message(profile, &mut context, code, &details).await,
+                            Event::Message { code, details } => {
+                                if code == msg::CONNECTION_INFO {
+                                    context.fit.message(&details);
+                                }
+                                message(profile, &mut context, code, &details).await;
+                            }
                             _ => {}
                         }
                     }
+                    context.fit.tell(profile, &context.config);
                     if let Some(watch) = &context.permits {
                         take_permits(profile, watch, true);
                     }

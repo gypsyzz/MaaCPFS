@@ -27,5 +27,11 @@ ureq.workspace = true
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-foundation.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
+[target.'cfg(not(windows))'.dependencies]
+tauri-plugin-dialog.workspace = true
+
 [lints]
 workspace = true

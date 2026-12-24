@@ -70,6 +70,17 @@ fn notices(list: &Value, shown: &mut HashSet<String>) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Settings of the game that MaaCore cannot work with, as the last runs found them: the popup's title and text, each once.
+fn device_warnings(list: &Value, shown: &mut HashSet<String>) -> Vec<(String, String)> {
+    let profiles = list.as_array().map(Vec::as_slice).unwrap_or_default();
+    let fresh = profiles.iter().filter_map(|profile| {
+        let warning = &profile["device_warning"];
+        let words = |key: &str| warning[key][texts::lang()].as_str().map(str::to_owned);
+        shown.insert(format!("{} fit {}", profile["slug"].as_str()?, warning["id"].as_str()?)).then(|| Some((words("title")?, words("text")?))).flatten()
+    });
+    fresh.collect()
+}
+
 fn menu(app: &AppHandle, lines: Option<&[Line]>, running: bool) -> tauri::Result<Menu<tauri::Wry>> {
     let own = app.state::<Server>().own;
     let mut items: Vec<Box<dyn IsMenuItem<tauri::Wry>>> = vec![
@@ -167,6 +178,9 @@ pub fn watch(app: AppHandle) {
         for (title, text) in found.iter().flat_map(|(_, _, list)| notices(list, &mut noticed)) {
             notify::show(title, text);
         }
+        for (title, text) in found.iter().flat_map(|(_, _, list)| device_warnings(list, &mut noticed)) {
+            notify::popup(&app, &title, &text);
+        }
         let autostart = app.autolaunch().is_enabled().unwrap_or(false);
         let now = (found.as_ref().map(|(lines, ..)| lines.clone()), found.as_ref().is_some_and(|(_, running, _)| *running), autostart, lang);
         if shown.as_ref() != Some(&now) {
@@ -198,5 +212,14 @@ mod tests {
         assert_eq!(notices(&two, &mut shown).iter().map(|(title, _)| title.as_str()).collect::<Vec<_>>(), ["定时任务即将执行 · 乙"]);
         assert!(notices(&two, &mut shown).is_empty());
         assert!(notices(&Value::Null, &mut shown).is_empty());
+    }
+
+    #[test]
+    fn a_warning_pops_up_once() {
+        texts::choose(Some("zh"));
+        let list = json!([{"slug": "a", "name": "甲", "device_warning": {"id": "2026-12-24T02:00:00Z", "title": {"zh": "标题", "en": "Title"}, "text": {"zh": "分辨率", "en": "Resolution"}}}, {"slug": "b", "device_warning": null}]);
+        let mut shown = HashSet::new();
+        assert_eq!(device_warnings(&list, &mut shown), [("标题".to_owned(), "分辨率".to_owned())]);
+        assert!(device_warnings(&list, &mut shown).is_empty() && device_warnings(&Value::Null, &mut shown).is_empty());
     }
 }

@@ -54,6 +54,8 @@ struct Shared {
     /// The server has gone away.
     orphan: AtomicBool,
     task_error: AtomicBool,
+    /// MaaCore does not take the device's resolution: no other try to connect changes that.
+    refused: AtomicBool,
     /// The server's answer to a question of the worker.
     go_on: AtomicBool,
     finish: Mutex<Option<Finish>>,
@@ -221,7 +223,7 @@ fn work(plan: &Plan, shared: &Arc<Shared>, out: &Out) -> Result<i32, Failure> {
         if stopped() {
             return Ok(exit::STOPPED);
         }
-        if reconnects == 0 {
+        if reconnects == 0 || shared.refused.load(Ordering::SeqCst) {
             return Err(Failure { code: exit::NO_CONNECTION, why: "no connection to the device".into() });
         }
         reconnects -= 1;
@@ -307,12 +309,14 @@ fn load(plan: &Plan) -> Result<Arc<Library>, Failure> {
 fn new_assistant(library: Arc<Library>, shared: &Arc<Shared>, out: &Out) -> maacpfs_core::Result<Assistant> {
     let (shared, out) = (Arc::downgrade(shared), out.clone());
     Assistant::new(library, move |code, details| {
-        if code == msg::TASK_CHAIN_ERROR
-            && let Some(shared) = shared.upgrade()
-        {
-            shared.task_error.store(true, Ordering::SeqCst);
-        }
         let details = serde_json::from_str(details).unwrap_or_else(|_| Value::String(details.to_owned()));
+        if let Some(shared) = shared.upgrade() {
+            match code {
+                msg::TASK_CHAIN_ERROR => shared.task_error.store(true, Ordering::SeqCst),
+                msg::CONNECTION_INFO if details["what"] == "UnsupportedResolution" => shared.refused.store(true, Ordering::SeqCst),
+                _ => {}
+            }
+        }
         out.send(FromWorker::Msg { code, details });
     })
 }

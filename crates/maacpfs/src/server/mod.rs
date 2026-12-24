@@ -13,6 +13,7 @@ pub mod doc;
 pub mod emulator;
 pub mod error;
 pub mod facts;
+pub mod fit;
 pub mod generated;
 pub mod guards;
 pub mod install;

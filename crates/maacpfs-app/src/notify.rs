@@ -1,4 +1,7 @@
-//! Notifications of the system (the desktop's service on Linux, a toast on Windows, the notification centre on a Mac).
+//! Notifications of the system (the desktop's service on Linux, a toast on Windows, the notification centre on a Mac), and
+//! the popup window for what keeps MaaCore from working.
+
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Shows one, on a thread of its own: some systems answer only once it is gone. Without a service nothing happens.
 pub fn show(title: String, text: String) {
@@ -10,6 +13,33 @@ pub fn show(title: String, text: String) {
             eprintln!("no notification: {error}");
         }
     });
+}
+
+/// A window of its own, apart from the app's, which may be hidden. One at a time: while one is not answered, timed runs
+/// through the night would only pile up more.
+pub fn popup(app: &tauri::AppHandle, title: &str, text: &str) {
+    static OPEN: AtomicBool = AtomicBool::new(false);
+    if !OPEN.swap(true, Ordering::SeqCst) {
+        window(app, title, text, || OPEN.store(false, Ordering::SeqCst));
+    }
+}
+
+/// Above every other window: the game's client may fill the screen.
+#[cfg(windows)]
+fn window(_app: &tauri::AppHandle, title: &str, text: &str, closed: fn()) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW};
+    let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let (title, text) = (wide(title), wide(text));
+    std::thread::spawn(move || {
+        unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND) };
+        closed();
+    });
+}
+
+#[cfg(not(windows))]
+fn window(app: &tauri::AppHandle, title: &str, text: &str, closed: fn()) {
+    use tauri_plugin_dialog::{DialogExt as _, MessageDialogKind};
+    app.dialog().message(text).title(title).kind(MessageDialogKind::Warning).show(move |_| closed());
 }
 
 /// The app's icon: the AppImage's own file, else the installed one by its name.
