@@ -56,39 +56,27 @@ pub fn popup(app: &tauri::AppHandle, title: &str, text: &str) {
     }
 }
 
-/// Above every other window: the game's client may fill the screen.
+/// Above every other window: the game's client may fill the screen. Windows does not let a program that is not in front put
+/// a window on top afterwards: the box's own flag and `SetWindowPos` left it behind the window in use on a real PC
+/// (2026-12-24; `SetWindowPos` reports success all the same). A window made on top from the start is, and what it owns is with
+/// it: here one that is never shown.
 #[cfg(windows)]
 fn window(_app: &tauri::AppHandle, title: &str, text: &str, closed: impl FnOnce() + Send + 'static) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW};
+    use std::ptr::null_mut;
+    use windows_sys::Win32::UI::WindowsAndMessaging::{CreateWindowExW, DestroyWindow, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MessageBoxW, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP};
     let wide = |text: &str| text.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let (title, text) = (wide(title), wide(text));
-    let name = title.clone();
+    let (title, text, class) = (wide(title), wide(text), wide("STATIC"));
+    // The owner belongs to the thread of the box, which answers its messages.
     std::thread::spawn(move || {
-        unsafe { MessageBoxW(std::ptr::null_mut(), text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND) };
-        closed();
-    });
-    std::thread::spawn(move || raise(&name));
-}
-
-/// Puts the box on top once it is there. Its own flags did not do it on a real PC (2026-12-24): it lay behind the window
-/// in use. AnchoredTouch raises the game for each touch, so it is done again for a while.
-#[cfg(windows)]
-fn raise(title: &[u16]) {
-    use windows_sys::Win32::{
-        System::Threading::GetCurrentProcessId,
-        UI::WindowsAndMessaging::{FindWindowW, GetWindowThreadProcessId, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos},
-    };
-    let class: Vec<u16> = "#32770".encode_utf16().chain([0]).collect();
-    for _ in 0..20 {
-        std::thread::sleep(std::time::Duration::from_millis(500));
         unsafe {
-            let (window, mut process) = (FindWindowW(class.as_ptr(), title.as_ptr()), 0u32);
-            GetWindowThreadProcessId(window, &mut process);
-            if process == GetCurrentProcessId() {
-                SetWindowPos(window, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            let owner = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, class.as_ptr(), title.as_ptr(), WS_POPUP, 0, 0, 0, 0, null_mut(), null_mut(), null_mut(), std::ptr::null());
+            MessageBoxW(owner, text.as_ptr(), title.as_ptr(), MB_OK | MB_ICONWARNING | MB_TOPMOST | MB_SETFOREGROUND);
+            if !owner.is_null() {
+                DestroyWindow(owner);
             }
         }
-    }
+        closed();
+    });
 }
 
 #[cfg(not(windows))]
