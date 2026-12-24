@@ -4,7 +4,8 @@
 //! Five wrong passwords from one address within 15 minutes hold it off for the rest of those minutes.
 //!
 //! The machine itself never needs the password: a request from a loopback address with a loopback Host (the app, a
-//! browser on the same machine). A reverse proxy on the same machine sends another Host, so it is asked.
+//! browser on the same machine) that no proxy has passed on. A reverse proxy on the same machine is known by the headers
+//! it adds, or by the Host when it keeps the visitor's; nginx does neither unless told to (README).
 
 use std::{
     collections::HashMap,
@@ -15,6 +16,7 @@ use std::{
 };
 
 use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
+use axum::http::{HeaderMap, header};
 use jiff::Timestamp;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -27,6 +29,8 @@ const ATTEMPTS: usize = 5;
 const MAX_SESSIONS: usize = 200;
 const MIN_LENGTH: usize = 4;
 const MAX_LENGTH: usize = 256;
+/// What proxies add to a request they pass on for somebody else.
+const PASSED_ON: [&str; 8] = ["forwarded", "x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-server", "x-real-ip", "via", "cf-connecting-ip"];
 
 /// The argon2id hash of a password, as kept in `server.json`.
 pub fn hash(password: &str) -> Result<String, String> {
@@ -59,9 +63,12 @@ fn host_name(host: &str) -> String {
     host.rsplit_once(':').filter(|(_, port)| port.bytes().all(|byte| byte.is_ascii_digit())).map(|(name, _)| name.to_owned()).unwrap_or(host)
 }
 
-/// A request from this machine: a loopback peer and a loopback Host.
-pub fn is_local(peer: Option<SocketAddr>, host: &str) -> bool {
-    let name = host_name(host);
+/// A request from this machine: a loopback peer, a loopback Host, and no sign of a proxy.
+pub fn is_local(peer: Option<SocketAddr>, headers: &HeaderMap) -> bool {
+    if PASSED_ON.iter().any(|name| headers.contains_key(*name)) {
+        return false;
+    }
+    let name = host_name(headers.get(header::HOST).and_then(|value| value.to_str().ok()).unwrap_or_default());
     let loopback_host = name == "localhost" || name.parse::<IpAddr>().is_ok_and(|address| address.is_loopback());
     peer.is_some_and(|peer| peer.ip().is_loopback() || peer.ip().to_canonical().is_loopback()) && loopback_host
 }
@@ -104,11 +111,9 @@ impl Sessions {
     pub fn login(&self, address: IpAddr, password: &str, stored: &str) -> Option<String> {
         if !verify(password, stored) {
             let mut failures = self.failures.lock().expect("sessions lock");
-            let entry = failures.entry(address).or_insert((Instant::now(), 0));
-            if entry.0.elapsed() >= WINDOW {
-                *entry = (Instant::now(), 0);
-            }
-            entry.1 += 1;
+            // Those of every address are over after the 15 minutes, not only this one's.
+            failures.retain(|_, (since, _)| since.elapsed() < WINDOW);
+            failures.entry(address).or_insert((Instant::now(), 0)).1 += 1;
             return None;
         }
         self.failures.lock().expect("sessions lock").remove(&address);
@@ -164,9 +169,15 @@ mod tests {
         assert!(hash("abc").is_err());
         let loopback: SocketAddr = "127.0.0.1:5000".parse().unwrap();
         let lan: SocketAddr = "192.0.2.4:5000".parse().unwrap();
-        assert!(is_local(Some(loopback), "127.0.0.1:6001") && is_local(Some(loopback), "localhost:6001") && is_local(Some("[::1]:5".parse().unwrap()), "[::1]:6001"));
-        assert!(!is_local(Some(loopback), "maa.example:6001"), "a proxy on this machine");
-        assert!(!is_local(Some(lan), "127.0.0.1:6001") && !is_local(None, "127.0.0.1:6001"));
+        let host = |host: &str| HeaderMap::from_iter([(header::HOST, host.parse().unwrap())]);
+        assert!(is_local(Some(loopback), &host("127.0.0.1:6001")) && is_local(Some(loopback), &host("localhost:6001")) && is_local(Some("[::1]:5".parse().unwrap()), &host("[::1]:6001")));
+        assert!(!is_local(Some(loopback), &host("maa.example:6001")), "a proxy on this machine that keeps the Host");
+        for name in ["X-Forwarded-For", "Forwarded", "Via", "CF-Connecting-IP"] {
+            let mut passed_on = host("127.0.0.1:6001");
+            passed_on.insert(header::HeaderName::try_from(name).unwrap(), "203.0.113.5".parse().unwrap());
+            assert!(!is_local(Some(loopback), &passed_on), "a proxy on this machine that sets the Host: {name}");
+        }
+        assert!(!is_local(Some(lan), &host("127.0.0.1:6001")) && !is_local(None, &host("127.0.0.1:6001")));
         assert_eq!(cookie_token("a=1; maacpfs_session=abc; b=2"), Some("abc"));
         assert_eq!(cookie_token("maacpfs_session="), None);
     }
@@ -183,6 +194,12 @@ mod tests {
             assert!(sessions.login(address, "wrong", &stored).is_none());
         }
         assert!(sessions.held_off(address).is_some_and(|seconds| seconds > 800));
+        if let Some(before) = Instant::now().checked_sub(WINDOW) {
+            sessions.failures.lock().unwrap().get_mut(&address).unwrap().0 = before;
+            assert!(sessions.held_off(address).is_none());
+            sessions.login("192.0.2.5".parse().unwrap(), "wrong", &stored);
+            assert_eq!(sessions.failures.lock().unwrap().len(), 1, "the old ones are forgotten");
+        }
         sessions.logout(&token);
         assert!(!sessions.valid(&token));
     }

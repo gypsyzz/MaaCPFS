@@ -6,6 +6,10 @@ The program and its files are named MaaCPFS.
 MaaCPFS.exe is the app: it shows MaaCPFS in a window and puts an icon in the
 notification area, and it runs the server that other devices may open.
 
+Its page is plain HTTP, meant for this computer and your local network only. Do
+not forward or expose it to the public internet; from outside, use a VPN such
+as WireGuard, or SSH.
+
 Everything it keeps (settings, users, MaaCore, logs) is in the data folder
 beside it. Move the whole folder to move MaaCPFS; delete it to remove MaaCPFS.
 

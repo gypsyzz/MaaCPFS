@@ -725,8 +725,8 @@
           <Row path="connection.address" labelKey="settings.connection.address" error={errors["connection.address"]}>
             {#snippet children(id)}{@render text("connection.address", id, addressPlaceholderKey(preset))}{/snippet}
           </Row>
-          <Row path="connection.adb_path" labelKey="settings.connection.adb_path" helpKey={runState.system === "windows" && !owner ? LOCAL_ONLY : undefined} error={errors["connection.adb_path"]}>
-            {#snippet children(id)}{@render text("connection.adb_path", id, undefined, runState.system === "windows" && !owner)}{/snippet}
+          <Row path="connection.adb_path" labelKey="settings.connection.adb_path" helpKey={owner ? undefined : LOCAL_ONLY} error={errors["connection.adb_path"]}>
+            {#snippet children(id)}{@render text("connection.adb_path", id, undefined, !owner)}{/snippet}
           </Row>
           <Row path="connection.config" labelKey="settings.connection.config" helpKey="settings.connection.config_help" error={errors["connection.config"]}>
             {#snippet children(id)}{@render select("connection.config", [{value: "", key: "settings.connection.config_auto"}, ...connectionConfigs(runState.system, configName).map(configOption)], id, (next) => (configName = next))}{/snippet}

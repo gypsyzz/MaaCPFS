@@ -582,9 +582,9 @@ async fn put_config(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>,
     }
     let mut store = profile.store.lock().await;
     // Programs and their folders only from this machine, whoever is logged in (SPEC 4.3).
-    if !auth::is_local(peer.map(|peer| peer.0.0), host_of(&headers))
+    if !auth::is_local(peer.map(|peer| peer.0.0), &headers)
         && let Ok(merged) = store::merge_config(store.config(), &body["config"])
-        && let Some(path) = store::owner_change(store.config(), &merged, cfg!(windows))
+        && let Some(path) = store::owner_change(store.config(), &merged)
     {
         return Err(ApiError::new(403, format!("{path} can only be changed on the computer MaaCPFS runs on")).code("local_only").field(path));
     }
@@ -1039,10 +1039,6 @@ fn peer_of<B>(request: &axum::http::Request<B>) -> Option<std::net::SocketAddr> 
     request.extensions().get::<axum::extract::ConnectInfo<std::net::SocketAddr>>().map(|info| info.0)
 }
 
-fn host_of(headers: &HeaderMap) -> &str {
-    headers.get(header::HOST).and_then(|value| value.to_str().ok()).unwrap_or_default()
-}
-
 fn logged_in(app: &App, headers: &HeaderMap) -> bool {
     headers.get(header::COOKIE).and_then(|value| value.to_str().ok()).and_then(auth::cookie_token).is_some_and(|token| app.sessions.valid(token))
 }
@@ -1053,7 +1049,7 @@ async fn login_layer(State(app): State<Arc<App>>, request: axum::http::Request<a
     let path = request.uri().path();
     let open = path == "/login" || path.starts_with("/static/") || path.starts_with("/local/") || matches!(path, "/api/login" | "/api/logout" | "/api/session");
     let needed = app.password.read().expect("password lock").is_some();
-    if !needed || open || auth::is_local(peer_of(&request), host_of(request.headers())) || logged_in(&app, request.headers()) {
+    if !needed || open || auth::is_local(peer_of(&request), request.headers()) || logged_in(&app, request.headers()) {
         return next.run(request).await;
     }
     if request.method() == axum::http::Method::GET && guards::is_page(path) {
@@ -1065,7 +1061,7 @@ async fn login_layer(State(app): State<Arc<App>>, request: axum::http::Request<a
 
 async fn login_page(State(app): State<Arc<App>>, Query(query): Query<BTreeMap<String, String>>, headers: HeaderMap, request: axum::extract::Request) -> Response {
     let needed = app.password.read().expect("password lock").is_some();
-    if !needed || auth::is_local(peer_of(&request), host_of(&headers)) || logged_in(&app, &headers) {
+    if !needed || auth::is_local(peer_of(&request), &headers) || logged_in(&app, &headers) {
         return page::redirect(&page::safe_next(query.get("next").map(String::as_str)));
     }
     page::login(&app, &query, &headers)
@@ -1105,7 +1101,7 @@ async fn logout(State(app): State<Arc<App>>, headers: HeaderMap) -> Response {
 /// `GET /api/session`: `{"password", "logged_in", "local"}`.
 async fn session(State(app): State<Arc<App>>, headers: HeaderMap, request: axum::extract::Request) -> Response {
     let needed = app.password.read().expect("password lock").is_some();
-    axum::Json(auth::session_doc(needed, logged_in(&app, &headers), auth::is_local(peer_of(&request), host_of(&headers)))).into_response()
+    axum::Json(auth::session_doc(needed, logged_in(&app, &headers), auth::is_local(peer_of(&request), &headers))).into_response()
 }
 
 async fn power_cancel(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
@@ -1163,7 +1159,7 @@ async fn emulators(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) 
 /// program has been started; that one waits for it.
 async fn restart_elevated(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, peer: Option<axum::Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>, headers: HeaderMap) -> ApiResult<Response> {
     app.profile(&slug)?;
-    if !auth::is_local(peer.map(|peer| peer.0.0), host_of(&headers)) {
+    if !auth::is_local(peer.map(|peer| peer.0.0), &headers) {
         return Err(ApiError::new(403, "only on the computer MaaCPFS runs on: Windows asks for permission there").code("local_only"));
     }
     let elevate = app.elevate.lock().expect("elevate lock").clone();
@@ -1286,7 +1282,7 @@ async fn playcover_picture(profile: &Profile, config: &Value) -> ApiResult<Vec<u
 /// it is allowed. Only from the Mac itself, where the question shows.
 async fn screen_recording(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, peer: Option<axum::Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>, headers: HeaderMap) -> ApiResult<Response> {
     app.profile(&slug)?;
-    if !auth::is_local(peer.map(|peer| peer.0.0), host_of(&headers)) {
+    if !auth::is_local(peer.map(|peer| peer.0.0), &headers) {
         return Err(ApiError::new(403, "only on the Mac MaaCPFS runs on").code("local_only"));
     }
     let allowed = tokio::task::spawn_blocking(crate::platform::ask_to_record_screen).await.unwrap_or(false);

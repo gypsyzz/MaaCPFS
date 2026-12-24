@@ -50,8 +50,7 @@ fn same(a: &str, b: &str) -> bool {
 /// From this machine, with the token.
 pub async fn only_local(State(app): State<Arc<App>>, request: Request, next: Next) -> Response {
     let peer = request.extensions().get::<ConnectInfo<std::net::SocketAddr>>().map(|info| info.0);
-    let host = request.headers().get(header::HOST).and_then(|value| value.to_str().ok()).unwrap_or_default();
-    if !auth::is_local(peer, host) {
+    if !auth::is_local(peer, request.headers()) {
         return ApiError::new(403, "the local settings are for this machine only").into_response();
     }
     let given = request.headers().get(header::AUTHORIZATION).and_then(|value| value.to_str().ok()).and_then(|value| value.strip_prefix("Bearer ")).unwrap_or_default();
@@ -332,8 +331,7 @@ async fn restart(State(app): State<Arc<App>>) -> Response {
 /// `GET /local/`: the page of the local settings, for this machine only.
 async fn local_page(State(app): State<Arc<App>>, axum::extract::Query(query): axum::extract::Query<std::collections::BTreeMap<String, String>>, request: Request) -> Response {
     let peer = request.extensions().get::<ConnectInfo<std::net::SocketAddr>>().map(|info| info.0);
-    let host = request.headers().get(header::HOST).and_then(|value| value.to_str().ok()).unwrap_or_default();
-    if !auth::is_local(peer, host) {
+    if !auth::is_local(peer, request.headers()) {
         return ApiError::new(403, "the local settings are for this machine only").into_response();
     }
     super::page::local(&app, &query, request.headers())

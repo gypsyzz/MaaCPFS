@@ -60,7 +60,7 @@ jobs:
           tar -czf "packages/$name.tar.gz" "$name"
       - name: The app
         working-directory: crates/maacpfs-app
-        run: npx --yes @tauri-apps/cli@2 build --bundles appimage,deb
+        run: npx --yes @tauri-apps/cli@2.13.1 build --bundles appimage,deb
       - name: The app's packages
         run: |
           cp target/release/bundle/appimage/*.AppImage "packages/MaaCPFS-${VERSION}-linux-${{ matrix.arch }}.AppImage"
@@ -107,7 +107,7 @@ jobs:
       - run: rustup update --no-self-update stable && rustup default stable
       - name: The app and its installer
         working-directory: crates/maacpfs-app
-        run: npx --yes @tauri-apps/cli@2 build --bundles nsis
+        run: npx --yes @tauri-apps/cli@2.13.1 build --bundles nsis
       - name: The packages
         run: |
           mkdir -p packages
@@ -158,7 +158,7 @@ jobs:
       - run: rustup update --no-self-update stable && rustup default stable && rustup target add aarch64-apple-darwin x86_64-apple-darwin
       - name: The app
         working-directory: crates/maacpfs-app
-        run: npx --yes @tauri-apps/cli@2 build --target universal-apple-darwin --bundles app
+        run: npx --yes @tauri-apps/cli@2.13.1 build --target universal-apple-darwin --bundles app
       - name: The app is whole
         run: |
           app="$TARGET/bundle/macos/MaaCPFS.app"

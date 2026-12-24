@@ -1859,6 +1859,10 @@ fn the_password_and_the_local_settings() {
     let (status, _, body) = from_another_device(port, "GET", &format!("/{slug}/api/state"), None, None);
     assert_eq!((status, serde_json::from_str::<Value>(&body).unwrap()["code"].clone()), (401, json!("login")));
     assert_eq!(server.get(&format!("/{slug}/api/state")).status, 200, "this machine");
+    for path in [format!("/{slug}/api/state"), "/local/api/settings".to_owned()] {
+        let passed_on = server.agent.get(format!("{}{path}", server.base)).header("X-Forwarded-For", "203.0.113.5").call().unwrap().status().as_u16();
+        assert!([401, 403].contains(&passed_on), "a proxy on this machine is asked like any other device: {path} {passed_on}");
+    }
     let session: Value = serde_json::from_str(&from_another_device(port, "GET", "/api/session", None, None).2).unwrap();
     assert_eq!(session, json!({"password": true, "logged_in": false, "local": false}));
     let (status, _, body) = from_another_device(port, "POST", "/api/login", None, Some(r#"{"password": "wrong"}"#));
@@ -2180,6 +2184,12 @@ fn programs_are_set_on_this_machine_only() {
         let (status, body) = remote(json!({"emulator": {key: "\\\\elsewhere\\share\\x.exe"}}));
         assert_eq!((status, body["code"].clone(), body["field"].clone()), (403, json!("local_only"), json!(format!("emulator.{key}"))), "{body}");
     }
+    let (status, body) = remote(json!({"connection": {"adb_path": "/elsewhere/adb"}}));
+    assert_eq!((status, body["field"].clone()), (403, json!("connection.adb_path")), "on every system: {body}");
+    // A proxy on this machine passes somebody else's request on, with this machine's address as the Host.
+    let rev = server.get(&path).body["rev"].clone();
+    let passed_on = server.agent.put(format!("{}{path}", server.base)).header("X-MAA-WebUI", "1").header("X-Forwarded-For", "203.0.113.5").header("Content-Type", "application/json");
+    assert_eq!(passed_on.send(json!({"config": {"run": {"script_before": "x"}}, "rev": rev}).to_string()).unwrap().status(), 403);
     // Together with an allowed change nothing is saved.
     assert_eq!(remote(json!({"emulator": {"program": "x.exe"}, "ui": {"theme": "dark"}})).0, 403);
     let stored = server.get(&path).body["config"].clone();

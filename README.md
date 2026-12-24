@@ -44,6 +44,15 @@ Linux、Windows 和 macOS 的编译和测试在 GitHub Actions 上进行。本�
 
 首次启动时其他东西都还没有安装：在 设置 → 更新设置 中更新，即可安装 MaaCore（本系统的 MAA 安装包和我们的补丁库）及资源。应用的托盘菜单可打开设置：语言和主题、允许其他设备打开网页、为它们设置的密码、端口、多用户模式和用户。没有应用时，同样的设置可用 `maacpfs config show`、`maacpfs config set <键> <值>` 和 `maacpfs config password` 修改。
 
+## 从其他设备打开
+
+> [!IMPORTANT]
+> **网页使用不加密的 HTTP，只供本机和局域网使用。不要把它转发或开放到公网。需要在外面访问时，请使用 VPN（如 WireGuard）或 SSH。**
+
+- **VPN**：连上家里的 WireGuard 后，和在局域网中一样打开。
+- **SSH**：`ssh -L 6001:127.0.0.1:6001 <用户>@<电脑>`，然后打开 `http://127.0.0.1:6001/`。这样打开等同于在本机上打开：不需要密码，也可以修改脚本和程序路径。
+- **反向代理**（同样只限局域网或 VPN 内）：与 MaaCPFS 在同一台电脑上时，MaaCPFS 靠代理添加的请求头（如 `X-Forwarded-For`）认出它，把访问者当作其他设备。nginx 默认不添加，访问者会被当作本机，跳过密码；必须加上 `proxy_set_header Host $http_host;`，并把浏览器中的地址（如 `maa.lan`，不是 80 端口时写成 `maa.lan:8080`）加入 `server.json` 的 `allowed_hosts`。
+
 ## 编译和测试
 
 需要 Rust 1.88 或更新的版本；编译网页需要 Node.js，编译好的网页会打包进程序（没有它程序也能编译，只是网页会提示尚未编译）。

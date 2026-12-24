@@ -44,6 +44,15 @@ Each release has, for x86-64 and for aarch64:
 
 On a first start nothing else is installed yet: an update under 设置 → 更新设置 installs MaaCore (MAA's package for this system and our patched library) and the resources. The app's tray opens Settings (设置): the language and theme, letting other devices open the page, a password for them, the port, 多用户模式 and the users. Without the app the same settings are `maacpfs config show`, `maacpfs config set <key> <value>` and `maacpfs config password`.
 
+## Opening it from other devices
+
+> [!IMPORTANT]
+> **The page is plain HTTP without encryption, meant for this computer and your local network only. Do not forward or expose it to the public internet. To reach it from outside, use a VPN such as WireGuard, or SSH.**
+
+- **VPN**: once connected to your WireGuard at home, open it as on the local network.
+- **SSH**: `ssh -L 6001:127.0.0.1:6001 <user>@<computer>`, then open `http://127.0.0.1:6001/`. This counts as opening it on the computer itself: no password, and scripts and program paths can be changed.
+- **A reverse proxy** (also only inside your network or VPN): on the same computer, MaaCPFS knows it by the headers it adds, such as `X-Forwarded-For`, and treats the visitor as another device. nginx adds none by default, so its visitors would count as this computer and skip the password: it must have `proxy_set_header Host $http_host;`, and the address in the browser (`maa.lan`, or `maa.lan:8080` when the port is not 80) goes into `allowed_hosts` in `server.json`.
+
 ## Build and test
 
 Needs Rust 1.88 or later, and Node.js to build the page, which then goes into the program (without it the program builds too, and its pages say the page is missing).

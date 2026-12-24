@@ -14,6 +14,8 @@ MaaCrossPlatform for Mac（测试版 / test build）
 使用 PlayCover 时，还需要 https://github.com/hguandl/PlayCover/releases 的 PlayCover，
 并在其中这个游戏的设置里开启 MaaTools。连接地址写在游戏窗口标题栏末尾的方括号里。
 
+网页使用不加密的 HTTP，只供本机和局域网使用。不要把它转发或开放到公网；在外面访问请使用 VPN（如 WireGuard）或 SSH。
+
 系统可能询问是否允许访问「本地网络」：连接其他设备上的模拟器时需要，否则可以拒绝。
 
 更新在 设置 > 更新设置 里进行。被替换的旧版本保留为「应用程序」里的 MaaCPFS.app.old，可以删除。
@@ -36,6 +38,9 @@ Install
 
 PlayCover must be the one of https://github.com/hguandl/PlayCover/releases, with MaaTools switched on in the
 game's settings there. The address is in brackets at the end of the game's title bar.
+
+The page is plain HTTP, meant for this computer and your local network only. Do not forward or expose it to the
+public internet; from outside, use a VPN such as WireGuard, or SSH.
 
 macOS may ask about devices on the local network: needed for an emulator on another device, else say no.
 
