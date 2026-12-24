@@ -51,6 +51,8 @@ On a first start nothing else is installed yet: an update under 设置 → 更�
 
 - **VPN**: once connected to your WireGuard at home, open it as on the local network.
 - **SSH**: `ssh -L 6001:127.0.0.1:6001 <user>@<computer>`, then open `http://127.0.0.1:6001/`. This counts as opening it on the computer itself: no password, and scripts and program paths can be changed.
+  - Through another device of your network (`ssh -L 6001:<computer>:6001 <user>@<other device>`) it counts as another device: other devices must be allowed to open the page, a password is asked for if one is set, and scripts and program paths cannot be changed.
+  - **Do not use `ssh -R` to forward it to a public server**: everyone who can reach that port would count as this computer.
 - **A reverse proxy** (also only inside your network or VPN): on the same computer, MaaCPFS knows it by the headers it adds, such as `X-Forwarded-For`, and treats the visitor as another device. nginx adds none by default, so its visitors would count as this computer and skip the password: it must have `proxy_set_header Host $http_host;`, and the address in the browser (`maa.lan`, or `maa.lan:8080` when the port is not 80) goes into `allowed_hosts` in `server.json`.
 
 ## Build and test
