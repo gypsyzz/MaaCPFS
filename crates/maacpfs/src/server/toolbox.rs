@@ -11,7 +11,7 @@ use super::{
     facts::Depot,
     options,
 };
-use crate::{prepare::Installation, protocol::Task};
+use crate::{lines::obtainable, prepare::Installation, protocol::Task};
 
 pub const TOOLS: [&str; 3] = ["recruit", "operbox", "depot"];
 const OPERBOX_VERSION: i64 = 1;
@@ -52,12 +52,16 @@ pub struct OperBox {
 
 impl OperBox {
     pub fn load(path: PathBuf) -> (Self, Option<String>) {
-        let (doc, warning) = match doc::read_json(&path) {
+        let (mut doc, warning) = match doc::read_json(&path) {
             Ok(stored) if stored["version"] == OPERBOX_VERSION && stored["own"].is_array() && stored["missing"].is_array() => (stored, None),
             Ok(_) => (Value::Null, Some("operbox.json is not valid; no operators until the next 干员识别".to_owned())),
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => (Value::Null, None),
             Err(error) => (Value::Null, Some(format!("operbox.json cannot be read ({error}); no operators until the next 干员识别"))),
         };
+        // Up to 0.1.11 they were kept as not owned.
+        if let Some(missing) = doc.get_mut("missing").and_then(Value::as_array_mut) {
+            missing.retain(obtainable);
+        }
         (Self { path, doc }, warning)
     }
 
@@ -88,7 +92,7 @@ impl OperBox {
         }
         // An operator with a second form has two entries of one name, and the scan names only the present one.
         let owned = |operator: &Value| own.iter().any(|mine| mine["id"] == operator["id"] || mine["name"] == operator["name"]);
-        let missing: Vec<Value> = all().filter(|operator| !owned(operator)).map(|operator| keep(operator, &["id", "name", "name_en", "rarity"])).collect();
+        let missing: Vec<Value> = all().filter(|operator| obtainable(operator) && !owned(operator)).map(|operator| keep(operator, &["id", "name", "name_en", "rarity"])).collect();
         self.doc = json!({"version": OPERBOX_VERSION, "scanned_at": now_iso(), "own": own, "missing": missing});
         (true, doc::write_json(&self.path, &self.doc).err().map(|error| format!("cannot write operbox.json: {error}")))
     }
@@ -133,7 +137,7 @@ mod tests {
         assert!(warning.is_none() && box_.doc.is_null());
         let scan = |done: bool, own: Value| {
             json!({"taskchain": "OperBox", "what": "OperBoxInfo", "details": {"done": done, "own_opers": own, "all_opers": [
-            {"id": "char_1", "name": "阿米娅", "name_en": "Amiya", "rarity": 5, "own": true}, {"id": "char_1001", "name": "阿米娅", "rarity": 5, "own": true}, {"id": "char_2", "name": "煌", "rarity": 6, "own": false}]}})
+            {"id": "char_1", "name": "阿米娅", "name_en": "Amiya", "rarity": 5, "own": true}, {"id": "char_1001", "name": "阿米娅", "rarity": 5, "own": true}, {"id": "char_2", "name": "煌", "rarity": 6, "own": false}, {"id": "char_609_acguad", "name": "Sharp", "rarity": 6, "own": false}]}})
         };
         let own = json!([{"id": "char_1", "name": "阿米娅", "own": true, "rarity": 5, "elite": 2, "level": 60, "potential": 6}]);
         assert!(!box_.message(20003, &scan(false, own.clone())).0, "not finished");
@@ -142,6 +146,8 @@ mod tests {
         let (again, warning) = OperBox::load(path.clone());
         assert!(warning.is_none());
         assert_eq!((again.doc["own"].clone(), again.doc["missing"].clone()), (json!([{"id": "char_1", "name": "阿米娅", "name_en": "Amiya", "rarity": 5, "elite": 2, "level": 60, "potential": 6}]), json!([{"id": "char_2", "name": "煌", "rarity": 6}])));
+        std::fs::write(&path, r#"{"version": 1, "own": [], "missing": [{"id": "char_504_rguard", "name": "预备干员-近战"}, {"id": "char_503_rang", "name": "巡林者"}]}"#).unwrap();
+        assert_eq!(OperBox::load(path.clone()).0.doc["missing"], json!([{"id": "char_503_rang", "name": "巡林者"}]), "a file of an older version");
         std::fs::write(path, "{}").unwrap();
         assert!(OperBox::load(folder.path().join("operbox.json")).1.is_some());
     }

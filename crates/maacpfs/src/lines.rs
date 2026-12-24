@@ -8,6 +8,8 @@
 //! list again at each partial result, which made maa-webui's log of one day reach a million lines. Here a finished
 //! scan gives one line; the data itself arrives as the callback and is kept by the server, not in the log.
 
+use std::collections::HashSet;
+
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -43,6 +45,13 @@ impl Line {
     pub fn error(text: impl Into<String>) -> Self {
         Self { level: Level::Error, text: text.into() }
     }
+}
+
+/// Whether an account can own this operator of MaaCore's list. The numbers 504 to 699 are those the game only lends for a
+/// time (预备干员, Sharp, 郁金香, ...); MAA's GUI leaves the same ones out, by a list of their ids.
+pub fn obtainable(operator: &Value) -> bool {
+    let number = operator["id"].as_str().and_then(|id| id.strip_prefix("char_")?.split('_').next()?.parse::<u32>().ok());
+    !number.is_some_and(|number| (504..700).contains(&number))
 }
 
 /// What a callback leads to.
@@ -119,7 +128,9 @@ impl Reader {
             }
             "OperBoxInfo" => {
                 let own = details.get("own_opers")?.as_array()?.len();
-                let all = details.get("all_opers")?.as_array()?.len();
+                // By name: an operator with a second form has an entry for each.
+                let all: HashSet<&str> = details.get("all_opers")?.as_array()?.iter().filter(|operator| obtainable(operator)).filter_map(|operator| operator.get("name")?.as_str()).collect();
+                let all = all.len().max(own);
                 self.info(format!("OperBox: {own} of {all} operators owned"));
             }
             _ => {}
@@ -533,7 +544,7 @@ mod tests {
         let depot = |done: bool| json!({"taskchain": "Depot", "what": "DepotInfo", "details": {"done": done, "data": "{\"2001\":42000,\"30012\":448}"}});
         assert!(read(&mut reader, 20003, depot(false)).is_empty());
         assert_eq!(read(&mut reader, 20003, depot(true)), ["Info Depot: 2 kinds of items recognised"]);
-        let operators = |done: bool| json!({"taskchain": "OperBox", "what": "OperBoxInfo", "details": {"done": done, "all_opers": [{"id": "a"}, {"id": "b"}, {"id": "c"}], "own_opers": [{"id": "a"}]}});
+        let operators = |done: bool| json!({"taskchain": "OperBox", "what": "OperBoxInfo", "details": {"done": done, "all_opers": [{"id": "char_002_amiya", "name": "阿米娅"}, {"id": "char_1001_amiya2", "name": "阿米娅"}, {"id": "char_502_nblade", "name": "夜刀"}, {"id": "char_504_rguard", "name": "预备干员-近战"}, {"id": "char_614_acsupo", "name": "Raidian"}, {"id": "char_4195_radian", "name": "电弧"}], "own_opers": [{"id": "char_002_amiya", "name": "阿米娅"}]}});
         assert!(read(&mut reader, 20003, operators(false)).is_empty());
         assert_eq!(read(&mut reader, 20003, operators(true)), ["Info OperBox: 1 of 3 operators owned"]);
     }
