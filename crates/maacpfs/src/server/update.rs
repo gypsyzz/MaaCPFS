@@ -33,6 +33,9 @@ const PROGRESS_FROM: u64 = 32 * 1024 * 1024;
 const PATCH_WAIT_HOURS: i64 = 24;
 /// The changed tasks are fetched before a run at most this often (maa-cli's check interval).
 pub const CHANGED_INTERVAL: Duration = Duration::from_secs(600);
+/// How long a run waits for each of their files, twice at most: then it starts with the ones from before.
+pub const CHANGED_LIMIT: Duration = Duration::from_secs(10);
+const RETRY_PAUSE: Duration = Duration::from_secs(1);
 /// The six files of the changed tasks: where they are fetched from below `<maa_api>/resource/` and kept below
 /// `cache/changed/resource/` (maa-cli's RESOURCE_TARGETS).
 const CHANGED_TARGETS: [&str; 6] = ["", "platform_diff/iOS/resource", "global/YoStarEN/resource", "global/YoStarJP/resource", "global/YoStarKR/resource", "global/txwy/resource"];
@@ -123,7 +126,21 @@ pub struct Updater<'a> {
 }
 
 fn agent() -> ureq::Agent {
-    ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(30))).timeout_recv_response(Some(Duration::from_secs(60))).timeout_recv_body(Some(Duration::from_secs(3600))).http_status_as_error(false).user_agent(concat!("MaaCPFS/", env!("CARGO_PKG_VERSION"))).build().into()
+    agent_with(|config| config)
+}
+
+type AgentConfig = ureq::config::ConfigBuilder<ureq::typestate::AgentScope>;
+
+fn agent_with(change: impl FnOnce(AgentConfig) -> AgentConfig) -> ureq::Agent {
+    change(ureq::Agent::config_builder().timeout_connect(Some(Duration::from_secs(30))).timeout_recv_response(Some(Duration::from_secs(60))).timeout_recv_body(Some(Duration::from_secs(3600))).http_status_as_error(false).user_agent(concat!("MaaCPFS/", env!("CARGO_PKG_VERSION")))).build().into()
+}
+
+/// Why one of the changed tasks' files was not fetched.
+enum Missed {
+    /// Nothing came, or not all of it: worth another try.
+    NoAnswer(String),
+    /// The server answered with something else, or the file could not be kept.
+    Refused(String),
 }
 
 fn mib(bytes: u64) -> String {
@@ -524,61 +541,78 @@ impl Updater<'_> {
 
     /// The six files of the changed tasks by ETag; how many changed, and the problems.
     pub fn changed_tasks(&self) -> (usize, Vec<String>) {
-        let base = self.data.join("cache/changed/resource");
+        self.fetch_changed(&agent(), 1)
+    }
+
+    /// The same before a run, which must not wait for a server that does not answer: each file gets `limit` for all of
+    /// it (they are some KB) and one more try, and the first one without an answer ends it.
+    pub fn changed_tasks_quick(&self, limit: Duration) -> (usize, Vec<String>) {
+        self.fetch_changed(&agent_with(|config| config.timeout_global(Some(limit))), 2)
+    }
+
+    /// With more than one try, a file that gets no answer in all of them ends it: the server is not there.
+    fn fetch_changed(&self, agent: &ureq::Agent, tries: usize) -> (usize, Vec<String>) {
         let (mut updated, mut problems) = (0, Vec::new());
-        for target in CHANGED_TARGETS {
-            if (self.stopped)() {
+        'files: for target in CHANGED_TARGETS {
+            for left in (0..tries).rev() {
+                if (self.stopped)() {
+                    break 'files;
+                }
+                match self.changed_file(agent, target) {
+                    Ok(changed) => updated += usize::from(changed),
+                    Err(Missed::NoAnswer(_)) if left > 0 => {
+                        std::thread::sleep(RETRY_PAUSE);
+                        continue;
+                    }
+                    Err(missed) => {
+                        let gone = tries > 1 && matches!(missed, Missed::NoAnswer(_));
+                        let (Missed::NoAnswer(why) | Missed::Refused(why)) = missed;
+                        problems.push(why);
+                        if gone {
+                            break 'files;
+                        }
+                    }
+                }
                 break;
             }
-            let url = if target.is_empty() { format!("{}/resource/tasks.json", self.sources.maa_api) } else { format!("{}/resource/{target}/tasks.json", self.sources.maa_api) };
-            let file = base.join(target).join("tasks/tasks.json");
-            let tag_file = file.with_extension("json.etag");
-            let mut request = agent().get(&url);
-            if file.is_file()
-                && let Ok(tag) = std::fs::read_to_string(&tag_file)
-            {
-                request = request.header("If-None-Match", tag.trim());
-            }
-            let mut response = match request.call() {
-                Ok(response) => response,
-                Err(error) => {
-                    problems.push(format!("{}: {error}", if target.is_empty() { "tasks.json" } else { target }));
-                    continue;
-                }
-            };
-            match response.status().as_u16() {
-                304 => continue,
-                200 => {}
-                status => {
-                    problems.push(format!("{}: HTTP {status}", if target.is_empty() { "tasks.json" } else { target }));
-                    continue;
-                }
-            }
-            let tag = response.headers().get("etag").and_then(|value| value.to_str().ok()).map(str::to_owned);
-            let Ok(text) = response.body_mut().with_config().limit(64 * 1024 * 1024).read_to_string() else {
-                problems.push(format!("{}: the answer could not be read", if target.is_empty() { "tasks.json" } else { target }));
-                continue;
-            };
-            if !serde_json::from_str::<Value>(&text).is_ok_and(|parsed| parsed.is_object()) {
-                problems.push(format!("{}: not a task file", if target.is_empty() { "tasks.json" } else { target }));
-                continue;
-            }
-            if doc::write_atomic(&file, text.as_bytes()).is_err() {
-                problems.push(format!("cannot write {}", file.display()));
-                continue;
-            }
-            match tag {
-                Some(tag) => {
-                    let _ = doc::write_atomic(&tag_file, tag.as_bytes());
-                }
-                None => {
-                    let _ = std::fs::remove_file(&tag_file);
-                }
-            }
-            updated += 1;
         }
         let _ = doc::write_json(&self.data.join("cache/changed/checked.json"), &json!({"at": Timestamp::now().to_string()}));
         (updated, problems)
+    }
+
+    /// One of the six files: whether it has changed.
+    fn changed_file(&self, agent: &ureq::Agent, target: &str) -> Result<bool, Missed> {
+        let name = if target.is_empty() { "tasks.json" } else { target };
+        let url = if target.is_empty() { format!("{}/resource/tasks.json", self.sources.maa_api) } else { format!("{}/resource/{target}/tasks.json", self.sources.maa_api) };
+        let file = self.data.join("cache/changed/resource").join(target).join("tasks/tasks.json");
+        let tag_file = file.with_extension("json.etag");
+        let mut request = agent.get(&url);
+        if file.is_file()
+            && let Ok(tag) = std::fs::read_to_string(&tag_file)
+        {
+            request = request.header("If-None-Match", tag.trim());
+        }
+        let mut response = request.call().map_err(|error| Missed::NoAnswer(format!("{name}: {error}")))?;
+        match response.status().as_u16() {
+            304 => return Ok(false),
+            200 => {}
+            status => return Err(Missed::Refused(format!("{name}: HTTP {status}"))),
+        }
+        let tag = response.headers().get("etag").and_then(|value| value.to_str().ok()).map(str::to_owned);
+        let text = response.body_mut().with_config().limit(64 * 1024 * 1024).read_to_string().map_err(|_| Missed::NoAnswer(format!("{name}: the answer could not be read")))?;
+        if !serde_json::from_str::<Value>(&text).is_ok_and(|parsed| parsed.is_object()) {
+            return Err(Missed::Refused(format!("{name}: not a task file")));
+        }
+        doc::write_atomic(&file, text.as_bytes()).map_err(|_| Missed::Refused(format!("cannot write {}", file.display())))?;
+        match tag {
+            Some(tag) => {
+                let _ = doc::write_atomic(&tag_file, tag.as_bytes());
+            }
+            None => {
+                let _ = std::fs::remove_file(&tag_file);
+            }
+        }
+        Ok(true)
     }
 
     fn maa_resource(&self) -> Step<()> {
@@ -694,6 +728,59 @@ mod tests {
             updater.unpack_zip(Path::new(&real), &folder.path().join("real"), Some(Path::new("MAA-v6.23.5-macos-runtime-universal"))).unwrap();
             assert!(folder.path().join("real/libMaaCore.dylib").is_file() && folder.path().join("real/libonnxruntime.dylib").metadata().unwrap().len() > 1_000_000);
         }
+    }
+
+    /// A server on this machine: `answer` gets the number of the connection and writes to it, or drops or keeps it.
+    fn server(answer: impl Fn(usize, &mut std::net::TcpStream) + Send + 'static) -> (Sources, std::sync::Arc<std::sync::atomic::AtomicUsize>) {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let sources = Sources { maa_api: format!("http://{}", listener.local_addr().unwrap()), ..Sources::default() };
+        let count = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let seen = count.clone();
+        std::thread::spawn(move || {
+            let mut kept = Vec::new();
+            for stream in listener.incoming() {
+                let mut stream = stream.unwrap();
+                answer(seen.fetch_add(1, std::sync::atomic::Ordering::SeqCst), &mut stream);
+                kept.push(stream);
+            }
+        });
+        (sources, count)
+    }
+
+    fn reply(stream: &mut std::net::TcpStream, status: &str, body: &str) {
+        let _ = stream.read(&mut [0; 4096]);
+        let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
+    }
+
+    #[test]
+    fn a_run_does_not_wait_for_a_silent_server() {
+        let fetch = |sources: &Sources, limit| {
+            let folder = tempfile::tempdir().unwrap();
+            let found = Updater { data: folder.path(), sources, say: &|_, _| {}, stopped: &|| false }.changed_tasks_quick(limit);
+            assert!(changed_fresh(folder.path()), "not asked again for the next ten minutes");
+            found
+        };
+        // Taken, never answered: two tries for the first file, none for the rest.
+        let (sources, count) = server(|_, _| {});
+        let began = std::time::Instant::now();
+        let (updated, problems) = fetch(&sources, Duration::from_millis(300));
+        assert!(updated == 0 && problems.len() == 1 && problems[0].starts_with("tasks.json: "), "{problems:?}");
+        assert!(count.load(std::sync::atomic::Ordering::SeqCst) == 2 && began.elapsed() < Duration::from_secs(10), "{:?}", began.elapsed());
+        // One connection breaks, then all is well.
+        let limit = Duration::from_secs(5);
+        let (sources, count) = server(|number, stream| match number {
+            0 => {
+                reply(stream, "200 OK", "{}");
+                let _ = stream.shutdown(std::net::Shutdown::Both);
+            }
+            1 => drop(stream.shutdown(std::net::Shutdown::Both)),
+            _ => reply(stream, "200 OK", "{}"),
+        });
+        assert_eq!((fetch(&sources, limit), count.load(std::sync::atomic::Ordering::SeqCst)), ((6, vec![]), 7), "one more try for the second file");
+        // An answer that is no file is an answer: the others are asked for, once each.
+        let (sources, count) = server(|_, stream| reply(stream, "404 Not Found", ""));
+        let (updated, problems) = fetch(&sources, limit);
+        assert_eq!((updated, problems.len(), count.load(std::sync::atomic::Ordering::SeqCst)), (0, 6, 6), "{problems:?}");
     }
 
     #[test]

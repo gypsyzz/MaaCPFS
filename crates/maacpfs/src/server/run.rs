@@ -211,7 +211,7 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, mut start: 
             let (data, sources, watched) = (app.data.clone(), app.settings.update_sources.clone(), profile.clone());
             let fetched = tokio::task::spawn_blocking(move || {
                 let stopped = || stop_requested(&watched);
-                update::Updater { data: &data, sources: &sources, say: &|_, _| {}, stopped: &stopped }.changed_tasks()
+                update::Updater { data: &data, sources: &sources, say: &|_, _| {}, stopped: &stopped }.changed_tasks_quick(update::CHANGED_LIMIT)
             })
             .await;
             if let Ok((_, problems)) = fetched
