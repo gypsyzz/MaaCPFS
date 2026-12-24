@@ -74,16 +74,32 @@ test("干员培养", () => {
 
 test("库存合成", () => {
   const log = {
+    "scanning the depot": "正在识别仓库",
     "2 of 5 items below their target: 固源岩组 3/10, 糖组 0/5": "5 种材料中有 2 种未达到目标: 固源岩组 3/10, 糖组 0/5",
+    "RMA70-24 [30104] is in the depot, but its number could not be read; it is skipped": "RMA70-24 [30104]: 仓库中有该材料，但无法识别数量，已跳过",
+    "2 of 36 other items below their target: 近卫双芯片 1/4": "其余 36 种材料中有 2 种未达到目标: 近卫双芯片 1/4",
+    "nothing to craft in the workshop: all 28 other items are at or above their target": "加工站无需合成: 其余 28 种材料均已达到目标",
     "固源岩组 [30013]: 3 of 10, crafting 7": "固源岩组 [30013]: 现有 3 / 10，需要合成 7 个",
+    "crafted 4 [30013] (4/7)": "已合成 4 个 [30013]（4/7）",
+    "crafted 8 [30012] of the lower right ingredient (depth 1)": "已合成 8 个 [30012]，用作右下方的下级材料",
     "固源岩组 [30013]: reached 10 (crafted 7)": "固源岩组 [30013]: 已达到 10（合成 7 个）",
     "糖组 [30023]: crafted 1 of 5; insufficient ingredients or a processing limit (recipe depth or a recipe cycle); on to the next item": "糖组 [30023]: 已合成 1 / 5；原料不足或已达到处理上限，继续下一种",
+    "糖组 [30023]: crafted 0 of 5; the workshop page was not recognised; the next item starts from the base": "糖组 [30023]: 已合成 0 / 5；页面识别或操作失败，下一种从基建重新开始",
+    "depth 1 (1 level below the opened material): the top ingredient is short and the game offers 去查看 (View) for it, not 可加工 (Craftable); stopped without crafting more at this depth": "第 1 层下级材料: 上方的材料不足，游戏显示的是「去查看」而不是「可加工」，不再合成",
     "stopped: 1 of 2 items below their target reached it; no workshop operator with full morale is left": "材料合成停止: 2 种未达到目标的材料中，已达到 1 种；没有可用的满心情加工站干员",
+    "stopped: 0 of 2 items below their target reached it; the workshop's pages were not recognised twice in a row": "材料合成停止: 2 种未达到目标的材料中，已达到 0 种；连续两次无法识别加工站页面",
     "nothing to craft: all 5 items are at or above their target": "无需合成: 全部 5 种材料均已达到目标",
     "先锋双芯片 [3213]: 0 of 2, making 2": "先锋双芯片 [3213]: 现有 0 / 2，制造 2 个",
-    "update (core): done": "更新 MaaCore: 完成",
+    "近卫双芯片 [3223]: 1 of 4; not made: fewer than 2 近卫芯片组 [3222] (1)": "近卫双芯片 [3223]: 现有 1 / 4，没有制造: 近卫芯片组 [3222] 不足 2 个（现有 1）",
+    "近卫双芯片 [3223]: 1 of 4; not made: the number of 近卫芯片组 [3222] in the depot could not be read": "近卫双芯片 [3223]: 现有 1 / 4，没有制造: 无法识别仓库中 近卫芯片组 [3222] 的数量",
+    "先锋双芯片 [3213]: 0 of 4, making 1 (2 先锋芯片组 [3212] are enough for 1)": "先锋双芯片 [3213]: 现有 0 / 4，制造 1 个（2 个 先锋芯片组 [3212] 只够制造 1 个）",
+    "dual chips: nothing to make": "双芯片: 无需制造",
+    "dual chips: 2 made in 1 of 1 classes; the line makes its product again": "双芯片: 共制造 2 个（1 / 1 种）；产线已改回原来的产物",
   };
-  for (const [line, text] of Object.entries(log)) assert.equal(zh(line), text, line);
+  // MaaCore's side begins each with what it does.
+  for (const [line, text] of Object.entries(log)) assert.equal(zh(`stock crafting: ${line}`), `库存合成: ${text}`, line);
+  assert.equal(zh("synthesis count: done: crafted 3/3"), "合成数量: 材料合成完成: 3/3");
+  assert.equal(zh("update (core): done"), "更新 MaaCore: 完成");
 });
 
 test("the summary at the end", () => {
@@ -133,5 +149,46 @@ test("every line of the server has its Chinese", () => {
     }
   }
   assert.ok(seen > 100, `only ${seen} lines were found: does the pattern still fit the source?`);
+  assert.deepEqual(missing, []);
+});
+
+// The same for the crafting inside MaaCore, whose lines are put together with +: what is no text is a number, or stands
+// for a part that has its own rules.
+const PATCH = (import.meta as any).glob("../../core-patch/files/*.cpp", {query: "?raw", import: "default", eager: true}) as Record<string, string>;
+const PARTS: Record<string, string> = {counted: "7 of 7 items below their target reached it", made: "crafted 7 of 7", where: "depth 7 (7 levels below the opened material)", reason: "an unknown result", why: "its name is not known", line: "the line was not changed", position: "top", "m_craft.stop_detail": "still short after 7 batches of it were crafted for one unit of its parent"};
+
+test("every line of the crafting has its Chinese", () => {
+  const missing: string[] = [];
+  let seen = 0;
+  for (const [file, text] of Object.entries(PATCH)) {
+    const source = text.replace(/^\s*\/\/.*$/gm, "");
+    for (const [, call] of source.matchAll(/\bsay\(\s*((?:"(?:[^"\\]|\\.)*"|[^;"])*)\);/g)) {
+      // The arguments, cut at commas and plus signs outside brackets; a choice (? :) gives its first text.
+      const pieces: string[][] = [[""]];
+      let depth = 0;
+      for (const [token] of call.matchAll(/"(?:[^"\\]|\\.)*"|[\s\S]/g)) {
+        if ("([{".includes(token)) depth += 1;
+        if (")]}".includes(token)) depth -= 1;
+        if (depth === 0 && token === ",") pieces.push([""]);
+        else if (depth === 0 && token === "+") pieces[pieces.length - 1].push("");
+        else pieces[pieces.length - 1][pieces[pieces.length - 1].length - 1] += token;
+      }
+      if (pieces.length < 2) continue; // the function itself
+      const line = pieces[1].map((piece) => {
+        const part = piece.trim();
+        if (part.startsWith('"')) return [...part.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((match) => match[1]).join("");
+        if (part.startsWith("items_text")) return "7 items";
+        if (part.startsWith("(lost")) return "";
+        if (part.startsWith("(why.empty()")) return " (its name is not known)";
+        if (part.startsWith("(units == 1")) return "s";
+        return PARTS[part] ?? "7";
+      }).join("").replace(/^7(?=; not made|, making)/, "7: 7 of 7"); // a class of dual chips with what is there
+      if (line.startsWith("dry run: ") || line === "7") continue; // a check on a device only; a line put together before
+      seen += 1;
+      // Some English words left mean a part without a rule.
+      if (/[a-z]{3,} [a-z]{2,}/.test(zh(line))) missing.push(`${file}: ${line} → ${zh(line)}`);
+    }
+  }
+  assert.ok(seen > 40, `only ${seen} lines were found: does the pattern still fit the source?`);
   assert.deepEqual(missing, []);
 });

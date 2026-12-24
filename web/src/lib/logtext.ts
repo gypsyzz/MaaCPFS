@@ -3,12 +3,15 @@
 // Localizations/zh-cn.xaml, v6.23.5) wherever its GUI has a line for the same thing; the rest follows its manner.
 //
 // A rule is a line with places `{name}` and its Chinese. A place may say what stands there: `{x:line}` another line or
-// part of one, translated in its turn; `{x:task}`, `{x:tasks}` task types; `{x:facility}`, `{x:product}`, `{x:room}` (its
-// number, counted from 1 as in MAA), `{x:span}` a time span, `{x:none}` a list, "none" when it is empty. A line without a
-// rule stays as it is. tests/logtext.test.ts reads the server's source and names a line that was forgotten here.
+// part of one, translated in its turn; `{x:task}`, `{x:tasks}` task types; `{x:facility}`, `{x:product}`, `{x:position}`,
+// `{x:room}` (its number, counted from 1 as in MAA), `{x:span}` a time span, `{x:none}` a list, "none" when it is empty. A
+// line without a rule stays as it is. tests/logtext.test.ts reads the server's source and core-patch/ and names a line
+// that was forgotten here.
 
 const FACILITIES = {Control: "控制中枢", Mfg: "制造站", Trade: "贸易站", Power: "发电站", Office: "办公室", Reception: "会客室", Dorm: "宿舍", Processing: "加工站", Training: "训练室", Unknown: "未知设施"};
 const PRODUCTS = {Money: "龙门币", LMD: "龙门币", SyntheticJade: "合成玉", Orundum: "合成玉", CombatRecord: "作战记录", PureGold: "赤金", OriginStone: "源石碎片", Chip: "芯片"};
+// Where an ingredient stands on the workshop's page.
+const POSITIONS = {top: "上方", "lower left": "左下方", "lower right": "右下方"};
 const REASONS = {Completed: "完成", Stopped: "已停止", Error: "出错", Unfinished: "未完成", Unstarted: "未开始", Passed: "通关", Failed: "失败", Abandoned: "已放弃", Unknown: "未知"};
 // How a goal of 干员培养 ended (MaaCore's ResultDetail).
 const OUTCOMES = {AlreadySatisfied: "已达到目标", PrerequisiteTraining: "正在训练前置专精", ResourceInsufficient: "材料不足", OperatorNotFound: "未找到该干员", PrerequisiteNotMet: "前置条件不满足", ChipNotCraftable: "芯片无法合成", FormulaLocked: "材料配方未解锁", Unsupported: "不支持", RecognitionFailed: "识别或操作失败", TrainingRoomBusy: "训练室已被占用", Interrupt: "任务中断"};
@@ -305,10 +308,16 @@ export const RULES: [string, string][] = [
   ["the updater ended abnormally", "更新程序异常结束"],
   ["stopping the update", "正在停止更新"],
 
-  // 库存合成 and the crafting (core-patch/).
+  // 库存合成 and the crafting (core-patch/), each line with one of these beginnings.
+  ["stock crafting: {rest:line}", "库存合成: {rest}"],
+  ["synthesis count: {rest:line}", "合成数量: {rest}"],
+  ["MaaCore refused MaaCPFS's tasks (see its log); nothing is crafted", "MaaCore 不接受 MaaCPFS 的任务（见 MaaCore 的日志），没有合成"],
   ["scanning the depot", "正在识别仓库"],
   ["the depot scan did not complete; nothing is crafted", "仓库识别未完成，没有合成"],
+  ["all {n} other items are at or above their target", "其余 {n} 种材料均已达到目标"],
   ["all {n} items are at or above their target", "全部 {n} 种材料均已达到目标"],
+  ["{item} is in the depot, but its number could not be read; it is skipped", "{item}: 仓库中有该材料，但无法识别数量，已跳过"],
+  ["{n} of {total} other items below their target: {items}", "其余 {total} 种材料中有 {n} 种未达到目标: {items}"],
   ["{n} of {total} items below their target: {items}", "{total} 种材料中有 {n} 种未达到目标: {items}"],
   ["{n} of {total} items below their target reached it", "{total} 种未达到目标的材料中，已达到 {n} 种"],
   ["nothing to craft: {rest:line}", "无需合成: {rest}"],
@@ -318,6 +327,11 @@ export const RULES: [string, string][] = [
   ["done: {rest:line}", "材料合成完成: {rest}"],
   ["stopped: {rest:line}; {why:line}", "材料合成停止: {rest}；{why}"],
   ["cancelled after {n}", "已取消，已合成 {n}"],
+  ["crafted {n} [{item}] ({done}/{target})", "已合成 {n} 个 [{item}]（{done}/{target}）"],
+  ["crafted {n} [{item}] of the {position:position} ingredient (depth {depth})", "已合成 {n} 个 [{item}]，用作{position}的下级材料"],
+  ["crafted {n} [{item}] ingredient (depth {depth})", "已合成 {n} 个下级材料 [{item}]"],
+  ["crafted {n} [{item}] ingredients (depth {depth})", "已合成 {n} 个下级材料 [{item}]"],
+  ["crafted {n} [{item}], which the plan does not list; its stock is not followed", "已合成 {n} 个 [{item}]，但它不在计划中，不计入库存"],
   ["cancelled: {rest:line}", "已取消: {rest}"],
   ["stopped after {n}: {why:line}", "材料合成停止，已合成 {n}: {why}"],
   ["{item}: reached {target} (crafted {n})", "{item}: 已达到 {target}（合成 {n} 个）"],
@@ -337,21 +351,59 @@ export const RULES: [string, string][] = [
   ["could not return to the parent recipe", "无法返回上级配方"],
   ["the number on the page could not be read", "无法识别页面上的数量"],
   ["refused a step that would craft more than asked", "已拒绝会超出目标数量的操作"],
+  ["operation limit ({n} steps without finishing a unit of the opened material)", "已达到操作次数上限（{n} 步内没有完成一个当前材料）"],
+  ["refused to press 加工 at depth {depth}: more than {n} in all", "已拒绝点击「加工」: 总数会超过 {n} 个"],
+  ["the opened recipe is {item}, not the planned {other}; nothing is crafted here", "打开的配方是 {item}，不是计划中的 {other}，没有合成"],
+  ["the page's numbers could not be read {n} times; one unit per press of 加工 from now on", "已有 {n} 次无法识别页面上的数量，之后每次只加工 1 个"],
+  ["the number on the page did not read back as expected; back to one unit (depth {depth})", "页面上的数量与预期不符，改为加工 1 个"],
+  ["depth 0 (the opened material): {why:line}", "当前材料: {why}"],
+  ["depth {n} ({what}): {why:line}", "第 {n} 层下级材料: {why}"],
+  ["the {position:position} ingredient is short and the game offers 去查看 (View) for it, not 可加工 (Craftable); stopped without crafting more at this depth", "{position}的材料不足，游戏显示的是「去查看」而不是「可加工」，不再合成"],
+  ["the {position:position} ingredient is still short after {n} batches of it were crafted for one unit of its parent", "{position}的材料合成了 {n} 次后仍然不足"],
+  ["could not return to the parent recipe (no return arrow found) after crafting the {position:position} ingredient", "合成{position}的材料后无法返回上级配方（没有找到返回箭头）"],
+  ["the workshop operator slot was empty right before 加工; nothing is crafted without an operator", "加工前发现没有进驻干员，没有合成"],
+  ["after + the number on the page could not be read back, nor confirmed back at one unit; nothing more is crafted", "增加数量后无法识别页面上的数量，也无法确认已改回 1 个，不再合成"],
+  ["超负荷加工 still showed with one unit selected right before 加工; nothing is crafted overloaded", "只加工 1 个时仍显示「超负荷加工」，没有合成"],
   ["cancelled", "已取消"],
   ["an unknown result", "未知错误"],
   ["the workshop's recipe page was not reached", "没有进入加工站的配方页面"],
   ["not found in the workshop's list", "加工站列表中找不到"],
+  ["not an item of the workshop's list", "不是加工站可以合成的材料"],
+  ["its name is not known", "没有该材料的名称"],
   ["its recipe page did not open", "配方页面没有打开"],
   ["the opened recipe was not recognised", "无法识别打开的配方"],
+  ["the opened recipe was recognised as {item}", "打开的配方被识别为 {item}"],
+  ["the operator slot was not empty after {n} tries of 清空", "点击 {n} 次「清空」后仍有干员进驻"],
+  ["could not make sure that no operator is left in the workshop ({why:line}); one left there is not sent to a dormitory by the base shift", "无法确认加工站中没有干员（{why}）；留在加工站的干员在换班时不会进驻宿舍"],
   ["the operator was taken out of the workshop, so the next base shift can send them to a dormitory", "已将干员移出加工站，下次换班时可进驻宿舍"],
   ["dual chips: nothing to make", "双芯片: 无需制造"],
   ["dual chips: the production page of a factory was not reached; nothing was made", "双芯片: 没有进入制造站的生产页面，没有制造"],
-  ["{item}: {have} of {target}; not made: {why}", "{item}: 现有 {have} / {target}，没有制造: {why}"],
-  ["{item}: {have} of {target}, making {n} ({why})", "{item}: 现有 {have} / {target}，制造 {n} 个（{why}）"],
+  ["dual chips: the factory's product was not recognised, so it could not be set back; nothing was changed", "双芯片: 无法识别制造站原来的产物，之后无法改回，因此没有改动"],
+  ["dual chips: {n} made in {done} of {total} classes; {line:line}", "双芯片: 共制造 {n} 个（{done} / {total} 种）；{line}"],
+  ["{line:line}; the factory's pages were lost on the way", "{line}；中途无法识别制造站的页面"],
+  ["the line made chips before and is left on dual chips, as MaaCore does", "该产线原本就在生产芯片，保持为双芯片"],
+  ["the line makes its product again", "产线已改回原来的产物"],
+  ["the line was not changed", "产线没有改动"],
+  ["the factory line could not be set back to {product:product}, which it made before; it has to be set back by hand", "无法将产线改回原来的 {product}，需要手动改回"],
+  ["{item}: {have} of {target}; not made: {why:line}", "{item}: 现有 {have} / {target}，没有制造: {why}"],
+  ["{item}: {have} of {target}, making {n} ({why:line})", "{item}: 现有 {have} / {target}，制造 {n} 个（{why}）"],
   ["{item}: {have} of {target}, making {n}", "{item}: 现有 {have} / {target}，制造 {n} 个"],
   ["crafted {n} [{item}] in the factory, from {a} [{x}] and {b} [{y}]", "已在制造站制造 {n} 个 [{item}]，消耗 {a} 个 [{x}] 和 {b} 个 [{y}]"],
   ["stopped while a factory line was changed to dual chips; it made {product} before and has to be set back by hand", "停止时制造站的产线正在制造双芯片；它原本生产 {product}，需要手动改回"],
   ["the workshop's pages were not recognised twice in a row", "连续两次无法识别加工站页面"],
+  ["the number of {item} in the depot could not be read", "无法识别仓库中 {item} 的数量"],
+  ["fewer than {n} {item} ({have})", "{item} 不足 {n} 个（现有 {have}）"],
+  ["{have} {item} are enough for {n}", "{have} 个 {item} 只够制造 {n} 个"],
+  ["no {item} left for it", "没有剩余的 {item}"],
+  ["{have} {item} left for it", "只剩 {have} 个 {item}"],
+  ["at most {n} a class and run (the factory's places)", "每种每次最多制造 {n} 个（制造站的容量）"],
+  ["{item}: the factory's chip list did not open; no dual chip is made", "{item}: 制造站的芯片列表没有打开，没有制造"],
+  ["{item}: not found in the factory's chip list; skipped", "{item}: 制造站的芯片列表中找不到，已跳过"],
+  ["{item}: the game did not take it (an ingredient is short); skipped", "{item}: 材料不足，已跳过"],
+  ["{item}: the number chosen was read as {n}, not {want}; cancelled, skipped", "{item}: 选择的数量识别为 {n}，应为 {want}，已取消并跳过"],
+  ["{item}: the number chosen could not be read; cancelled, skipped", "{item}: 无法识别选择的数量，已取消并跳过"],
+  ["{item}: the change was not taken; cancelled, skipped", "{item}: 产物没有更改成功，已取消并跳过"],
+  ["{item}: the page does not show a chip product after the change; not counted", "{item}: 更改后页面没有显示芯片产物，不计入"],
 
   // The summary at the end.
   ["Summary", "运行小结"],
@@ -409,6 +461,7 @@ function place(kind: string, text: string, task: TaskName): string {
     case "tasks": return text.split(", ").map((one) => task(one) ?? one).join(", ");
     case "facility": return from(FACILITIES, text);
     case "product": return from(PRODUCTS, text);
+    case "position": return from(POSITIONS, text);
     case "room": return /^\d+$/.test(text) ? String(Number(text) + 1).padStart(2, "0") : text;
     case "span": return span(text);
     case "reason": return from(REASONS, text);
