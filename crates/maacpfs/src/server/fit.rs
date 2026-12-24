@@ -14,7 +14,8 @@ const SHOWN: Duration = Duration::from_secs(60);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Problem {
-    /// UI 缩放 below 100%: MaaCore has pictures of that for the main screen's buttons only (seen on a real PC, 2026-12-24).
+    /// UI 缩放 other than 100%: for 90% MaaCore has pictures of the main screen's buttons only (seen on a real PC,
+    /// 2026-12-24), for a larger one, should the game offer it, none.
     UiScale,
     /// Not 16:9, or smaller than 1280x720: MaaCore does not connect. Any other size it takes is fine.
     Resolution(String),
@@ -47,7 +48,7 @@ impl Check {
 
     fn scale(&mut self, profile: &Profile, scale: Option<f64>) {
         match scale {
-            Some(scale) if scale < 0.999 => {
+            Some(scale) if (scale - 1.0).abs() > 0.001 => {
                 profile.say(Level::Warn, "PC client: the game's UI scale is not 100%, so most tasks will fail; set it in the game under 设置 → 游戏 → UI 缩放");
                 self.problems.push(Problem::UiScale);
             }
@@ -137,6 +138,8 @@ mod tests {
             check.scale(&profile, scale);
         }
         assert_eq!(check.problems, [Problem::UiScale], "one that cannot be read has its line in the log only");
+        check.scale(&profile, Some(2.0));
+        assert_eq!(check.problems.split_off(1), [Problem::UiScale], "a larger one, should the game offer it, is as wrong");
         check.problems.push(Problem::Resolution("1600x1000".into()));
         check.tell(&profile, &json!({"connection": {"preset": "PC"}, "client_type": "Official"}));
         check.tell(&profile, &Value::Null);
