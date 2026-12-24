@@ -28,7 +28,7 @@ The design is in [docs/SPEC.md](docs/SPEC.md).
 | M2 | Patched MaaCore (Linux) | done |
 | M3 | Server and page (Linux) | done |
 | M4 | App and packages (Linux) | done: the Linux side is complete with 0.1.1 |
-| M5 | Windows | test builds; MuMu and adb over the network work on a real PC, the game's PC client in part |
+| M5 | Windows | MuMu and adb over the network work on a real PC, the game's PC client in part |
 | M6 | macOS | in testing: PlayCover, Mac emulators, one app for Apple Silicon and Intel |
 
 Linux, Windows and macOS are built and tested on GitHub Actions. I have no ARM Mac; on the others I test the whole flow of the game locally as far as I can.
@@ -37,7 +37,7 @@ Linux, Windows and macOS are built and tested on GitHub Actions. I have no ARM M
 
 Each release has, for x86-64 and for aarch64:
 
-- `MaaCPFS-<version>-windows-<arch>.zip` (a test build): unpack it anywhere and start `MaaCPFS.exe`; everything it keeps is in the `data` folder beside it. `MaaCPFS-<version>-windows-<arch>-setup.exe` installs it for the current user instead. The programs are not signed, so Windows shows a SmartScreen warning.
+- `MaaCPFS-<version>-windows-<arch>.zip`: unpack it anywhere and start `MaaCPFS.exe`; everything it keeps is in the `data` folder beside it. `MaaCPFS-<version>-windows-<arch>-setup.exe` installs it for the current user instead. The programs are not signed, so Windows shows a SmartScreen warning.
 - `MaaCPFS-<version>-linux-<arch>.AppImage`: the app with its server inside. Nothing to install: make it executable and start it. It updates itself from 设置 → 更新设置.
 - a `.deb` of the same app, for Debian and Ubuntu; the package manager updates it.
 - `maacpfs-<version>-linux-<arch>.tar.gz`: the server without the app, for a machine without a screen. `./install.sh` puts it into `~/.local/bin` and starts the systemd user unit `maacpfs.service` (`--uninstall` takes both away; the data stays). It updates itself from the page too.

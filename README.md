@@ -28,7 +28,7 @@ MaaCrossPlatform 是围绕 [MaaCore](https://github.com/MaaAssistantArknights/Ma
 | M2 | MaaCore 补丁（Linux） | 完成 |
 | M3 | 服务和网页（Linux） | 完成 |
 | M4 | 应用和安装包（Linux） | 完成：0.1.1 起 Linux 部分完成 |
-| M5 | Windows | 测试版；MuMu 和网络 ADB 已在真实电脑上可用，PC 端部分可用 |
+| M5 | Windows | MuMu 和网络 ADB 已在真实电脑上可用，PC 端部分可用 |
 | M6 | macOS | 测试中：PlayCover、Mac 模拟器、通用 App（Apple 芯片和 Intel） |
 
 Linux、Windows 和 macOS 的编译和测试在 GitHub Actions 上进行。本人没有 ARM macOS，其余尽量在本地测试完整游戏流程。
@@ -37,7 +37,7 @@ Linux、Windows 和 macOS 的编译和测试在 GitHub Actions 上进行。本�
 
 每个版本为 x86-64 和 aarch64 各提供：
 
-- `MaaCPFS-<版本>-windows-<架构>.zip`（测试版）：解压到任意位置，启动 `MaaCPFS.exe`；所有数据都在旁边的 `data` 文件夹中。也可用 `MaaCPFS-<版本>-windows-<架构>-setup.exe` 为当前用户安装。程序没有签名，Windows 会显示 SmartScreen 警告。
+- `MaaCPFS-<版本>-windows-<架构>.zip`：解压到任意位置，启动 `MaaCPFS.exe`；所有数据都在旁边的 `data` 文件夹中。也可用 `MaaCPFS-<版本>-windows-<架构>-setup.exe` 为当前用户安装。程序没有签名，Windows 会显示 SmartScreen 警告。
 - `MaaCPFS-<版本>-linux-<架构>.AppImage`：应用，服务包含在内。无需安装：设为可执行后直接启动。可在 设置 → 更新设置 中自行更新。
 - 同一应用的 `.deb`，用于 Debian 和 Ubuntu；由包管理器更新。
 - `maacpfs-<版本>-linux-<架构>.tar.gz`：不含应用的服务，用于没有屏幕的机器。`./install.sh` 把它装进 `~/.local/bin` 并启动 systemd 用户单元 `maacpfs.service`（`--uninstall` 移除两者，数据保留）。同样可在网页中自行更新。
