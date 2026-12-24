@@ -398,6 +398,11 @@ pub fn game_window_title(client_type: &str) -> &'static str {
     }
 }
 
+/// The class of a Unity game's window. Yostar's launcher has the game's title but is no Unity program: attached to instead
+/// of the game on a real PC (JP client, 2026-12-24), as MAA's GUI, which looks at the title only, would too.
+#[cfg_attr(not(windows), allow(dead_code))]
+const GAME_WINDOW_CLASS: &str = "UnityWndClass";
+
 /// AnchoredTouch of [`MOUSE_METHODS`].
 pub const ANCHORED_TOUCH: u64 = 1024;
 
@@ -431,7 +436,7 @@ pub fn game_window(config: &Value) -> Result<u64, String> {
         return Err("attaching to the game's window needs MaaCPFS to run as administrator, as MAA's GUI does".into());
     }
     let title = game_window_title(config["client_type"].as_str().unwrap_or("Official"));
-    system::windows_titled(title).first().copied().ok_or_else(|| format!("the game's window \"{title}\" is not open"))
+    system::game_windows(title).first().copied().ok_or_else(|| format!("the game's window \"{title}\" is not open"))
 }
 
 /// Where a program made with Unity keeps its settings in the user's registry: under its maker's and its own name, which
@@ -456,7 +461,7 @@ fn client_program(config: &Value) -> Option<&str> {
 pub async fn prepare_client(profile: &super::profile::Profile, config: &Value) -> Result<(), super::container::Failure> {
     use super::{container::Failure, container::until, log::Level};
     let title = game_window_title(config["client_type"].as_str().unwrap_or("Official"));
-    let there = || !system::windows_titled(title).is_empty();
+    let there = || !system::game_windows(title).is_empty();
     // Without administrator rights the run cannot attach to it anyway; `game_window` says so.
     let Some(program) = client_program(config).filter(|_| system::elevated() && !there()).map(str::to_owned) else { return Ok(()) };
     let arguments = config["window"]["args"].as_str().unwrap_or_default().trim().to_owned();
@@ -482,7 +487,7 @@ pub async fn prepare_client(profile: &super::profile::Profile, config: &Value) -
 pub fn window_test(config: &Value) -> Value {
     let title = game_window_title(config["client_type"].as_str().unwrap_or("Official"));
     let elevated = system::elevated();
-    let found = system::windows_titled(title);
+    let found = system::game_windows(title);
     let steps = [
         json!({"name": "admin", "ok": elevated, "detail": if elevated { "MaaCPFS runs as administrator" } else { "MaaCPFS must run as administrator to attach to the game's window" }}),
         json!({"name": "window", "ok": !found.is_empty(), "detail": if found.is_empty() { format!("no open window titled \"{title}\"") } else { format!("\"{title}\" found") }}),
@@ -697,7 +702,7 @@ mod system {
             Diagnostics::ToolHelp::{CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS},
             Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess},
         },
-        UI::WindowsAndMessaging::{EnumWindows, FindWindowW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE},
+        UI::WindowsAndMessaging::{EnumWindows, FindWindowW, GetClassNameW, GetWindowTextW, GetWindowThreadProcessId, IsWindowVisible, PostMessageW, WM_CLOSE},
     };
 
     fn text(wide: &[u16]) -> String {
@@ -850,8 +855,8 @@ mod system {
         None
     }
 
-    /// The visible windows with exactly this title, by handle, as MAA's GUI finds the game's.
-    pub fn windows_titled(title: &str) -> Vec<u64> {
+    /// The visible windows of a Unity game with exactly this title, by handle.
+    pub fn game_windows(title: &str) -> Vec<u64> {
         struct Search {
             title: Vec<u16>,
             found: Vec<u64>,
@@ -864,7 +869,10 @@ mod system {
             let mut buffer = [0u16; 512];
             let length = unsafe { GetWindowTextW(window, buffer.as_mut_ptr(), buffer.len() as i32) };
             if length > 0 && buffer[..length as usize] == search.title[..] {
-                search.found.push(window as usize as u64);
+                let length = unsafe { GetClassNameW(window, buffer.as_mut_ptr(), buffer.len() as i32) };
+                if String::from_utf16_lossy(&buffer[..length.max(0) as usize]) == super::GAME_WINDOW_CLASS {
+                    search.found.push(window as usize as u64);
+                }
             }
             1
         }
@@ -953,7 +961,7 @@ mod system {
         i32::try_from(pid).is_ok_and(|pid| pid > 1 && unsafe { libc::kill(pid, libc::SIGTERM) } == 0)
     }
 
-    pub fn windows_titled(_title: &str) -> Vec<u64> {
+    pub fn game_windows(_title: &str) -> Vec<u64> {
         Vec::new()
     }
 
