@@ -10,6 +10,8 @@
 const FACILITIES = {Control: "控制中枢", Mfg: "制造站", Trade: "贸易站", Power: "发电站", Office: "办公室", Reception: "会客室", Dorm: "宿舍", Processing: "加工站", Training: "训练室", Unknown: "未知设施"};
 const PRODUCTS = {Money: "龙门币", LMD: "龙门币", SyntheticJade: "合成玉", Orundum: "合成玉", CombatRecord: "作战记录", PureGold: "赤金", OriginStone: "源石碎片", Chip: "芯片"};
 const REASONS = {Completed: "完成", Stopped: "已停止", Error: "出错", Unfinished: "未完成", Unstarted: "未开始", Passed: "通关", Failed: "失败", Abandoned: "已放弃", Unknown: "未知"};
+// How a goal of 干员培养 ended (MaaCore's ResultDetail).
+const OUTCOMES = {AlreadySatisfied: "已达到目标", PrerequisiteTraining: "正在训练前置专精", ResourceInsufficient: "材料不足", OperatorNotFound: "未找到该干员", PrerequisiteNotMet: "前置条件不满足", ChipNotCraftable: "芯片无法合成", FormulaLocked: "材料配方未解锁", Unsupported: "不支持", RecognitionFailed: "识别或操作失败", TrainingRoomBusy: "训练室已被占用", Interrupt: "任务中断"};
 const DAYS = {Monday: "周一", Tuesday: "周二", Wednesday: "周三", Thursday: "周四", Friday: "周五", Saturday: "周六", Sunday: "周日"};
 
 export const RULES: [string, string][] = [
@@ -51,6 +53,7 @@ export const RULES: [string, string][] = [
   ["{what:line}; MaaCore was not started", "{what}；MaaCore 没有启动"],
   ["not scheduled for {day} (game day {date}), skipped: {tasks:tasks}", "{day}（游戏日 {date}）未安排，已跳过: {tasks}"],
   ["{task}: no task name, nothing to run; left out of this run", "{task}: 没有填写任务名，本次不运行"],
+  ["{task:tasks}: no plans, nothing to run; left out of this run", "{task}: 没有培养计划，本次不运行"],
   ["{task:tasks}: {stage} is not open today; {chosen} instead", "{task}: {stage} 今天未开放，改打 {chosen}"],
   ["{task:tasks}: none of its stages is open today ({stages}); left out of this run", "{task}: 关卡今天都未开放（{stages}），本次不运行"],
   ["{task:tasks}: {event} ends in less than 48 hours; 理智药 that expires within {n} days is used", "{task}: 「{event}」剩余不足 48 小时，使用 {n} 天内过期的理智药"],
@@ -207,6 +210,17 @@ export const RULES: [string, string][] = [
   ["Run failed, cleared {n}/{total}", "本局失败，已通关 {n}/{total}"],
   ["{result:line}, cleared {n}/{total}", "{result}，已通关 {n}/{total}"],
   ["Every strategy has been passed {n} times", "所有策略均已通过 {n} 次"],
+  ["Operator progression: {name}: {result:line}, {goal:line}", "干员培养: {name} {result}，{goal}"],
+  ["Operator progression: a reached goal stays in the list: {why}", "干员培养: 已达成的目标未能从列表中移除: {why}"],
+  ["Operator progression: {name}: {result:line}", "干员培养: {name} {result}"],
+  ["Operator progression finished: {n} completed, {failed} failed, {skipped} skipped", "干员培养完成：成功 {n}，失败 {failed}，跳过 {skipped}"],
+  ["Success", "成功"],
+  ["Success ({why:outcome})", "成功（{why}）"],
+  ["Failed ({why:outcome})", "失败（{why}）"],
+  ["Skipped ({why:outcome})", "跳过（{why}）"],
+  ["Elite {n}", "精英化 {n}"],
+  ["skill level {n}", "技能等级 {n}"],
+  ["skill {n} mastery {level}", "技能 {n} 专精 {level}"],
   ["Depot: {n} kinds of items recognised", "仓库识别: 识别到 {n} 种物品"],
   ["OperBox: {own} of {all} operators owned", "干员识别: 已拥有 {own} / {all} 位干员"],
 
@@ -395,6 +409,7 @@ function place(kind: string, text: string, task: TaskName): string {
     case "room": return /^\d+$/.test(text) ? String(Number(text) + 1).padStart(2, "0") : text;
     case "span": return span(text);
     case "reason": return from(REASONS, text);
+    case "outcome": return from(OUTCOMES, text);
     case "none": return text === "none" ? "无" : text;
     default: return from(DAYS, text);
   }

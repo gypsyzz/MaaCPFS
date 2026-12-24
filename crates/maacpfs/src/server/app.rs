@@ -718,7 +718,7 @@ pub async fn start_queue_with(app: &Arc<App>, profile: &Arc<Profile>, restart_ga
     }
     let mut table = None;
     let mut crafting = |task: &Value, notes: &mut Vec<String>| stock::render(task, table.get_or_insert_with(|| resource::item_table(&installed.installation, &client_type)), notes);
-    // As maa-webui: refused only when every task left is a 自定任务 without a task name (a list of CloseDown alone runs).
+    // Refused only when every task left would run nothing (a list of CloseDown alone runs).
     let left_out: Vec<String> = tasks.iter().filter_map(render::left_out_note).collect();
     if left_out.len() == tasks.len() {
         return Err(ApiError::new(400, format!("nothing left to run: {}", warnings.iter().chain(&left_out).cloned().collect::<Vec<_>>().join("; "))));
@@ -746,7 +746,8 @@ async fn start_task(app: &Arc<App>, profile: &Arc<Profile>, id: Option<&Value>) 
     };
     let task = task.ok_or_else(|| ApiError::not_found(format!("no task with id '{id}'")).field("id"))?;
     if let Some(why) = render::nothing_to_do(&task) {
-        return Err(ApiError::invalid(format!("{}: {why}, nothing to run", render::task_label(&task)), "params.task_names"));
+        let field = if task["type"] == "OperProgress" { "params.plans" } else { "params.task_names" };
+        return Err(ApiError::invalid(format!("{}: {why}, nothing to run", render::task_label(&task)), field));
     }
     let installed = install::installed(&app.data).ok_or_else(install::not_installed)?;
     let mut task = task;

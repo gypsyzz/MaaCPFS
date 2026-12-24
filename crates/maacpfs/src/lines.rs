@@ -305,6 +305,21 @@ impl Reader {
                     stronghold.complete(target);
                 }
             }
+            // 干员培养, no lines in maa-cli either: one per goal as in MAA's own GUI, with MaaCore's reason beside it.
+            "OperProgressDetail" => {
+                let (name, result) = (word("name")?, word("result")?);
+                let why = word("result_detail").filter(|why| *why != "Completed").map(|why| format!(" ({why})")).unwrap_or_default();
+                let mastery = details.get("skill_mastery").and_then(Value::as_array).into_iter().flatten().enumerate();
+                let goals = [number("elite").map(|elite| format!(", Elite {elite}")), number("skill_level").map(|level| format!(", skill level {level}"))].into_iter().flatten();
+                let goals: String = goals.chain(mastery.filter_map(|(skill, level)| level.as_i64().filter(|level| *level > 0).map(|level| format!(", skill {} mastery {level}", skill + 1)))).collect();
+                let text = format!("Operator progression: {name}: {result}{why}{goals}");
+                if result == "Success" { self.info(text) } else { self.warn(text) }
+            }
+            "OperProgressSummary" => {
+                let (success, failed, skipped) = (number("success")?, number("failed")?, number("skipped")?);
+                let text = format!("Operator progression finished: {success} completed, {failed} failed, {skipped} skipped");
+                if failed > 0 { self.warn(text) } else { self.info(text) }
+            }
             "FightTimes" => {
                 let series = (number("series")?, number("sanity_cost")?);
                 if let Some(fight) = self.summary.fight() {
@@ -431,6 +446,18 @@ mod tests {
         reader.appended(1, &Task { id: "a".into(), kind: kind.into(), name: name.into(), params: Map::new() });
         read(&mut reader, msg::TASK_CHAIN_START, json!({"taskchain": kind, "taskid": 1}));
         reader
+    }
+
+    #[test]
+    fn trained_operators() {
+        let mut reader = reader("OperProgress", "");
+        let info = |what: &str, details: Value| json!({"taskchain": "OperProgress", "what": what, "details": details});
+        let goal = |details: Value| info("OperProgressDetail", details);
+        assert_eq!(read(&mut reader, 20003, goal(json!({"role": "Warrior", "name": "陈", "result": "Success", "result_detail": "Completed", "elite": 2}))), ["Info Operator progression: 陈: Success, Elite 2"]);
+        assert_eq!(read(&mut reader, 20003, goal(json!({"role": "Warrior", "name": "陈", "result": "Success", "result_detail": "AlreadySatisfied", "skill_level": 7}))), ["Info Operator progression: 陈: Success (AlreadySatisfied), skill level 7"]);
+        assert_eq!(read(&mut reader, 20003, goal(json!({"role": "Warrior", "name": "陈", "result": "Success", "result_detail": "PrerequisiteTraining", "skill_mastery": [0, 0, 2]}))), ["Info Operator progression: 陈: Success (PrerequisiteTraining), skill 3 mastery 2"]);
+        assert_eq!(read(&mut reader, 20003, goal(json!({"role": "Warrior", "name": "陈", "result": "Failed", "result_detail": "ResourceInsufficient"}))), ["Warn Operator progression: 陈: Failed (ResourceInsufficient)"]);
+        assert_eq!(read(&mut reader, 20003, info("OperProgressSummary", json!({"finished": [], "success": 3, "failed": 1, "skipped": 0}))), ["Warn Operator progression finished: 3 completed, 1 failed, 0 skipped"]);
     }
 
     #[test]

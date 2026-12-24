@@ -332,7 +332,8 @@
       queue.on("change", () => {
         if (!active) stale = true;
       }),
-      // The server moved a base plan on (DESIGN 9.6), or 使用源石 back to 0: only that number of the open form changes.
+      // The server moved a base plan on (DESIGN 9.6), 使用源石 back to 0, or took reached goals off 干员培养: only that
+      // field of the open form changes.
       queue.on("server_change", (changes: ServerChange[]) => {
         for (const {id, key} of changes) if (form && id === selectedId) form.refreshField(key);
       }),

@@ -209,13 +209,16 @@ pub fn sent_params(params: &Map<String, Value>, fields: &[Value]) -> Map<String,
     result
 }
 
-/// Why a task would run nothing: a 自定任务 without a task name.
+/// Why a task would run nothing: a 自定任务 without a task name, a 干员培养 without a plan (MAA's GUI leaves it out too).
 pub fn nothing_to_do(task: &Value) -> Option<&'static str> {
-    if task["type"] != "Custom" {
-        return None;
+    match task["type"].as_str()? {
+        "Custom" => {
+            let named = task["params"]["task_names"].as_array().is_some_and(|names| names.iter().any(|name| name.as_str().is_some_and(|name| !name.trim().is_empty())));
+            (!named).then_some("no task name")
+        }
+        "OperProgress" => task["params"]["plans"].as_array().is_some_and(Vec::is_empty).then_some("no plans"),
+        _ => None,
     }
-    let named = task["params"]["task_names"].as_array().is_some_and(|names| names.iter().any(|name| name.as_str().is_some_and(|name| !name.trim().is_empty())));
-    (!named).then_some("no task name")
 }
 
 pub fn left_out_note(task: &Value) -> Option<String> {
@@ -459,11 +462,12 @@ mod tests {
         let catalog = Catalog::get();
         let mut config = default_config();
         config["post_action"] = json!("exit_game");
-        let tasks = vec![json!({"id": "a", "type": "Award", "name": "", "enabled": true, "params": {}}), json!({"id": "b", "type": "Custom", "name": "空", "enabled": true, "params": {"task_names": [" "]}})];
+        let tasks =
+            vec![json!({"id": "a", "type": "Award", "name": "", "enabled": true, "params": {}}), json!({"id": "b", "type": "Custom", "name": "空", "enabled": true, "params": {"task_names": [" "]}}), json!({"id": "c", "type": "OperProgress", "name": "", "enabled": true, "params": {"plans": []}})];
         let mut notes = Vec::new();
         let entries = queue_tasks(&config, &tasks, catalog, true, false, &mut notes, &mut |_, _| None);
         assert_eq!(entries.iter().map(|task| task.kind.as_str()).collect::<Vec<_>>(), ["CloseDown", "Award", "CloseDown"]);
-        assert_eq!(notes, ["空: no task name, nothing to run; left out of this run"]);
+        assert_eq!(notes, ["空: no task name, nothing to run; left out of this run", "OperProgress: no plans, nothing to run; left out of this run"]);
         config["post_action"] = json!("exit_container");
         assert_eq!(queue_tasks(&config, &tasks, catalog, false, true, &mut notes, &mut |_, _| None).len(), 1, "the device is stopped instead");
     }

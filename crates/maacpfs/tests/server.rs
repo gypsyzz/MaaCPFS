@@ -772,6 +772,33 @@ fn callbacks_feed_the_depot_and_the_base_plan() {
 }
 
 #[test]
+fn reached_goals_leave_the_list() {
+    let server = start();
+    let slug = server.add("张三");
+    server.install_fake();
+    let goal = |details: Value| json!([20003, {"what": "OperProgressDetail", "taskchain": "OperProgress", "taskid": 1, "details": details}]);
+    let messages = json!([
+        goal(json!({"role": "Warrior", "name": "陈", "result": "Success", "result_detail": "Completed", "elite": 2})),
+        goal(json!({"role": "Warrior", "name": "陈", "result": "Failed", "result_detail": "ResourceInsufficient"})),
+        goal(json!({"role": "Caster", "name": "艾雅法拉", "result": "Success", "result_detail": "Completed", "skill_mastery": [0, 0, 3]})),
+        [20003, {"what": "OperProgressSummary", "taskchain": "OperProgress", "taskid": 1, "details": {"success": 2, "failed": 1, "skipped": 0}}],
+    ]);
+    let plans = json!([{"role": "Warrior", "name": "陈", "elite": 2, "skill_level": 7}, {"role": "Caster", "name": "艾雅法拉", "skill_mastery": [0, 0, 3]}]);
+    let list = server.set_list(&slug, json!([{"type": "OperProgress", "params": {"plans": plans, "messages": messages}}]));
+    let id = list["tasks"][0]["id"].clone();
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": id})).status, 200);
+    assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0, "{:?}", server.log_texts(&slug));
+    let queue = server.get(&format!("/{slug}/api/queue")).body;
+    assert_eq!(queue["tasks"][0]["params"]["plans"], json!([{"role": "Warrior", "name": "陈", "skill_level": 7}]));
+    let texts = server.log_texts(&slug);
+    assert!(texts.contains(&"info Operator progression: 艾雅法拉: Success, skill 3 mastery 3".to_owned()) && texts.contains(&"warn Operator progression finished: 2 completed, 1 failed, 0 skipped".to_owned()), "{texts:?}");
+    // Nothing left to train: the task has nothing to run.
+    let empty = server.set_list(&slug, json!([{"type": "OperProgress", "params": {"plans": []}}]));
+    let refused = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": empty["tasks"][0]["id"]}));
+    assert_eq!((refused.status, refused.body["field"].clone()), (400, json!("params.plans")), "{}", refused.body);
+}
+
+#[test]
 fn our_task_files_and_the_permits() {
     let server = start();
     let slug = server.add("张三");

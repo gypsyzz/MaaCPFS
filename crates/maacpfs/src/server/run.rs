@@ -11,7 +11,7 @@ use super::{
     app::{App, end_setup_hint},
     container, device, emulator,
     error::{ApiError, ApiResult},
-    facts::{Move, PermitWatch, RunFacts, base_shift, next_plan, plan_file},
+    facts::{Move, PermitWatch, RunFacts, base_shift, next_plan, plan_file, plans_left, reached_goal},
     generated,
     install::{self, Held},
     log::Level,
@@ -370,7 +370,7 @@ fn take_permits(profile: &Profile, watch: &PermitWatch, last: bool) {
     }
 }
 
-/// A callback beyond the log: the depot stock, the next base plan.
+/// A callback beyond the log: the depot stock, the next base plan, the reached goals of 干员培养.
 async fn message(profile: &Profile, context: &mut Context, code: i32, details: &Value) {
     let (changed, warning) = {
         let Context { installation, client_type, table, .. } = context;
@@ -400,6 +400,20 @@ async fn message(profile: &Profile, context: &mut Context, code: i32, details: &
         && let Some(id) = context.facts.list_task(details)
     {
         today::mall_done(profile, id, param, &context.client_type);
+    }
+    if let Some(goal) = reached_goal(code, details)
+        && let Some(id) = context.facts.list_task(details)
+    {
+        let left = profile.store.lock().await.update_task(id, |mut task| {
+            let plans = plans_left(&task["params"]["plans"], goal).filter(|_| task["type"] == "OperProgress")?;
+            task["params"]["plans"] = plans;
+            Some(task)
+        });
+        match left {
+            Ok(true) => profile.emit("queue", json!({})),
+            Ok(false) => {}
+            Err(error) => profile.say(Level::Warn, &format!("Operator progression: a reached goal stays in the list: {}", error.message)),
+        }
     }
     if let Some((id, shift)) = context.facts.completed_shift(code, details) {
         match next_plan(&plan_file(&context.files, &context.installation, &shift.filename), &shift) {

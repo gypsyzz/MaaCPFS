@@ -56,6 +56,19 @@ test("the device and the timers around it", () => {
   for (const [line, text] of Object.entries(log)) assert.equal(zh(line), text, line);
 });
 
+test("干员培养", () => {
+  const log = {
+    "Operator progression: 陈: Success, Elite 2": "干员培养: 陈 成功，精英化 2",
+    "Operator progression: 陈: Success (AlreadySatisfied), skill level 7": "干员培养: 陈 成功（已达到目标），技能等级 7",
+    "Operator progression: 陈: Success (PrerequisiteTraining), skill 3 mastery 2": "干员培养: 陈 成功（正在训练前置专精），技能 3 专精 2",
+    "Operator progression: 陈: Failed (ResourceInsufficient)": "干员培养: 陈 失败（材料不足）",
+    "Operator progression: 陈: Skipped (TrainingRoomBusy)": "干员培养: 陈 跳过（训练室已被占用）",
+    "Operator progression finished: 3 completed, 1 failed, 0 skipped": "干员培养完成：成功 3，失败 1，跳过 0",
+    "Operator progression: a reached goal stays in the list: queue.json could not be written: disk full": "干员培养: 已达成的目标未能从列表中移除: queue.json could not be written: disk full",
+  };
+  for (const [line, text] of Object.entries(log)) assert.equal(zh(line), text, line);
+});
+
 test("库存合成", () => {
   const log = {
     "2 of 5 items below their target: 固源岩组 3/10, 糖组 0/5": "5 种材料中有 2 种未达到目标: 固源岩组 3/10, 糖组 0/5",

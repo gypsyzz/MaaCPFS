@@ -50,8 +50,8 @@
   };
 
   // Show the stored value of `key` again after something else changed it (the next base plan, DESIGN 9.6), without
-  // building the form again, so another field being typed in keeps its text and focus. Number and duration fields
-  // only; false otherwise.
+  // building the form again, so another field being typed in keeps its text and focus. Number and duration fields and the
+  // plans of 干员培养 only; false otherwise.
   export function refreshField(key: string): boolean {
     const show = syncs.get(key);
     if (!show) return false;

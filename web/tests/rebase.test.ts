@@ -69,3 +69,15 @@ test("使用源石 goes back to 0 in the same way", () => {
   assert.deepEqual(serverChanges([stone(3), infrast("a", 0)], [stone(3), infrast("a", 0)], [stone(0), infrast("a", 1)]), [{id: "f", key: "stone", value: 0}, {id: "a", key: "plan_index", value: 1}]);
   assert.equal(serverChanges([stone(3)], [stone(3)], [stone(0, {times: 2})]), null);
 });
+
+test("goals of 干员培养 that a run has reached leave the page's list", () => {
+  const train = (plans: unknown[]) => ({id: "t", type: "OperProgress", name: "", enabled: true, weekdays: [1, 2, 3, 4, 5, 6, 7], params: {plans}});
+  const both = {role: "Warrior", name: "陈", elite: 2, skill_level: 7};
+  const left = {role: "Warrior", name: "陈", skill_level: 7};
+  const local = [train([both]), fight("CE-6")];
+  const changes = serverChanges([train([both]), fight()], local, [train([left]), fight()]);
+  assert.deepEqual(changes, [{id: "t", key: "plans", value: [left]}]);
+  applyChanges(local, changes!);
+  assert.deepEqual([local[0].params, local[1].params], [{plans: [left]}, {stage: "CE-6"}]);
+  assert.deepEqual(serverChanges([train([both])], [train([both, left])], [train([])]), [], "edited here and not saved yet: the page's own");
+});

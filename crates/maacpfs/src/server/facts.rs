@@ -1,5 +1,6 @@
 //! What a run's callbacks tell beyond the log (SPEC 3.3), taken from MaaCore's JSON instead of maa-cli's output:
-//! the depot stock (maa-webui DESIGN 9.4, `depot.py`) and the next base plan (9.6, `baseplan.py`).
+//! the depot stock (maa-webui DESIGN 9.4, `depot.py`), the next base plan (9.6, `baseplan.py`) and the reached goals of
+//! 干员培养.
 
 use std::{
     collections::{BTreeMap, HashMap},
@@ -266,6 +267,52 @@ pub fn next_plan(path: &Path, shift: &BaseShift) -> Move {
     Move::To { index: i64::try_from(following).unwrap_or(0), line: format!("base plan: {used} is in place; the next base shift uses {upcoming}") }
 }
 
+// The plans of 干员培养 ----------------------------------------------------------------------------------------------
+
+/// The goal of a 干员培养 task this callback says was reached: `role`, `name` and one of `elite`, `skill_level` and
+/// `skill_mastery` with the level. A mastery goal counts as reached when the training of its last level has begun; one
+/// whose earlier level is being trained comes with that level.
+pub fn reached_goal(code: i32, details: &Value) -> Option<&Value> {
+    let goal = &details["details"];
+    (code == SUB_TASK_EXTRA_INFO && details["taskchain"] == "OperProgress" && details["what"] == "OperProgressDetail" && goal["result"] == "Success" && goal["name"].is_string()).then_some(goal)
+}
+
+/// The plans without what was reached (the GUI's ProcOperProgressMsg and RemoveFinishedPlans): the goal goes, and an
+/// operator with it who has no other. None when that changes nothing.
+pub fn plans_left(plans: &Value, goal: &Value) -> Option<Value> {
+    let listed = plans.as_array()?;
+    let left: Vec<Value> = listed.iter().filter_map(|plan| plan_left(plan, goal)).collect();
+    (left != *listed).then_some(Value::Array(left))
+}
+
+fn plan_left(plan: &Value, goal: &Value) -> Option<Value> {
+    // A plan may be without a class; MaaCore looks it up then.
+    let role = |value: &Value| value["role"].as_str().filter(|role| !role.eq_ignore_ascii_case("Unknown")).map(str::to_ascii_lowercase);
+    let other_role = matches!((role(plan), role(goal)), (Some(planned), Some(reached)) if planned != reached);
+    let Some(fields) = plan.as_object().filter(|_| plan["name"] == goal["name"] && !other_role) else {
+        return Some(plan.clone());
+    };
+    let mut left = fields.clone();
+    for key in ["elite", "skill_level"] {
+        if let (Some(target), Some(level)) = (doc::whole(&plan[key]), doc::whole(&goal[key]))
+            && level >= target
+        {
+            left.remove(key);
+        }
+    }
+    if let (Some(targets), Some(levels)) = (plan["skill_mastery"].as_array(), goal["skill_mastery"].as_array()) {
+        let targets: Vec<Value> = targets.iter().enumerate().map(|(skill, target)| if doc::whole(target).is_some_and(|target| levels.get(skill).and_then(doc::whole).is_some_and(|level| level >= target)) { json!(0) } else { target.clone() }).collect();
+        left.insert("skill_mastery".into(), Value::Array(targets));
+    }
+    if left == *fields {
+        return Some(plan.clone());
+    }
+    if left.get("skill_mastery").and_then(Value::as_array).is_some_and(|targets| targets.iter().all(|target| *target == 0)) {
+        left.remove("skill_mastery");
+    }
+    ["elite", "skill_level", "skill_mastery"].iter().any(|key| left.contains_key(*key)).then_some(Value::Object(left))
+}
+
 /// What a run remembers to follow its callbacks: MaaCore's task numbers, and the base shifts of its Infrast tasks.
 #[derive(Default)]
 pub struct RunFacts {
@@ -331,6 +378,32 @@ mod tests {
         assert_eq!(again.items, depot.items);
         std::fs::write(folder.path().join("depot.json"), "{\"version\": 2}").unwrap();
         assert_eq!(Depot::load(folder.path().join("depot.json")).1.unwrap(), "depot.json is not valid; no depot stock until the next Depot scan");
+    }
+
+    #[test]
+    fn reached_goals_leave_the_plans() {
+        let detail = |details: Value| extra("OperProgressDetail", "OperProgress", details);
+        let reached = |plans: Value, details: Value| plans_left(&plans, reached_goal(20003, &detail(details)).unwrap());
+        let plan = json!({"role": "Warrior", "name": "陈", "elite": 2, "skill_level": 7, "skill_mastery": [0, 3, 3]});
+        let other = json!({"role": "Caster", "name": "艾雅法拉", "elite": 2});
+        let list = json!([other, plan]);
+        assert_eq!(reached(list.clone(), json!({"role": "Warrior", "name": "陈", "result": "Success", "elite": 2})), Some(json!([other, {"role": "Warrior", "name": "陈", "skill_level": 7, "skill_mastery": [0, 3, 3]}])));
+        assert_eq!(reached(list.clone(), json!({"role": "Warrior", "name": "陈", "result": "Success", "skill_mastery": [0, 0, 3]})), Some(json!([other, {"role": "Warrior", "name": "陈", "elite": 2, "skill_level": 7, "skill_mastery": [0, 3, 0]}])));
+        // An earlier level in training, a lower goal than the one in the list now, somebody else.
+        for details in [
+            json!({"role": "Warrior", "name": "陈", "result": "Success", "skill_mastery": [0, 0, 2]}),
+            json!({"role": "Warrior", "name": "陈", "result": "Success", "elite": 1}),
+            json!({"role": "Guard", "name": "年", "result": "Success", "elite": 2}),
+            json!({"role": "Caster", "name": "陈", "result": "Success", "elite": 2}),
+        ] {
+            assert_eq!(reached(list.clone(), details.clone()), None, "{details}");
+        }
+        // The last goal: the operator goes, in every entry; without a class, and in other letter case, as MaaCore reads it.
+        let twice = json!([{"name": "陈", "elite": 1}, {"role": "WARRIOR", "name": "陈", "elite": 2, "skill_mastery": [0, 0, 0]}, {"name": "陈", "skill_mastery": [1, 0, 0]}, {"name": "陈"}, "text"]);
+        assert_eq!(reached(twice, json!({"role": "Warrior", "name": "陈", "result": "Success", "elite": 2})), Some(json!([{"name": "陈", "skill_mastery": [1, 0, 0]}, {"name": "陈"}, "text"])));
+        assert_eq!(reached(json!([{"name": "陈", "skill_mastery": [0, 0, 3]}]), json!({"role": "Warrior", "name": "陈", "result": "Success", "skill_mastery": [0, 0, 3]})), Some(json!([])));
+        assert!(reached_goal(20003, &detail(json!({"role": "Warrior", "name": "陈", "result": "Failed", "result_detail": "ResourceInsufficient"}))).is_none());
+        assert!(reached_goal(20003, &extra("OperProgressSummary", "OperProgress", json!({"success": 1}))).is_none());
     }
 
     #[test]

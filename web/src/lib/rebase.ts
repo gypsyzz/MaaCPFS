@@ -1,10 +1,11 @@
 // The page's copy of the queue against a change the server made to it by itself: the next base plan after a base shift
-// (DESIGN 9.6), an Infrast task's plan_index; and 使用源石 (`stone`) back to 0 once a run has taken it. Both change the
-// queue's rev. The page keeps `base`, the server's tasks at its rev, so it can tell such a change from its own unsaved edits.
+// (DESIGN 9.6), an Infrast task's plan_index; 使用源石 (`stone`) back to 0 once a run has taken it; and the goals of
+// 干员培养 (`plans`) that a run has reached. Each changes the queue's rev. The page keeps `base`, the server's tasks at its
+// rev, so it can tell such a change from its own unsaved edits.
 
 import {clone, deletePath, getPath, hasPath, isObject, jsonEqual} from "./paths";
 
-const KEYS = ["plan_index", "stone"];
+const KEYS = ["plan_index", "stone", "plans"];
 
 export interface ServerChange {
   id: string;

@@ -17,8 +17,8 @@
         "en": "Plans"
       },
       "help": {
-        "zh": "按列表顺序逐个培养，顺序可拖动。--- 为不设定该目标。",
-        "en": "Operators are trained in list order; drag to reorder. --- leaves a goal unset."
+        "zh": "按列表顺序逐个培养，顺序可拖动。--- 为不设定该目标。运行中达成的目标会从列表中移除，专精在最后一级开始训练时即算达成。",
+        "en": "Operators are trained in list order; drag to reorder. --- leaves a goal unset. Goals reached in a run leave the list; a mastery counts as reached when the training of its last level begins."
       },
       "tab": "general",
       "default": [],

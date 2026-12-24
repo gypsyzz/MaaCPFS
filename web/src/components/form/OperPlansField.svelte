@@ -140,9 +140,17 @@
 
   onMount(() => {
     load();
-    return optionEvents.on("stale", (source) => {
+    // A run has taken reached goals off the list (lib/rebase.ts).
+    const unsync = form.sync(field.key, () => {
+      stored = form.value(field);
+    });
+    const off = optionEvents.on("stale", (source) => {
       if (source === field.options_from) load();
     });
+    return () => {
+      unsync();
+      off();
+    };
   });
 </script>
 
