@@ -38,13 +38,21 @@ fn refused(message: &Value) -> Option<String> {
 }
 
 impl Check {
-    /// Once the game's window is there, before MaaCore is started.
-    pub fn client(&mut self, profile: &Profile, config: &Value) {
-        // Where the official client keeps its settings; for the others it is not known.
-        let official = config["client_type"].as_str().unwrap_or("Official") == "Official";
-        if official && emulator::game_settings().as_deref().and_then(ui_scale).is_some_and(|scale| scale < 0.999) {
-            profile.say(Level::Warn, "PC client: the game's UI scale is not 100%, so most tasks will fail; set it in the game under 设置 → 游戏 → UI 缩放");
-            self.problems.push(Problem::UiScale);
+    /// Once the game's window is there, before MaaCore is started: for the client of every region.
+    pub fn client(&mut self, profile: &Profile, config: &Value, window: u64) {
+        // Known only for the CN client; another one's window must not be judged by its settings.
+        let otherwise = matches!(config["client_type"].as_str().unwrap_or("Official"), "Official" | "Bilibili").then_some(r"Software\Hypergryph\Arknights");
+        self.scale(profile, emulator::game_settings(window, otherwise).as_deref().and_then(ui_scale));
+    }
+
+    fn scale(&mut self, profile: &Profile, scale: Option<f64>) {
+        match scale {
+            Some(scale) if scale < 0.999 => {
+                profile.say(Level::Warn, "PC client: the game's UI scale is not 100%, so most tasks will fail; set it in the game under 设置 → 游戏 → UI 缩放");
+                self.problems.push(Problem::UiScale);
+            }
+            Some(_) => {}
+            None => profile.say(Level::Warn, "PC client: the game's UI scale could not be read; it has to be 100%, else most tasks will fail (in the game under 设置 → 游戏 → UI 缩放)"),
         }
     }
 
@@ -124,7 +132,12 @@ mod tests {
         let mut events = profile.events.subscribe();
         Check::default().tell(&profile, &Value::Null);
         assert_eq!(current(&profile), Value::Null);
-        let mut check = Check { problems: vec![Problem::UiScale, Problem::Resolution("1600x1000".into())] };
+        let mut check = Check::default();
+        for scale in [Some(1.0), None, Some(0.0)] {
+            check.scale(&profile, scale);
+        }
+        assert_eq!(check.problems, [Problem::UiScale], "one that cannot be read has its line in the log only");
+        check.problems.push(Problem::Resolution("1600x1000".into()));
         check.tell(&profile, &json!({"connection": {"preset": "PC"}, "client_type": "Official"}));
         check.tell(&profile, &Value::Null);
         let warning = current(&profile);

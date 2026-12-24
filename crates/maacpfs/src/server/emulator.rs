@@ -434,6 +434,17 @@ pub fn game_window(config: &Value) -> Result<u64, String> {
     system::windows_titled(title).first().copied().ok_or_else(|| format!("the game's window \"{title}\" is not open"))
 }
 
+/// Where a program made with Unity keeps its settings in the user's registry: under its maker's and its own name, which
+/// stand in `<program>_Data/app.info`, a line each. So it is found for the client of every region.
+#[cfg(any(windows, test))]
+fn settings_key(program: &Path) -> Option<String> {
+    let folder = format!("{}_Data", program.file_stem()?.to_string_lossy());
+    let info = std::fs::read(program.with_file_name(folder).join("app.info")).ok()?;
+    let info = String::from_utf8_lossy(&info);
+    let mut lines = info.trim_start_matches('\u{feff}').lines().map(str::trim).filter(|line| !line.is_empty() && !line.contains('\\'));
+    Some(format!(r"Software\{}\{}", lines.next()?, lines.next()?))
+}
+
 /// Whether a run may open the game's Windows client (启动设置, PC 客户端连接失败时尝试启动客户端): switched on, with its program.
 fn client_program(config: &Value) -> Option<&str> {
     let settings = &config["window"];
@@ -778,14 +789,17 @@ mod system {
         (answer == 0).then(|| text(&buffer)).filter(|text| !text.is_empty())
     }
 
-    /// What the official game client has saved under 设置, as its engine keeps it: bytes in the user's registry, by the
-    /// name `common_setting` with a number behind it.
-    pub fn game_settings() -> Option<String> {
+    /// What the game of this window has saved under 设置, as its engine keeps it: bytes in the user's registry, by the name
+    /// `common_setting` with a number behind it. `otherwise`: the place to look when the program does not say its own.
+    pub fn game_settings(window: u64, otherwise: Option<&str>) -> Option<String> {
         use windows_sys::Win32::{
             Foundation::ERROR_NO_MORE_ITEMS,
             System::Registry::{HKEY, HKEY_CURRENT_USER, KEY_READ, REG_BINARY, RegCloseKey, RegEnumValueW, RegOpenKeyExW},
         };
-        let path: Vec<u16> = r"Software\Hypergryph\Arknights".encode_utf16().chain([0]).collect();
+        let mut pid = 0u32;
+        unsafe { GetWindowThreadProcessId(window as usize as HWND, &mut pid) };
+        let place = program_of(pid).as_deref().and_then(super::settings_key).or_else(|| otherwise.map(str::to_owned))?;
+        let path: Vec<u16> = place.encode_utf16().chain([0]).collect();
         let mut key: HKEY = std::ptr::null_mut();
         if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, KEY_READ, &mut key) } != 0 {
             return None;
@@ -943,7 +957,7 @@ mod system {
         Vec::new()
     }
 
-    pub fn game_settings() -> Option<String> {
+    pub fn game_settings(_window: u64, _otherwise: Option<&str>) -> Option<String> {
         None
     }
 
@@ -973,6 +987,23 @@ mod system {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn where_a_client_keeps_its_settings() {
+        let folder = tempfile::tempdir().unwrap();
+        let program = folder.path().join("Arknights.exe");
+        let info = |text: &str| {
+            std::fs::create_dir_all(folder.path().join("Arknights_Data")).unwrap();
+            std::fs::write(folder.path().join("Arknights_Data/app.info"), text).unwrap();
+            settings_key(&program)
+        };
+        assert_eq!(settings_key(&program), None, "no such file");
+        // As they are on a real PC, the CN and the JP client.
+        assert_eq!(info("HyperGryph\nArknights").unwrap(), r"Software\HyperGryph\Arknights");
+        assert_eq!(info("Yostar\nArknights_JP").unwrap(), r"Software\Yostar\Arknights_JP");
+        assert_eq!(info("\u{feff}Maker Ltd.\r\nアークナイツ\r\n").unwrap(), r"Software\Maker Ltd.\アークナイツ");
+        assert_eq!(info("Maker"), None);
+    }
 
     #[test]
     fn emulators_by_process_and_config() {

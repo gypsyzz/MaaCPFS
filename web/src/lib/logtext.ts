@@ -114,6 +114,7 @@ export const RULES: [string, string][] = [
   ["PC client: not open; starting {program}", "PC 客户端: 未打开，正在尝试启动: {program}"],
   ["PC client: open", "PC 客户端: 已打开"],
   ["PC client: the game's UI scale is not 100%, so most tasks will fail; set it in the game under 设置 → 游戏 → UI 缩放", "PC 客户端: 游戏的 UI 缩放不是 100%，大部分任务会失败；请在游戏的 设置 → 游戏 → UI 缩放 中修改"],
+  ["PC client: the game's UI scale could not be read; it has to be 100%, else most tasks will fail (in the game under 设置 → 游戏 → UI 缩放)", "PC 客户端: 无法读取游戏的 UI 缩放；请确认它是 100%，否则大部分任务会失败（游戏的 设置 → 游戏 → UI 缩放）"],
   ["PC client: {what:line}", "PC 客户端: {what}"],
   ["its window did not open within {n} s", "游戏窗口在 {n} 秒内没有打开"],
   ["the PC client", " PC 客户端"],

@@ -264,7 +264,7 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, mut start: 
             match emulator::game_window(&config) {
                 Ok(found) => {
                     *window = found;
-                    context.fit.client(&profile, &config);
+                    context.fit.client(&profile, &config, found);
                 }
                 Err(reason) => {
                     profile.say(Level::Error, &format!("{reason}; MaaCore was not started"));
