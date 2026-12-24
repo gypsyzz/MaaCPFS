@@ -173,18 +173,18 @@ unsafe extern "system" fn AsstAsyncConnect(handle: *mut c_void, adb: *const c_ch
     let address = unsafe { string(address) };
     log(&format!("connect {} {address} {}", unsafe { string(adb) }, unsafe { string(config) }));
     let tries = core.tries.fetch_add(1, Ordering::SeqCst) + 1;
-    // `size-1600x1000`: a device with this resolution, taken or refused as MaaCore does.
+    if address == "nowhere" || (address == "late" && tries < 3) {
+        core.send(2, json!({"what": "ConnectFailed", "why": "ConnectFailed", "uuid": "", "details": {"adb": "adb", "address": address, "config": ""}}));
+        return 1;
+    }
+    core.connected.store(true, Ordering::SeqCst);
+    core.send(2, json!({"what": "Connected", "uuid": "fake", "details": {}}));
+    // As the real one: the size is looked at after that, and a refused one leaves it "connected".
     let size: Option<(i64, i64)> = address.strip_prefix("size-").and_then(|size| size.split_once('x')).and_then(|(width, height)| Some((width.parse().ok()?, height.parse().ok()?)));
-    let refused = size.is_some_and(|(width, height)| width < 1280 || height < 720 || width * 9 != height * 16);
     if let Some((width, height)) = size {
+        let refused = width < 1280 || height < 720 || width * 9 != height * 16;
         let (what, why) = if refused { ("UnsupportedResolution", "Not 16:9") } else { ("ResolutionInfo", "Normal") };
         core.send(2, json!({"uuid": "fake", "what": what, "why": why, "details": {"width": width, "height": height}}));
-    }
-    if refused || address == "nowhere" || (address == "late" && tries < 3) {
-        core.send(2, json!({"what": "ConnectFailed", "why": "ConnectFailed", "uuid": "", "details": {"adb": "adb", "address": address, "config": ""}}));
-    } else {
-        core.connected.store(true, Ordering::SeqCst);
-        core.send(2, json!({"what": "Connected", "uuid": "fake", "details": {}}));
     }
     1
 }

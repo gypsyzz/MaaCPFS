@@ -219,11 +219,14 @@ fn work(plan: &Plan, shared: &Arc<Shared>, out: &Out) -> Result<i32, Failure> {
         return Ok(exit::STOPPED);
     }
     let mut reconnects = plan.reconnects;
-    while connect(&assistant, &plan.connection).is_err() {
+    // After a refused resolution MaaCore calls itself connected all the same, and every task then fails after its many
+    // tries (seen on a real emulator, 2026-12-24).
+    let refused = || shared.refused.load(Ordering::SeqCst);
+    while connect(&assistant, &plan.connection).is_err() || refused() {
         if stopped() {
             return Ok(exit::STOPPED);
         }
-        if reconnects == 0 || shared.refused.load(Ordering::SeqCst) {
+        if reconnects == 0 || refused() {
             return Err(Failure { code: exit::NO_CONNECTION, why: "no connection to the device".into() });
         }
         reconnects -= 1;
