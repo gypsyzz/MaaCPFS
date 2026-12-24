@@ -260,6 +260,8 @@ The rule that the game is never started by itself stays: an emulator or containe
 - **macOS:** asks for the screen recording permission when the screen-capture mode is chosen. To confirm on a Mac: that the permission given to the app also covers the worker it starts.
 - **Without the app** (headless Linux): the same settings by `maacpfs config …` or by editing `server.json`; a systemd user unit as today. `maacpfs config show`, `config set <key> <value>` (JSON when the value parses as JSON, else text; `null` takes the key away) and `config password` (one line from the standard input, or `--remove`): through the running server's `/local/api` when it answers (the password applies at once), else into `server.json` with the same checks.
 
+In the app's windows the page's top bar leaves out the icon and the name, which the title bar shows (the user's wish, 2026-12-24): the app marks its windows by a script before each page (`window.MAACPFS_APP`). With 多用户模式 the user's name stays there. A browser shows all of it.
+
 ## 7. Remote web UI
 
 **The page is plain HTTP without encryption, meant for this machine and the local network only. It must not be forwarded or exposed to the public internet; from outside, use a VPN such as WireGuard, or SSH** (the user's words for the documents, 2026-12-24; the READMEs say how).

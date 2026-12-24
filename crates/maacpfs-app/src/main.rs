@@ -278,6 +278,8 @@ pub fn on_server<'a>(app: &'a AppHandle, label: &str, url: WebviewUrl) -> Webvie
     WebviewWindowBuilder::new(app, label, url)
         // 从剪贴板读取 on the page; the window opens nothing but our own pages (`inside`).
         .enable_clipboard_access()
+        // The page leaves out the icon and the name that the title bar shows (web/src/lib/appwindow.ts).
+        .initialization_script("window.MAACPFS_APP = true;")
         .on_new_window(move |url, _features| {
             in_browser(&for_windows, &url);
             tauri::webview::NewWindowResponse::Deny

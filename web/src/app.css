@@ -194,6 +194,12 @@ input[type="radio"] {
   white-space: nowrap;
 }
 
+/* The app's window: its title bar has the icon and the name. The place stays, so that the tabs are in the middle. */
+.in-app .brand > :not(.instance-name),
+.in-app .login-page .topbar {
+  display: none;
+}
+
 /* MAA_WEBUI_NAME: which instance this page belongs to. With an instance selector it links there. */
 .instance-name {
   max-width: 12em;

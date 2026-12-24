@@ -2,6 +2,7 @@
 
 import {mount} from "svelte";
 import "./app.css";
+import "./lib/appwindow";
 import App from "./components/App.svelte";
 
 document.getElementById("shell-message")?.remove();

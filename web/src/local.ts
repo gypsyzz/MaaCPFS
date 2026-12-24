@@ -4,6 +4,7 @@
 
 import {mount} from "svelte";
 import "./app.css";
+import "./lib/appwindow";
 import LocalSettings from "./components/local/LocalSettings.svelte";
 import {TOKEN_KEY, takeToken} from "./lib/local";
 import {initShellStrings} from "./lib/shell";

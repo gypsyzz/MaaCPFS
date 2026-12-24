@@ -2,6 +2,7 @@
 
 import {mount} from "svelte";
 import "./app.css";
+import "./lib/appwindow";
 import Selector from "./components/selector/Selector.svelte";
 
 mount(Selector, {target: document.body});
