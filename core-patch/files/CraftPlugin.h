@@ -2,6 +2,7 @@
 
 #include <map>
 #include <optional>
+#include <set>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -220,6 +221,8 @@ private:
     Vacate vacate_workshop(bool from_scratch, std::string& why);
     const PlanItem* plan_item(const std::string& id) const;
     long need_of(const Want& want, const Stock& stock) const;
+    bool unread(const std::string& id) const;
+    std::string items_text(int count) const;
     void follow_stock(const std::string& item, int units);
 
     // 双芯片 (DualChip.cpp)
@@ -244,5 +247,7 @@ private:
     InfrastProcessingTask* m_processing = nullptr;
     bool m_operator_initialized = false;
     Stock* m_stock = nullptr; // while 库存合成 crafts an item: the stock follows the crafts
+    // 库存合成: items seen in the depot whose number could not be read. Their stock is not known, which is not 0.
+    std::set<std::string> m_unread;
 };
 }

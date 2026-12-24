@@ -128,6 +128,10 @@ int asst::maacpfs::CraftPlugin::chip_units(
     why.clear();
     const std::string pack = name_of(chip.pack) + " [" + chip.pack + "]";
     const std::string helper = name_of(chip.catalyst) + " [" + chip.catalyst + "]";
+    if (unread(chip.pack) || unread(chip.catalyst)) {
+        why = "the number of " + (unread(chip.pack) ? pack : helper) + " in the depot could not be read";
+        return 0;
+    }
     if (by_packs < units) {
         units = by_packs;
         why = by_packs == 0 ? "fewer than " + std::to_string(chip.packs_each) + " " + pack + " (" +

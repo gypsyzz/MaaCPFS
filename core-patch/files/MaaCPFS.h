@@ -7,15 +7,17 @@
 
 // MaaCPFS's part of MaaCore (docs/SPEC.md, section 9 of the MaaCPFS repository): 合成数量 (crafting a number of the
 // opened material) and 库存合成 (crafting items up to their targets, dual chips in a factory). It lives in this folder;
-// MaaCore's own files change in two places only:
+// MaaCore's own files change in three places only:
 //   - CustomTask::set_params gives MiniGame@MaterialSynthesis@Begin to our plugin when the task's params carry
 //     `maacpfs` (claims_crafting, register_crafting); without it MaaCore's own plugin runs as before;
-//   - InfrastAbstractTask::read_facility_number passes its reading through room_label.
+//   - InfrastAbstractTask::read_facility_number passes its reading through room_label;
+//   - DepotImageAnalyzer keeps the items it recognised but could not read the number of (get_unread_item_ids), which it
+//     otherwise only leaves out of its result.
 namespace asst::maacpfs
 {
 // The number of this patch, which the exported AsstMaaCPFSPatch gives. MaaCore as MAA publishes it has no such
 // function, which tells the MaaCPFS worker that the crafting functions are not there.
-inline constexpr uint32_t PatchNumber = 1;
+inline constexpr uint32_t PatchNumber = 2;
 
 // A Custom task's entry that our crafting takes: MiniGame@MaterialSynthesis@Begin with params.maacpfs.
 bool claims_crafting(const std::string& task_name, const json::value& params);

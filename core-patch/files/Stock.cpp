@@ -1,17 +1,23 @@
 #include "CraftPlugin.h"
 
 #include <algorithm>
+#include <future>
 
 #include "Config/Miscellaneous/ItemConfig.h"
+#include "Controller/Controller.h"
 #include "Task/Infrast/InfrastProcessingTask.h"
 #include "Task/Miscellaneous/DepotRecognitionTask.h"
 #include "Task/ProcessTask.h"
 #include "Tasks.h"
 #include "Utils/Logger.hpp"
+#include "Vision/Miscellaneous/DepotImageAnalyzer.h"
 
 // 库存合成 (maa-webui DESIGN 7.2): a plan of items, each crafted in the workshop up to its target, then dual chips in a
 // factory. The stock comes from MaaCore's own depot scan at the start of the run; the server sends the targets, the
 // order and the recipes in params.maacpfs.stock (no plan handshake as with maa-webui's preloaded hook).
+//   - the game's depot does not list an item the account has none of, so an item the scan did not find counts as 0. That
+//     is only true of a whole scan (DepotScan), and not of an item that was found but whose number could not be read:
+//     such a want is skipped with a warning;
 //   - each want in the plan's order: need = target - stock at its turn (skipped when <= 0, at most 999); the item's
 //     recipe is opened (enter_workshop, open_item) and must be recognised as the item; then the count logic (Craft.cpp)
 //     crafts `need` units, ingredients on the way, with a fresh craft and the full operation budget, while the
@@ -40,6 +46,8 @@ constexpr int NavigationFailuresMax = 2;
 constexpr int ClearTries = 3;
 constexpr int ReturnTaps = 3;
 const std::string CatalystId = "32001";
+// Looks at the depot's list in a row that show nothing further before it counts as its end.
+constexpr int DepotEndLooks = 3;
 
 const std::string TaskRecipePage = "MaaCPFSStockRecipePage";
 const std::string TaskWorkshopFlag = "MaaCPFSStockWorkshopFlag";
@@ -59,12 +67,30 @@ const std::string TaskCategoryElite = "MaaCPFSStockCategoryElite";
 const std::string TaskCategorySkill = "MaaCPFSStockCategorySkill";
 const std::string TaskListSwipe = "MaaCPFSStockListSwipe";
 
-// MaaCore's depot scan, whose result a derived class may read.
+using asst::LoggerAux; // LogTraceFunction
+
+// MaaCore's depot scan (v6.23.5) with its result for us and two changes:
+//   - MaaCore takes the first page that shows nothing further for the end of the list. A swipe the game did not take
+//     looks the same (seen on a device: the scan ended on its first page, with 26 of 97 kinds, as completed), so the list
+//     is swiped on until DepotEndLooks looks in a row show nothing further;
+//   - items whose number could not be read on any page are kept apart (unread).
 class DepotScan final : public asst::DepotRecognitionTask
 {
 public:
     using DepotRecognitionTask::DepotRecognitionTask;
     virtual ~DepotScan() noexcept override = default;
+
+    // Seen, but the number was not read on any page.
+    std::set<std::string> unread() const
+    {
+        std::set<std::string> unread;
+        for (const std::string& id : m_unread) {
+            if (!m_all_items.contains(id)) {
+                unread.emplace(id);
+            }
+        }
+        return unread;
+    }
 
     std::map<std::string, long> stock() const
     {
@@ -74,6 +100,67 @@ public:
         }
         return stock;
     }
+
+protected:
+    virtual bool _run() override
+    {
+        LogTraceFunction;
+
+        m_invalid_templates = false;
+        m_unread.clear();
+        bool ret = scan_pages();
+        if (need_exit()) {
+            return false;
+        }
+        if (!m_invalid_templates) {
+            ret &= analyze_basic_items();
+        }
+        if (m_invalid_templates) {
+            asst::DepotImageAnalyzer::clear_cached_templates();
+            return false;
+        }
+        callback_analyze_result(true);
+        return ret;
+    }
+
+private:
+    bool scan_pages()
+    {
+        LogTraceFunction;
+
+        m_all_items.clear();
+        size_t furthest = 0; // the place in the depot's order after the last item seen
+        int looks = 0;       // in a row that showed nothing further
+        while (!need_exit() && looks < DepotEndLooks) {
+            asst::DepotImageAnalyzer analyzer(ctrler()->get_image());
+            // The next page is swiped to while this one is read, as MaaCore does.
+            auto swiping = std::async(std::launch::async, [&]() { swipe(); });
+            analyzer.analyze();
+            swiping.wait();
+            if (report_invalid_templates(analyzer)) {
+                break;
+            }
+            for (const std::string& id : analyzer.get_unread_item_ids()) {
+                m_unread.emplace(id);
+            }
+            auto items = analyzer.get_result();
+            m_all_items.merge(std::move(items));
+            if (analyzer.get_match_begin_pos() <= furthest) {
+                ++looks;
+                continue;
+            }
+            if (looks > 0) {
+                Log.warn("MaaCPFS | the depot's list went on after", looks, "looks that showed nothing further");
+            }
+            furthest = analyzer.get_match_begin_pos();
+            looks = 0;
+            callback_analyze_result(false);
+        }
+        asst::DepotImageAnalyzer::clear_cached_templates();
+        return !m_all_items.empty();
+    }
+
+    std::set<std::string> m_unread;
 };
 
 const std::string* category_task(const std::string& kind)
@@ -101,7 +188,14 @@ bool asst::maacpfs::CraftPlugin::run_stock()
     }
     std::string shown;
     int below = 0;
+    int known = 0;
     for (const Want& want : m_settings.wants) {
+        if (unread(want.id)) {
+            say("WARN", name_of(want.id) + " [" + want.id +
+                            "] is in the depot, but its number could not be read; it is skipped");
+            continue;
+        }
+        ++known;
         const long count = (*stock)[want.id];
         if (count < want.target) {
             ++below;
@@ -110,11 +204,10 @@ bool asst::maacpfs::CraftPlugin::run_stock()
         }
     }
     if (below == 0) {
-        say("INFO", "all " + std::to_string(m_settings.wants.size()) + " items are at or above their target");
+        say("INFO", "all " + items_text(known) + " are at or above their target");
     }
     else {
-        say("INFO", std::to_string(below) + " of " + std::to_string(m_settings.wants.size()) +
-                        " items below their target: " + shown);
+        say("INFO", std::to_string(below) + " of " + items_text(known) + " below their target: " + shown);
     }
     const Result result = run_plan(*stock);
     return result == Result::Completed;
@@ -134,7 +227,21 @@ std::optional<asst::maacpfs::CraftPlugin::Stock> asst::maacpfs::CraftPlugin::sca
     if (!scan.run() || need_exit()) {
         return std::nullopt;
     }
+    m_unread = scan.unread();
     return scan.stock();
+}
+
+bool asst::maacpfs::CraftPlugin::unread(const std::string& id) const
+{
+    return m_unread.contains(id);
+}
+
+// "37 items", or "36 other items" when a want's number could not be read, which its own line has said before.
+std::string asst::maacpfs::CraftPlugin::items_text(int count) const
+{
+    const bool skipped =
+        std::ranges::any_of(m_settings.wants, [this](const Want& want) { return unread(want.id); });
+    return std::to_string(count) + (skipped ? " other items" : " items");
 }
 
 const asst::maacpfs::PlanItem* asst::maacpfs::CraftPlugin::plan_item(const std::string& id) const
@@ -149,6 +256,9 @@ const asst::maacpfs::PlanItem* asst::maacpfs::CraftPlugin::plan_item(const std::
 
 long asst::maacpfs::CraftPlugin::need_of(const Want& want, const Stock& stock) const
 {
+    if (unread(want.id)) {
+        return 0;
+    }
     const auto found = stock.find(want.id);
     const long need = want.target - (found == stock.end() ? 0 : found->second);
     return std::min(need, NeedMax);
@@ -179,6 +289,9 @@ asst::maacpfs::CraftPlugin::Result asst::maacpfs::CraftPlugin::run_plan(Stock& s
     int pending = 0;
     std::vector<ChipClass> chips;
     for (const Want& want : m_settings.wants) {
+        if (!m_settings.dry && unread(want.id)) {
+            continue;
+        }
         const PlanItem* item = plan_item(want.id);
         if (item->kind != "dualchip") {
             ++workshop_wants;
@@ -214,8 +327,7 @@ asst::maacpfs::CraftPlugin::Result asst::maacpfs::CraftPlugin::run_plan(Stock& s
         return need_exit() ? Result::Cancelled : Result::Completed;
     }
     if (pending == 0 && chips.empty()) {
-        say("INFO", "nothing to craft: all " + std::to_string(m_settings.wants.size()) +
-                        " items are at or above their target");
+        say("INFO", "nothing to craft: all " + items_text(workshop_wants) + " are at or above their target");
         return Result::Completed;
     }
 
@@ -262,8 +374,8 @@ asst::maacpfs::CraftPlugin::Result asst::maacpfs::CraftPlugin::run_plan(Stock& s
         }
     }
     else if (workshop_wants > 0) {
-        say("INFO", "nothing to craft in the workshop: all " + std::to_string(workshop_wants) +
-                        " items are at or above their target");
+        say("INFO", "nothing to craft in the workshop: all " + items_text(workshop_wants) +
+                        " are at or above their target");
     }
 
     if (!chips.empty()) {

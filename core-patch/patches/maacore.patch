@@ -39,3 +39,40 @@
          else if (parse_and_register_material_synthesis(task_name)) {
              Log.info("Parsed and registered MaterialSynthesis task: ", task_name);
          }
+--- a/src/MaaCore/Vision/Miscellaneous/DepotImageAnalyzer.cpp
++++ b/src/MaaCore/Vision/Miscellaneous/DepotImageAnalyzer.cpp
+@@ -19,6 +19,7 @@
+     m_all_items_roi.clear();
+     m_result.clear();
+     m_invalid_template_ids.clear();
++    m_unread_item_ids.clear();
+ 
+     if (m_cached_templs.empty()) {
+         prepare_cached_templates();
+@@ -252,6 +253,7 @@
+ #endif
+         if (item_id.empty() || info.quantity == 0) {
+             Log.error(__FUNCTION__, item_id, info.item_name, " quantity is zero");
++            m_unread_item_ids.emplace_back(item_id);
+             continue;
+         }
+         info.rect = resize_rect_to_raw_size(info.rect);
+--- a/src/MaaCore/Vision/Miscellaneous/DepotImageAnalyzer.h
++++ b/src/MaaCore/Vision/Miscellaneous/DepotImageAnalyzer.h
+@@ -35,6 +35,8 @@
+ 
+     const auto& get_invalid_template_ids() const noexcept { return m_invalid_template_ids; }
+ 
++    const auto& get_unread_item_ids() const noexcept { return m_unread_item_ids; }
++
+     static void clear_cached_templates()
+     {
+         m_cached_templs.clear();
+@@ -79,6 +81,7 @@
+     std::vector<Rect> m_all_items_roi;
+     std::unordered_map<std::string, ItemInfo> m_result;
+     std::vector<std::string> m_invalid_template_ids;
++    std::vector<std::string> m_unread_item_ids; // recognised, but the quantity could not be read
+ 
+     inline static std::unordered_map<std::string, cv::Mat> m_cached_templs;
+     inline static std::unordered_map<std::string, cv::Scalar> m_template_mean_colors;

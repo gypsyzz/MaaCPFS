@@ -7,7 +7,7 @@ design is in `docs/SPEC.md`, section 9.
 | Part | Content |
 |---|---|
 | `files/` | our C++ files, copied to `src/MaaCore/Task/MaaCPFS/` of MAA's source |
-| `patches/maacore.patch` | 10 changed lines in `CustomTask.cpp` and `InfrastAbstractTask.cpp` |
+| `patches/maacore.patch` | 14 changed lines in `CustomTask.cpp`, `InfrastAbstractTask.cpp` and `DepotImageAnalyzer` |
 | `base` | the MAA release the patch was last written against |
 | `apply.sh` | puts both on an MAA source folder |
 

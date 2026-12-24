@@ -322,6 +322,7 @@ The changed lines:
 
 - `CustomTask.cpp`: the entry `MiniGame@MaterialSynthesis@Begin` of a `Custom` task whose params carry `maacpfs` goes to our plugin instead of MAA's (5 lines and an include). Without `maacpfs` MAA's own plugin runs as before; `maacpfs` that does not fit refuses the task. That is the pattern MAA uses itself for 自动提升潜能 and the event shop.
 - `InfrastAbstractTask.cpp`: the label reading above an operator card passes through our filter, which empties a reading that is no room of the base while one of our crafts runs (1 line and an include).
+- `DepotImageAnalyzer`: an item that was recognised but whose number could not be read is kept in a list of its own (`get_unread_item_ids`, 5 lines, since patch 2). MaaCore only leaves it out of its result, where it cannot be told from an item the account has none of. Nothing else reads the list, so MAA's 仓库识别 is as before.
 
 MAA's crafting plugin is not changed: ours is a separate plugin, `CraftPlugin`, which carries MAA's `synthesize_material` (v6.23.5) with the changes of maa-webui's hook written in. MAA's plugin is `final` with private members, so nothing of it can be reused but by copy. No new task type is added to `Assistant.cpp`: MAA adds its own at the same place, and that was the only conflict seen (9.3).
 
@@ -342,7 +343,7 @@ Tried in December 2026 with a stand-in of 15 to 16 lines at these places, merged
 
 MAA made 229 commits to MaaCore between v6.17.2 and v6.23.5. MAA's crafting plugin has existed since 2026-09-05, and its source has had two later commits (formatting, and longer waits). The trial shows that the text merges. It was not compiled and not run.
 
-The patch as written in M2 is narrower than the stand-in: 10 lines in two of these files, none in MAA's crafting plugin. It was written on v6.23.5, the latest stable release then, and builds there with MAA's own compiler settings, which treat every warning as an error.
+The patch as written in M2 is narrower than the stand-in: 10 lines in two of these files, none in MAA's crafting plugin (patch 2 adds 5 lines in the depot's image analyzer). It was written on v6.23.5, the latest stable release then, and builds there with MAA's own compiler settings, which treat every warning as an error.
 
 ### 9.4 From an MAA release to the user
 
@@ -358,6 +359,7 @@ The crafting functions are available at once with every new version: crafting tu
 ### 9.5 What becomes simpler
 
 - **No plan handshake.** Today the library asks by a printed line and the web UI answers with a file, because the stock comes from the depot scan and the library cannot see it. Compiled into MaaCore, our task runs MAA's depot scan (`DepotRecognitionTask`, whose result a derived class may read) and works out the need itself. The server gives it the targets, the order and the recipes before the run.
+- **What counts as 0** (patch 2). The game's depot does not list what the account has none of, so an item the scan did not find is taken as 0 and crafted up to its target. Two things made that wrong on real devices, and both spent materials: a swipe the game did not take, which MaaCore's scan reads as the end of the list (26 of 97 kinds, reported as completed; 1 of about 60 scans), and an item whose number could not be read (RMA70-24 on MuMu, in three scans of three). Our scan therefore goes through the pages itself and ends only after three looks in a row that show nothing further (about 3 s more), and an item seen without a number is skipped with a warning; a 双芯片 whose 芯片组 or 芯片助剂 has no number is not made.
 - Results come as MaaCore callbacks, not as printed lines: `SubTaskExtraInfo` with `what` `MaaCPFSLine` and `details` `{level, text}`, the text worded as maa-webui's lines; a line of a craft also has `crafted` (`item`, `units`, and `depth` in the workshop or `used` in a factory), for the depot's stock (DESIGN 9.4).
 - No `LD_PRELOAD`, no environment variables, no mangled names.
 
