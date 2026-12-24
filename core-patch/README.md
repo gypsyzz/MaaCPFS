@@ -7,12 +7,12 @@ design is in `docs/SPEC.md`, section 9.
 | Part | Content |
 |---|---|
 | `files/` | our C++ files, copied to `src/MaaCore/Task/MaaCPFS/` of MAA's source |
-| `patches/maacore.patch` | 14 changed lines in `CustomTask.cpp`, `InfrastAbstractTask.cpp` and `DepotImageAnalyzer` |
+| `patches/maacore.patch` | 49 added lines in `CustomTask.cpp`, `InfrastAbstractTask.cpp` and `DepotImageAnalyzer` |
 | `base` | the MAA release the patch was last written against |
 | `apply.sh` | puts both on an MAA source folder |
 
-Our code runs only for a `Custom` task with `MiniGame@MaterialSynthesis@Begin` whose params carry `maacpfs`; every other
-task, MAA's own crafting included, runs as without the patch. The library exports `AsstMaaCPFSPatch()`, the number of
+The crafting runs only for a `Custom` task with `MiniGame@MaterialSynthesis@Begin` whose params carry `maacpfs`. Of the
+other tasks, MAA's own crafting included, only 仓库识别 differs: `files/DepotLabels.cpp` checks where it reads the numbers. The library exports `AsstMaaCPFSPatch()`, the number of
 the patch, which MAA's own library does not have.
 
 ## Building it on Linux (x86-64)

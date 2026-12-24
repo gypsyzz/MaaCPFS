@@ -41,7 +41,15 @@
          }
 --- a/src/MaaCore/Vision/Miscellaneous/DepotImageAnalyzer.cpp
 +++ b/src/MaaCore/Vision/Miscellaneous/DepotImageAnalyzer.cpp
-@@ -19,6 +19,7 @@
+@@ -5,6 +5,7 @@
+ #include "Config/Miscellaneous/ItemConfig.h"
+ #include "Config/TaskData.h"
+ #include "Config/TemplResource.h"
++#include "Task/MaaCPFS/DepotLabels.h"
+ #include "Utils/Logger.hpp"
+ #include "Vision/Matcher.h"
+ #include "Vision/RegionOCRer.h"
+@@ -19,6 +20,7 @@
      m_all_items_roi.clear();
      m_result.clear();
      m_invalid_template_ids.clear();
@@ -49,7 +57,27 @@
  
      if (m_cached_templs.empty()) {
          prepare_cached_templates();
-@@ -252,6 +253,7 @@
+@@ -213,6 +215,8 @@
+ {
+     LogTraceFunction;
+ 
++    std::vector<maacpfs::DepotLabel> labels;
++    std::vector<ItemInfo> labelled;
+     for (const Rect& roi : m_all_items_roi) {
+         if (check_roi_empty(roi)) { // roi 是竖着有序的
+             break;
+@@ -232,6 +236,10 @@
+         }
+         info.quantity = match_quantity(info);
+         info.item_name = ItemData.get_item_name(item_id);
++        if (!m_label_box.empty()) {
++            labels.push_back({ roi, m_label_box });
++            labelled.emplace_back(info);
++        }
+ #ifdef ASST_DEBUG
+         cv::putText(
+             m_image_draw_resized,
+@@ -252,11 +260,28 @@
  #endif
          if (item_id.empty() || info.quantity == 0) {
              Log.error(__FUNCTION__, item_id, info.item_name, " quantity is zero");
@@ -57,6 +85,53 @@
              continue;
          }
          info.rect = resize_rect_to_raw_size(info.rect);
+         m_result.emplace(std::move(item_id), std::move(info));
+     }
++    const auto strips = maacpfs::depot_label_strips(labels);
++    for (size_t i = 0; i < strips.size(); ++i) {
++        if (strips[i].empty()) {
++            continue;
++        }
++        ItemInfo& info = labelled[i];
++        m_label_strip = strips[i];
++        info.quantity = match_quantity(info);
++        m_label_strip = {};
++        if (m_label_box.empty() || info.quantity == 0) {
++            continue;
++        }
++        info.rect = resize_rect_to_raw_size(info.rect);
++        std::erase(m_unread_item_ids, info.item_id);
++        m_result.insert_or_assign(info.item_id, info);
++    }
+ #ifdef ASST_DEBUG
+     cv::Mat hsv;
+     cv::cvtColor(m_image_resized, hsv, cv::COLOR_BGR2HSV);
+@@ -349,6 +374,7 @@
+ 
+ int asst::DepotImageAnalyzer::match_quantity(const ItemInfo& item)
+ {
++    m_label_box = {};
+     auto task_ptr = Task.get<MatchTaskInfo>("DepotQuantity");
+     auto item_templ = TemplResource::get_instance().get_templ(item.item_id);
+     if (item_templ.empty()) {
+@@ -384,7 +410,17 @@
+     cv::bitwise_or(mask, mask_b, mask);
+ 
+     cv::morphologyEx(mask, mask, cv::MORPH_OPEN, cv::getStructuringElement(cv::MORPH_RECT, { 4, 4 }));
++    if (!m_label_strip.empty()) {
++        const cv::Rect strip = (make_rect<cv::Rect>(m_label_strip) - cv::Point(item.rect.x, item.rect.y)) &
++                               cv::Rect(0, 0, mask.cols, mask.rows);
++        cv::Mat inside = cv::Mat::zeros(mask.size(), mask.type());
++        mask(strip).copyTo(inside(strip));
++        mask = inside;
++    }
+     auto mask_rect = cv::boundingRect(mask);
++    if (!mask_rect.empty()) {
++        m_label_box = { item.rect.x + mask_rect.x, item.rect.y + mask_rect.y, mask_rect.width, mask_rect.height };
++    }
+     mask_rect.width -= 1;
+     mask_rect.height -= 1;
+ 
 --- a/src/MaaCore/Vision/Miscellaneous/DepotImageAnalyzer.h
 +++ b/src/MaaCore/Vision/Miscellaneous/DepotImageAnalyzer.h
 @@ -35,6 +35,8 @@
@@ -68,11 +143,13 @@
      static void clear_cached_templates()
      {
          m_cached_templs.clear();
-@@ -79,6 +81,7 @@
+@@ -79,6 +81,9 @@
      std::vector<Rect> m_all_items_roi;
      std::unordered_map<std::string, ItemInfo> m_result;
      std::vector<std::string> m_invalid_template_ids;
 +    std::vector<std::string> m_unread_item_ids; // recognised, but the quantity could not be read
++    Rect m_label_box;                           // match_quantity: around all that looked like the label
++    Rect m_label_strip;                         // match_quantity: look for the label only here, unless empty
  
      inline static std::unordered_map<std::string, cv::Mat> m_cached_templs;
      inline static std::unordered_map<std::string, cv::Scalar> m_template_mean_colors;
