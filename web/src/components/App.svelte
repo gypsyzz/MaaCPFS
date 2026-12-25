@@ -3,7 +3,8 @@
   // screenshot panel). Loads the catalog, config and queue, opens the event stream and routes its events.
   import {onMount, tick} from "svelte";
   import {errorText} from "../lib/api";
-  import {IN_APP} from "../lib/appwindow";
+  import {ADMIN_IN_TITLE, IN_APP} from "../lib/appwindow";
+  import {adminTagShown} from "../lib/device";
   import {initI18n, L, onLangChange, t} from "../lib/i18n.svelte";
   import {LogStore} from "../lib/log";
   import {MULTI, PREFIX} from "../lib/prefix";
@@ -13,6 +14,7 @@
   import {catalog, config, loadAbout, loadCatalog, queue, refreshInfo, refreshOptions, runState, setInfo} from "../state/store.svelte";
   import {openDialog, toast} from "../state/ui.svelte";
   import Dialogs from "./Dialogs.svelte";
+  import Icon from "./Icon.svelte";
   import LogPanel from "./LogPanel.svelte";
   import PowerNotice from "./PowerNotice.svelte";
   import RunBadge from "./RunBadge.svelte";
@@ -237,6 +239,9 @@
       <a class="instance-name" href="/?list" title={t("selector.back")}>{badge}</a>
     {:else if badge}
       <span class="instance-name" title={badge}>{badge}</span>
+    {/if}
+    {#if adminTagShown(runState.elevation, ADMIN_IN_TITLE)}
+      <span class="admin-tag" title={t("topbar.admin_help")}><Icon name="shield" size={12} /><span class="admin-tag-text">{t("topbar.admin")}</span></span>
     {/if}
   </div>
   <nav class="tabs" id="tabs">

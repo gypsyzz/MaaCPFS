@@ -3,4 +3,7 @@
 
 export const IN_APP = typeof window !== "undefined" && (window as any).MAACPFS_APP === true;
 
+// Its title bar also says that MaaCPFS runs as administrator, when the server is the app's own (the same script).
+export const ADMIN_IN_TITLE = IN_APP && (window as any).MAACPFS_ADMIN === true;
+
 if (IN_APP) document.documentElement.classList.add("in-app");

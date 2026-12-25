@@ -190,6 +190,10 @@ pub fn watch(app: AppHandle) {
                 if let (Some(tray), Ok(menu)) = (handle.tray_by_id(ID), menu(&handle, lines.as_deref(), running)) {
                     let _ = tray.set_menu(Some(menu));
                 }
+                // The title too: with administrator rights it has a word in the chosen language.
+                if let Some(window) = handle.get_webview_window("main") {
+                    let _ = window.set_title(&crate::title(crate::admin_in_title(&handle)));
+                }
             });
             shown = Some(now);
         }

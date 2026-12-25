@@ -273,14 +273,26 @@ fn in_browser(app: &AppHandle, url: &tauri::Url) {
     }
 }
 
+/// Whether the title bar says that MaaCPFS runs as administrator: when the server, which is what reaches the game's window, is
+/// this program. A server of another program has rights of its own, and there the page says it.
+pub fn admin_in_title(app: &AppHandle) -> bool {
+    app.state::<Server>().own && maacpfs::server::emulator::elevated()
+}
+
+/// The main window's title; with administrator rights as the title of MAA's GUI has it, `MAA (管理员)`.
+pub fn title(admin: bool) -> String {
+    if admin { format!("MaaCPFS ({})", texts::get("admin")) } else { "MaaCPFS".to_owned() }
+}
+
 /// A window on the server: new windows (`target=_blank`) and addresses elsewhere go to the system's browser.
 pub fn on_server<'a>(app: &'a AppHandle, label: &str, url: WebviewUrl) -> WebviewWindowBuilder<'a, tauri::Wry, AppHandle> {
     let (for_windows, for_navigation) = (app.clone(), app.clone());
     WebviewWindowBuilder::new(app, label, url)
         // 从剪贴板读取 on the page; the window opens nothing but our own pages (`inside`).
         .enable_clipboard_access()
-        // The page leaves out the icon and the name that the title bar shows (web/src/lib/appwindow.ts).
-        .initialization_script("window.MAACPFS_APP = true;")
+        // The page leaves out the icon and the name that the title bar shows, and the administrator's mark when the title
+        // has it (web/src/lib/appwindow.ts).
+        .initialization_script(if admin_in_title(app) { "window.MAACPFS_APP = true; window.MAACPFS_ADMIN = true;" } else { "window.MAACPFS_APP = true;" })
         .on_new_window(move |url, _features| {
             in_browser(&for_windows, &url);
             tauri::webview::NewWindowResponse::Deny
@@ -398,7 +410,7 @@ fn run(start: Start) {
         })
         .setup(move |app| {
             let handle = app.handle().clone();
-            on_server(&handle, "main", WebviewUrl::App("index.html".into())).title("MaaCPFS").inner_size(1280.0, 860.0).min_inner_size(400.0, 480.0).visible(!hidden).build()?;
+            on_server(&handle, "main", WebviewUrl::App("index.html".into())).title(title(admin_in_title(&handle))).inner_size(1280.0, 860.0).min_inner_size(400.0, 480.0).visible(!hidden).build()?;
             tray::build(&handle)?;
             #[cfg(target_os = "macos")]
             mac::set_up(&handle)?;
@@ -462,6 +474,13 @@ mod tests {
         for line in [&["serve"][..], &["--version"], &["--hidden", "serve"], &["--after=x"], &["--data="], &["serve", "--data", "x"]] {
             assert_eq!(start(line), None, "{line:?}: the command line's");
         }
+    }
+
+    #[test]
+    fn the_title_says_administrator() {
+        texts::choose(Some("zh"));
+        assert_eq!(title(false), "MaaCPFS");
+        assert_eq!(title(true), "MaaCPFS (管理员)");
     }
 
     #[test]

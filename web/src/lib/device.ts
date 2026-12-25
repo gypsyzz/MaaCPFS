@@ -23,6 +23,13 @@ export function adminNoteKey(elevation: string | null, owner: boolean) {
   return elevation === "can" ? "settings.window.need_admin" : "settings.window.admin_by_hand";
 }
 
+// The top bar's mark that MaaCPFS runs as administrator, as the title of MAA's window has it. Only for the rights it has: without
+// them nothing is marked, and the PC client's rows say what is missing. The app's window says it in its title bar when the
+// server is the app's own (`ADMIN_IN_TITLE`), so the page leaves it out there.
+export function adminTagShown(elevation: string | null, inTitle: boolean) {
+  return elevation === "has" && !inTitle;
+}
+
 // The preset's help line.
 export function presetHelpKey(preset: string, system = "linux") {
   if (preset === "PC") return "settings.connection.preset_help_pc";

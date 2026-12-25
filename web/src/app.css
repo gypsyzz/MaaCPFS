@@ -195,9 +195,56 @@ input[type="radio"] {
 }
 
 /* The app's window: its title bar has the icon and the name. The place stays, so that the tabs are in the middle. */
-.in-app .brand > :not(.instance-name),
+.in-app .brand > :not(.instance-name, .admin-tag),
 .in-app .login-page .topbar {
   display: none;
+}
+
+/* MaaCPFS runs as administrator (Windows): behind the name and the user's name, as the title of MAA's window says it. */
+.admin-tag {
+  padding: 1px 6px;
+  border: 1px solid var(--warn-line);
+  border-radius: 4px;
+  background: var(--warn-soft);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--warn);
+}
+
+.admin-tag .icon {
+  display: none;
+}
+
+/* On a phone the word would push the timer switch to a line of its own: there a small shield on the icon's corner, as Windows
+   marks such programs, and the word stays its name. Not in the app's window, whose top bar has no icon. */
+@media (max-width: 600px) {
+  :root:not(.in-app) .brand {
+    position: relative;
+  }
+
+  :root:not(.in-app) .admin-tag {
+    position: absolute;
+    top: 50%;
+    left: 10px;
+    padding: 1px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--bg);
+  }
+
+  :root:not(.in-app) .admin-tag .icon {
+    display: block;
+    fill: currentColor;
+  }
+
+  :root:not(.in-app) .admin-tag-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
 }
 
 /* MAA_WEBUI_NAME: which instance this page belongs to. With an instance selector it links there. */

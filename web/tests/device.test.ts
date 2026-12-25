@@ -4,7 +4,7 @@
 import assert from "./assert";
 import {test} from "vitest";
 
-import {CONTAINER_PROBLEMS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, containerChoices, emulatorPatch, extrasKind, gpuBackends, hasContainerSection, hasStartupSection, onThisMachine, postActionKey, postActions, presetChoices, presetHelpKey, recordingNoteKey, touchModes} from "../src/lib/device";
+import {CONTAINER_PROBLEMS, addressPlaceholderKey, adminNoteKey, adminTagShown, configOption, connectionConfigs, containerChoices, emulatorPatch, extrasKind, gpuBackends, hasContainerSection, hasStartupSection, onThisMachine, postActionKey, postActions, presetChoices, presetHelpKey, recordingNoteKey, touchModes} from "../src/lib/device";
 
 test("with the preset Waydroid the page says that the address may stay empty", () => {
   assert.equal(addressPlaceholderKey("ADB"), "settings.connection.address_placeholder");
@@ -143,4 +143,10 @@ test("what a phone and each system can use", () => {
   assert.deepEqual(gpuBackends("linux", "auto"), ["auto", "webgpu"]);
   assert.deepEqual(gpuBackends("linux", "directml"), ["auto", "directml", "webgpu"]);
   assert.deepEqual(gpuBackends("windows", "auto"), ["auto", "directml", "webgpu"]);
+});
+
+test("the top bar marks administrator rights, unless the app's title bar does", () => {
+  assert.equal(adminTagShown("has", false), true, "a browser, on this computer or another");
+  assert.equal(adminTagShown("has", true), false, "the app's own window: its title says it");
+  for (const elevation of ["can", "cannot", null]) assert.equal(adminTagShown(elevation, false), false, `${elevation}: nothing to mark`);
 });

@@ -49,6 +49,8 @@ pub fn get(key: &str) -> &'static str {
         "browser" => ("在浏览器中打开", "Open in the browser"),
         "settings" => ("设置…", "Settings…"),
         "settings_title" => ("设置 · MaaCPFS", "Settings · MaaCPFS"),
+        // In the main window's title with administrator rights, in the words of MAA's GUI.
+        "admin" => ("管理员", "Admin"),
         "timers_off" => ("关闭所有定时", "Switch off all timers"),
         "timer_soon" => ("定时任务即将执行", "Scheduled task starting soon"),
         "autostart" => ("开机时启动", "Start with the system"),
