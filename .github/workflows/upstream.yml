@@ -1,0 +1,44 @@
+name: A new MAA release
+
+# Once a day: when MAA has a stable release we have no patched library for, tries core-patch/ on it and has core.yml build
+# it for every system. Nothing is published: MaaCPFS stays on the version it has and says so (docs/SPEC.md, 9.4) until the
+# library has been tried on a device and core.yml is started by hand with `publish`. One issue per release says how far
+# it is; a release that has one, open or closed, is not looked at again.
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency: upstream
+
+jobs:
+  look:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+      - name: Does MAA have a release without our library
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          # The version MaaCPFS itself would install.
+          tag="$(curl -sSfL --retry 3 https://api.maa.plus/MaaAssistantArknights/api/version/stable.json | jq -r .version)"
+          if ! printf '%s' "$tag" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then echo "not a release tag: $tag" >&2; exit 1; fi
+          if gh release view "maacore-$tag" -R "$REPO" > /dev/null 2>&1; then echo "$tag has its library"; exit 0; fi
+          title="MaaCore $tag"
+          if gh issue list -R "$REPO" --state all --limit 200 --json title -q '.[].title' | grep -qxF "$title"; then echo "$tag is being looked at"; exit 0; fi
+          git clone -q --depth 1 --branch "$tag" https://github.com/MaaAssistantArknights/MaaAssistantArknights maa
+          if said="$(sh core-patch/apply.sh maa 2>&1)"; then
+            issue="$(gh issue create -R "$REPO" --title "$title" --body "MAA $tag is out. The patch applies to it, and a build for every system has been started. Until its library is tested and published, MaaCPFS stays on the version it has.")"
+            gh workflow run core.yml -R "$REPO" --ref "$GITHUB_REF_NAME" -f release="$tag" -f publish=false -f systems=all -f issue="${issue##*/}"
+          else
+            gh issue create -R "$REPO" --title "$title" --body "MAA $tag is out, and the patch does not apply to it: $said. Until it is adapted, MaaCPFS stays on the version it has."
+          fi

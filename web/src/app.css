@@ -2743,6 +2743,12 @@ pre.webui-log {
   overflow: auto;
 }
 
+/* A version of MaaCore our patch is not ready for: what it means, then the button. */
+.core-waiting p {
+  margin: 0 0 8px;
+  white-space: pre-line;
+}
+
 .dialog-message {
   margin: 4px 0;
   white-space: pre-wrap;

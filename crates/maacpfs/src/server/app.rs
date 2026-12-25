@@ -323,6 +323,8 @@ impl App {
             "last_auto_update": last_auto,
             "maa_update_failed": update_failed,
             "webui_latest": webui_latest,
+            // A version of MAA that is out while our library for it is not.
+            "core_waiting": install::waiting(&self.data),
             "container": container,
             // Always on (the user's choice, 2026-12-22): the screenshot panel taps, swipes and sends the back key;
             // 仅查看 on the page turns it off for that page.
@@ -344,7 +346,7 @@ impl App {
             Some(installed) if !installed.patched => json!(0),
             Some(installed) => match &*self.core_patch.lock().expect("core patch lock") {
                 Some((library, patch)) if *library == installed.library => json!(patch),
-                _ => Value::Null,
+                _ => json!(installed.patch()),
             },
         };
         json!({

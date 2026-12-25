@@ -1,11 +1,13 @@
 // The web UI's own updates (DESIGN 13) and the label in the top row: the rules, without the DOM, for the page and for
 // the tests.
 
-// The label of the top row: a new web UI version first, else a failed automatic MAA update, else nothing.
+// The label of the top row: a new web UI version first, else a failed automatic MAA update, else a version of MaaCore
+// that waits for our patch, else nothing.
 export function topNotice(state) {
   if (!state || typeof state !== "object") return null;
   if (typeof state.webui_latest === "string" && state.webui_latest) return {kind: "webui", version: state.webui_latest};
   if (state.maa_update_failed === true) return {kind: "maa_failed"};
+  if (typeof state.core_waiting === "string" && state.core_waiting) return {kind: "core_waiting", version: state.core_waiting};
   return null;
 }
 

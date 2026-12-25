@@ -113,7 +113,7 @@ pub fn main() -> Result<ExitCode> {
         Command::Worker { run_file } => std::process::exit(worker::run(&run_file)),
         Command::Core { library } => {
             let library = unsafe { maacpfs_core::Library::load(&library) }?;
-            println!("MaaCore {}, patch {}", library.version(), library.patch());
+            println!("MaaCore {}", crate::server::install::full_version(&library.version(), Some(library.patch())));
             Ok(ExitCode::SUCCESS)
         }
         Command::Migrate { checkout, data, adopt_core, maa_data } => {

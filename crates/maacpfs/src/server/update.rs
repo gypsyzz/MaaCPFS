@@ -2,8 +2,10 @@
 //!
 //! - `core`: the version of `stable.json` (api.maa.plus); MAA's package for this system from its GitHub release,
 //!   checked against the SHA-256 digest GitHub reports, unpacked into `core/<version>/`; our patched library from
-//!   this project's release `maacore-<version>` beside it; then `core/current` switched. While a patched library is
-//!   in use, a release younger than a day waits for its own (SPEC 9.4). The version before stays for going back.
+//!   this project's release `maacore-<version>` beside it; then `core/current` switched. The number of the patch is in
+//!   the name of our file, and a newer one replaces the library of the version in use. While our library is in use, a
+//!   version of MAA without one is not installed by itself (SPEC 9.4): it waits, and the page says so; `core-vanilla`
+//!   takes it as MAA publishes it. The version before stays for going back.
 //! - `hot-update`: the tasks MAA's server changes between releases (`cache/changed/`, six files by ETag, as maa-cli
 //!   fetches them), and MaaResource (`hot/`, GitHub's archive of its main branch when its `version.json` is newer,
 //!   as MAA's GUI takes it), swapped in whole.
@@ -29,8 +31,6 @@ use super::{device, doc, install, log::Level, options::parse_version};
 const MAX_DOWNLOAD: u64 = 1024 * 1024 * 1024;
 /// Downloads from this size on say how far they are.
 const PROGRESS_FROM: u64 = 32 * 1024 * 1024;
-/// How long a release is waited for its patched library.
-const PATCH_WAIT_HOURS: i64 = 24;
 /// The changed tasks are fetched before a run at most this often (maa-cli's check interval).
 pub const CHANGED_INTERVAL: Duration = Duration::from_secs(600);
 /// How long a run waits for each of their files, twice at most: then it starts with the ones from before.
@@ -39,7 +39,8 @@ const RETRY_PAUSE: Duration = Duration::from_secs(1);
 /// The six files of the changed tasks: where they are fetched from below `<maa_api>/resource/` and kept below
 /// `cache/changed/resource/` (maa-cli's RESOURCE_TARGETS).
 const CHANGED_TARGETS: [&str; 6] = ["", "platform_diff/iOS/resource", "global/YoStarEN/resource", "global/YoStarJP/resource", "global/YoStarKR/resource", "global/txwy/resource"];
-pub const TARGETS: [&str; 3] = ["hot-update", "core", "all"];
+/// The last one is the user's own word that MAA's version may come without our library.
+pub const TARGETS: [&str; 4] = ["hot-update", "core", "all", "core-vanilla"];
 
 /// Where updates come from; `update_sources` in server.json may change any of them.
 #[derive(Clone, Debug)]
@@ -98,6 +99,21 @@ pub fn system() -> Option<(&'static str, &'static str)> {
         ("macos", _) => ("macos-runtime-universal.zip", "macos-universal"),
         _ => return None,
     })
+}
+
+/// Our library as this project's release has it.
+struct Published {
+    /// The number of its patch, None for a file without one in its name.
+    patch: Option<u32>,
+    name: String,
+    address: String,
+    digest: String,
+    size: u64,
+}
+
+/// The SHA-256 GitHub reports for a release's file.
+fn asset_digest(asset: &Value) -> Option<String> {
+    asset["digest"].as_str().and_then(|digest| digest.strip_prefix("sha256:")).filter(|hex| hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())).map(str::to_ascii_lowercase)
 }
 
 /// Why an update ended early.
@@ -187,7 +203,7 @@ impl Updater<'_> {
         let url = format!("{}/repos/{repo}/releases/tags/{tag}", self.sources.github_api);
         let Some(release) = self.get_json(&url, &format!("the release {tag} of {repo}"))? else { return Ok(None) };
         let Some(asset) = release["assets"].as_array().into_iter().flatten().find(|asset| asset["name"] == name) else { return Ok(None) };
-        let digest = asset["digest"].as_str().and_then(|digest| digest.strip_prefix("sha256:")).filter(|hex| hex.len() == 64 && hex.bytes().all(|byte| byte.is_ascii_hexdigit())).map(str::to_lowercase);
+        let digest = asset_digest(asset);
         let address = asset["browser_download_url"].as_str().unwrap_or_default().to_owned();
         Ok(Some((address, digest, asset["size"].as_u64().unwrap_or(0))))
     }
@@ -234,18 +250,39 @@ impl Updater<'_> {
 
     // MaaCore ---------------------------------------------------------------------------------------------------
 
-    /// The `core` target.
-    pub fn core(&self) -> Step<()> {
+    /// MaaCore, for the targets `core`, `all` and `core-vanilla` (`vanilla`: also without our library).
+    pub fn core(&self, vanilla: bool) -> Step<()> {
         let (package_suffix, system) = system().ok_or_else(|| failed(format!("MAA publishes no package for {} on {}", std::env::consts::OS, std::env::consts::ARCH)))?;
         let stable = self.get_json(&format!("{}/version/stable.json", self.sources.maa_api), "MAA's version")?.ok_or_else(|| failed("MAA's version: not found"))?;
         let version = stable["version"].as_str().filter(|version| is_version(version)).ok_or_else(|| failed("MAA's version: no version in stable.json"))?.to_owned();
-        let published = stable["details"]["published_at"].as_str().and_then(|text| text.parse::<Timestamp>().ok());
         let installed = install::installed(self.data);
         let current = installed.as_ref().map(|installed| installed.version.clone());
         let folder = self.data.join("core").join(&version);
         if current.as_deref() == Some(version.as_str()) {
-            self.info(&format!("MaaCore {version} is the newest"));
-        } else if folder.join(maacpfs_core::LIBRARY_FILE).is_file() {
+            // A newer patch is a bonus here: MaaCore is there and works.
+            match self.published(&version, system) {
+                Ok(Some(published)) => self.patched_library(&version, &published)?,
+                Ok(None) => {}
+                Err(Stop::Failed(reason)) => (self.say)(Level::Warn, &format!("whether there is a newer patch could not be checked: {reason}")),
+                Err(stopped) => return Err(stopped),
+            }
+            install::set_waiting(self.data, None);
+            self.info(&format!("MaaCore {} is the newest", self.installed_version()));
+            self.prune(Some(&version), None);
+            return Ok(());
+        }
+        let published = self.published(&version, system)?;
+        if let (Some(installed), None, false) = (installed.as_ref().filter(|installed| installed.patched), &published, vanilla) {
+            // Nothing is downloaded for a version that would not be used; the one in use may still get a newer patch.
+            if let Some(published) = self.published(&installed.version, system)? {
+                self.patched_library(&installed.version, &published)?;
+            }
+            install::set_waiting(self.data, Some(&version));
+            (self.say)(Level::Warn, &format!("MaaCore {version} is out, but MaaCPFS's patch is not ready for it; {} stays in use", self.installed_version()));
+            self.prune(Some(&installed.version), None);
+            return Ok(());
+        }
+        if folder.join(maacpfs_core::LIBRARY_FILE).is_file() {
             self.info(&format!("MaaCore {version} is unpacked already"));
         } else {
             let name = format!("MAA-{version}-{package_suffix}");
@@ -259,51 +296,68 @@ impl Updater<'_> {
             let _ = std::fs::remove_file(&download);
             result?;
         }
-        let patched = self.patched_library(&version, system)?;
-        let in_use_patched = installed.as_ref().is_some_and(|installed| installed.patched);
-        if current.as_deref() != Some(version.as_str()) {
-            let young = published.is_some_and(|at| Timestamp::now().duration_since(at).as_hours() < PATCH_WAIT_HOURS);
-            if !patched && in_use_patched && young {
-                let until = published.and_then(|at| at.checked_add(jiff::SignedDuration::from_hours(PATCH_WAIT_HOURS)).ok()).map(|at| at.to_zoned_datetime(jiff::tz::TimeZone::system()).strftime("%Y-%m-%d %H:%M").to_string()).unwrap_or_default();
-                self.info(&format!("MaaCore {version} waits for its patched library (at most until {until}); {} stays in use", current.clone().unwrap_or_default()));
-                self.prune(current.as_deref(), None, Some(&version));
-                return Ok(());
-            }
-            doc::write_atomic(&self.data.join("core/current"), version.as_bytes()).map_err(|error| failed(format!("cannot switch core/current: {error}")))?;
-            self.info(&format!("MaaCore {version} is installed{}", if patched { "" } else { " with MAA's own library: 库存合成 and the crafting of 牛杂 are not available until the patched one is published" }));
-            self.prune(Some(&version), current.as_deref(), None);
-        } else {
-            self.prune(current.as_deref(), None, None);
+        if let Some(published) = &published {
+            self.patched_library(&version, published)?;
         }
+        doc::write_atomic(&self.data.join("core/current"), version.as_bytes()).map_err(|error| failed(format!("cannot switch core/current: {error}")))?;
+        install::set_waiting(self.data, None);
+        self.info(&format!("MaaCore {} is installed{}", self.installed_version(), if published.is_some() { "" } else { " as MAA publishes it: 库存合成 and the crafting of 牛杂 are not available until MaaCPFS's patch is ready for it" }));
+        self.prune(Some(&version), current.as_deref());
         Ok(())
     }
 
-    /// Our patched library beside MAA's: true when it is there (now or already). Not published yet is no failure.
-    fn patched_library(&self, version: &str, system: &str) -> Step<bool> {
+    fn installed_version(&self) -> String {
+        install::installed(self.data).map(|installed| installed.full_version()).unwrap_or_default()
+    }
+
+    /// The newest of our libraries for this version and system: `MaaCore-v6.23.5-patch3-maacpfs-linux-x86_64.gz`. The
+    /// same file without a number in its name is there for the programs up to 0.1.12, and counts when it is alone.
+    fn published(&self, version: &str, system: &str) -> Step<Option<Published>> {
+        let tag = format!("maacore-{version}");
+        let Some(release) = self.get_json(&format!("{}/repos/{}/releases/tags/{tag}", self.sources.github_api, self.sources.own_repo), &format!("the release {tag}"))? else { return Ok(None) };
+        let (start, end) = (format!("MaaCore-{version}-"), format!("maacpfs-{system}.gz"));
+        let newest = release["assets"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|asset| {
+                let middle = asset["name"].as_str()?.strip_prefix(&start)?.strip_suffix(&end)?;
+                let patch = if middle.is_empty() { None } else { Some(middle.strip_prefix("patch")?.strip_suffix('-')?.parse::<u32>().ok()?) };
+                Some((patch, asset))
+            })
+            .max_by_key(|(patch, _)| *patch);
+        let Some((patch, asset)) = newest else { return Ok(None) };
+        let name = asset["name"].as_str().unwrap_or_default().to_owned();
+        let digest = asset_digest(asset).ok_or_else(|| failed(format!("GitHub reports no SHA-256 for {name}; not installed")))?;
+        Ok(Some(Published { patch, name, address: asset["browser_download_url"].as_str().unwrap_or_default().to_owned(), digest, size: asset["size"].as_u64().unwrap_or(0) }))
+    }
+
+    /// Our library beside MAA's, when it is missing or older than the published one.
+    fn patched_library(&self, version: &str, published: &Published) -> Step<()> {
         let folder = self.data.join("core").join(version);
         let target = folder.join(install::patched_file());
-        if target.is_file() {
-            return Ok(true);
+        if target.is_file() && !published.patch.is_some_and(|newest| install::noted_patch(&folder).is_none_or(|here| here < newest)) {
+            return Ok(());
         }
-        let name = format!("MaaCore-{version}-maacpfs-{system}.gz");
-        let Some((address, digest, size)) = self.github_asset(&self.sources.own_repo, &format!("maacore-{version}"), &name)? else {
-            self.info(&format!("the patched library of {version} is not published yet"));
-            return Ok(false);
-        };
-        let digest = digest.ok_or_else(|| failed(format!("GitHub reports no SHA-256 for {name}; not installed")))?;
-        let download = self.data.join("cache/download").join(&name);
-        let result = self.download(&address, &download, &digest, size, &name).and_then(|()| {
+        let name = &published.name;
+        let download = self.data.join("cache/download").join(name);
+        let result = self.download(&published.address, &download, &published.digest, published.size, name).and_then(|()| {
             let partial = folder.join(format!("{}.partial", install::patched_file()));
             let mut input = GzDecoder::new(File::open(&download).map_err(|error| failed(format!("{name}: {error}")))?);
             let mut output = File::create(&partial).map_err(|error| failed(format!("cannot write {}: {error}", partial.display())))?;
             std::io::copy(&mut (&mut input).take(MAX_DOWNLOAD), &mut output).map_err(|error| failed(format!("{name}: {error}")))?;
             output.sync_all().map_err(|error| failed(format!("cannot write {}: {error}", partial.display())))?;
+            drop(output);
             std::fs::rename(&partial, &target).map_err(|error| failed(format!("cannot write {}: {error}", target.display())))
         });
         let _ = std::fs::remove_file(&download);
         result?;
-        self.info(&format!("the patched library of {version} is added (SHA-256 checked)"));
-        Ok(true)
+        install::forget_patch(&folder);
+        if let Some(patch) = published.patch {
+            install::note_patch(&folder, patch);
+        }
+        self.info(&format!("MaaCPFS's library {} is in place (SHA-256 checked)", install::full_version(version, published.patch)));
+        Ok(())
     }
 
     /// MAA's package into `folder`, through `<folder>.partial` so that a folder that exists is complete.
@@ -420,12 +474,10 @@ impl Updater<'_> {
         Ok(())
     }
 
-    /// Keeps the version in use, the one before it and one that waits for its patched library; removes the others
-    /// and what an update cut short left.
-    fn prune(&self, current: Option<&str>, before: Option<&str>, waiting: Option<&str>) {
+    /// Keeps the version in use and the one before it; removes the others and what an update cut short left.
+    fn prune(&self, current: Option<&str>, before: Option<&str>) {
         let core = self.data.join("core");
         let Ok(entries) = std::fs::read_dir(&core) else { return };
-        let mut kept: Vec<String> = Vec::new();
         // The one before: given, else the newest other complete version.
         let mut others: Vec<String> = Vec::new();
         for entry in entries.flatten() {
@@ -435,9 +487,7 @@ impl Updater<'_> {
             }
             if name.ends_with(".partial") {
                 let _ = std::fs::remove_dir_all(entry.path());
-            } else if Some(name.as_str()) == current || Some(name.as_str()) == waiting {
-                kept.push(name);
-            } else if is_version(&name) {
+            } else if Some(name.as_str()) != current && is_version(&name) {
                 others.push(name);
             }
         }
@@ -457,8 +507,8 @@ impl Updater<'_> {
     /// 更新 MaaCore: the first one also installs the resources (MaaResource and the changed tasks), as MAA's own
     /// installer comes with them. Without them every task added since MaaCore's release is missing, an event's
     /// mini-game for one (seen 2026-12-22: BlackFlowTemporary@Begin refused by 牛杂).
-    pub fn core_target(&self) -> Step<()> {
-        self.core()?;
+    pub fn core_target(&self, vanilla: bool) -> Step<()> {
+        self.core(vanilla)?;
         self.adb_tools()?;
         if !self.data.join("hot/resource/version.json").is_file() {
             self.info("the resources are not installed yet: installing them as well");
@@ -658,7 +708,7 @@ impl Updater<'_> {
 
     /// The `all` target: MaaCore, then the resources; the second runs also when the first failed.
     pub fn all(&self) -> Step<()> {
-        let core = self.core();
+        let core = self.core(false);
         if core == Err(Stop::Stopped) {
             return core;
         }

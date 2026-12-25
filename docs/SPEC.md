@@ -348,12 +348,20 @@ The patch as written in M2 is narrower than the stand-in: 10 lines in two of the
 
 ### 9.4 From an MAA release to the user
 
-1. A scheduled job in this repository sees a new stable MAA release, puts the patch on it and builds MaaCore (in M2 a job started by hand, `.github/workflows/core.yml`, for Linux x86-64) with MAA's own build presets and ready-made dependencies for all five packages. MAA's own jobs take about 10 to 30 minutes a system.
+1. A scheduled job in this repository sees a new stable MAA release, puts the patch on it and builds MaaCore (`.github/workflows/core.yml`) with MAA's own build presets and ready-made dependencies for all five packages. MAA's own jobs take about 10 to 30 minutes a system.
 2. Checks: the library loads, reports the version and the patch number, takes the installed resource, and does a crafting run against an adb stand-in that shows real screens.
 3. Only the library is published (11 MB without debug data, 3 MB compressed with xz, measured on the patched Linux library of v6.23.5), with its digest and the source it was built from. Everything else comes from MAA's own package of the same version. Checked in M2: a library built here needs the same libraries and exports the same 77 C functions as MAA's own (plus ours), and runs beside MAA's other libraries of that release.
 4. If the patch does not apply, or a check fails, nothing is published and an issue is opened.
 
-On the user's machine the update of MaaCore waits for the patched library of that version, for a day at most. After that it goes ahead with MAA's own, the crafting functions are greyed with the reason, and the patched library is added when it appears.
+**The name.** With our library MaaCore is called `v6.23.5-patch3`, MAA's own `v6.23.5`, on the page and in the log. The library itself always reports `v6.23.5`: that text goes into the drop reports, and by the rules of versions `-patch3` would be older than the plain one. The number is in the names of the published files (`MaaCore-v6.23.5-patch3-maacpfs-linux-x86_64.gz`; the same file without a number is for the programs up to 0.1.12), in the library (`AsstMaaCPFSPatch`) and, noted by the updater and by every run, in `core/<version>/maacpfs-patch`.
+
+**On the user's machine** (since 0.1.13; the user's choice, 2026-12-25):
+
+- A newer patch of the version in use is taken by 更新 MaaCore and by the automatic update. Whether there is one is a bonus: when GitHub does not answer, that is a warning only.
+- A version of MAA without our library is not installed while ours is in use, however old it gets, and nothing of it is downloaded (`core/waiting` notes it). The top row and 更新设置 say so. A button there takes MAA's own after saying what does not work without the patch (target `core-vanilla`). Until 0.1.12 the update waited a day and then went ahead with MAA's own.
+- With MAA's own library in use, updates go on as usual, and ours is added when it appears.
+
+**A new MAA release** is looked for once a day (`.github/workflows/upstream.yml`): when it has no library of ours, the patch is tried on it, `core.yml` builds it for every system without publishing, and one issue says how far it is. It is published by hand, after tests on a device.
 
 The crafting functions are available at once with every new version: crafting turns materials into others, nothing is lost. A clean build does not prove that the game still behaves as the code expects, so the rules of DESIGN 7.1 and 7.2 are what protects a run: never without an operator or over the limit, never more than asked, and the run ends when a page is not recognised.
 

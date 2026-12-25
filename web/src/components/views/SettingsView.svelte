@@ -10,6 +10,7 @@
   import {PLAYCOVER_SCREENCAPS, WINDOW_METHODS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, emulatorPatch, extrasKind, gpuBackends, hasContainerSection, hasStartupSection, onThisMachine, presetChoices, presetHelpKey, recordingNoteKey, touchModes} from "../../lib/device";
   import {SHOT_SECONDS} from "../../lib/shot";
   import {formatTime, lang, setLang, t} from "../../lib/i18n.svelte";
+  import {chinese} from "../../lib/logtext";
   import {nextId} from "../../lib/ids";
   import type {LogStore} from "../../lib/log";
   import {getPath} from "../../lib/paths";
@@ -298,6 +299,11 @@
     }
   }
 
+  // MAA's version without our library: what it lacks is said first.
+  async function useVanilla(version: string) {
+    if (await confirmDialog({title: t("core.vanilla_title", {version}), message: t("core.vanilla_text"), okKey: "core.vanilla_go", safe: "cancel"})) await startUpdate("core-vanilla");
+  }
+
   async function viewAutoLog(seq: number) {
     showUpdateLog(seq);
     await tick();
@@ -507,7 +513,7 @@
   // What the label in the top row is about: the web UI's part with its update button, the last of the page, which then
   // stays in view while it loads or grows; a failed automatic MAA update: 更新设置 from its top, with that result and MAA.
   export function showUpdate() {
-    const notice = topNotice({webui_latest: runState.webuiLatest, maa_update_failed: runState.maaUpdateFailed});
+    const notice = topNotice({webui_latest: runState.webuiLatest, maa_update_failed: runState.maaUpdateFailed, core_waiting: runState.coreWaiting});
     if (notice && notice.kind !== "webui") return showSection("update");
     requestAnimationFrame(() => {
       jumped = "update";
@@ -972,7 +978,11 @@
                   {/each}
                 </dl>
                 {#if versionNotes.length}
-                  <div class="notice notice-warn"><Icon name="warn" size={16} /><ul class="notes">{#each versionNotes as note}<li>{note}</li>{/each}</ul></div>
+                  <div class="notice notice-warn"><Icon name="warn" size={16} /><ul class="notes">{#each versionNotes as note}<li>{lang() === "zh" ? chinese(note, () => null) : note}</li>{/each}</ul></div>
+                {/if}
+                {#if versions.core_waiting}
+                  <div class="notice notice-warn core-waiting"><Icon name="warn" size={16} /><div><p>{t("core.waiting", {version: versions.core_waiting, current: versions.maa_core})}</p>
+                    <button type="button" class="btn btn-small" disabled={updateBusy || !runState.idle} onclick={() => useVanilla(versions.core_waiting)}>{t("core.vanilla", {version: versions.core_waiting})}</button></div></div>
                 {/if}
                 {#if versionsLoading}<p class="muted">{t("msg.loading")}</p>{/if}
               {/if}

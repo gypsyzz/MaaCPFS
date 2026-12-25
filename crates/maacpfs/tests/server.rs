@@ -1413,12 +1413,12 @@ fn versions_and_links() {
 /// What the stand-in of the update servers publishes.
 #[derive(Clone, Copy)]
 struct Published {
-    /// Our patched library of v9.9.9.
-    patched: bool,
+    /// The number of our patched library of v9.9.9, the newest version of MAA; None: there is none.
+    patch: Option<u32>,
+    /// The same for v9.9.8, the version before.
+    before: Option<u32>,
     /// A wrong SHA-256 for MAA's package.
     bad_digest: bool,
-    /// How long ago MAA published v9.9.9.
-    hours_ago: i64,
 }
 
 /// A stand-in for api.maa.plus, GitHub's API and downloads, and MaaResource, with MAA v9.9.9 (the stand-in MaaCore);
@@ -1464,18 +1464,10 @@ fn fake_updates(published: Arc<std::sync::Mutex<Published>>) -> maacpfs::server:
     let resource = zip.finish().unwrap().into_inner();
     let (package_digest, patched_digest) = (sha256_hex(&package), sha256_hex(&patched));
     let (package_size, patched_size) = (package.len(), patched.len());
-    let patched_name = format!("MaaCore-v9.9.9-maacpfs-{system}.gz");
-    let (release_state, stable_state) = (published.clone(), published.clone());
+    let release_state = published.clone();
     let release_base = base.clone();
     let router = axum::Router::new()
-        .route(
-            "/maa-api/version/stable.json",
-            get(move || async move {
-                let hours = stable_state.lock().unwrap().hours_ago;
-                let at = jiff::Timestamp::now().checked_sub(jiff::SignedDuration::from_hours(hours)).unwrap();
-                axum::Json(json!({"version": "v9.9.9", "details": {"tag_name": "v9.9.9", "published_at": at.to_string()}}))
-            }),
-        )
+        .route("/maa-api/version/stable.json", get(|| async { axum::Json(json!({"version": "v9.9.9", "details": {"tag_name": "v9.9.9"}})) }))
         .route(
             "/maa-api/resource/{*path}",
             get(|headers: HeaderMap| async move {
@@ -1488,7 +1480,7 @@ fn fake_updates(published: Arc<std::sync::Mutex<Published>>) -> maacpfs::server:
         .route(
             "/github/repos/{owner}/{repo}/releases/tags/{tag}",
             get(move |UrlPath((owner, repo, tag)): UrlPath<(String, String, String)>| {
-                let (state, base, package_name, patched_name) = (*release_state.lock().unwrap(), release_base.clone(), package_name.clone(), patched_name.clone());
+                let (state, base, package_name, system) = (*release_state.lock().unwrap(), release_base.clone(), package_name.clone(), system.to_owned());
                 let (package_digest, patched_digest) = (package_digest.clone(), patched_digest.clone());
                 async move {
                     match (owner.as_str(), repo.as_str(), tag.as_str()) {
@@ -1496,7 +1488,15 @@ fn fake_updates(published: Arc<std::sync::Mutex<Published>>) -> maacpfs::server:
                             let digest = if state.bad_digest { "0".repeat(64) } else { package_digest };
                             axum::Json(json!({"assets": [{"name": package_name, "size": package_size, "digest": format!("sha256:{digest}"), "browser_download_url": format!("{base}/files/package")}]})).into_response()
                         }
-                        ("own", "repo", "maacore-v9.9.9") if state.patched => axum::Json(json!({"assets": [{"name": patched_name, "size": patched_size, "digest": format!("sha256:{patched_digest}"), "browser_download_url": format!("{base}/files/patched")}]})).into_response(),
+                        ("own", "repo", "maacore-v9.9.9" | "maacore-v9.9.8") => {
+                            let version = tag.trim_start_matches("maacore-");
+                            let Some(newest) = (if version == "v9.9.9" { state.patch } else { state.before }) else { return axum::http::StatusCode::NOT_FOUND.into_response() };
+                            // As the release has them: the file for older programs, every number, another system's.
+                            let names = [String::new(), format!("patch{newest}-"), format!("patch{}-", newest - 1)].map(|middle| format!("MaaCore-{version}-{middle}maacpfs-{system}.gz"));
+                            let assets: Vec<Value> =
+                                names.iter().map(|name| json!({"name": name, "size": patched_size, "digest": format!("sha256:{patched_digest}"), "browser_download_url": format!("{base}/files/patched")})).chain([json!({"name": format!("MaaCore-{version}-patch99-maacpfs-other.gz")})]).collect();
+                            axum::Json(json!({"assets": assets})).into_response()
+                        }
                         _ => axum::http::StatusCode::NOT_FOUND.into_response(),
                     }
                 }
@@ -1562,7 +1562,7 @@ impl Server {
 
 #[test]
 fn updates_of_maacore_and_the_resources() {
-    let published = Arc::new(std::sync::Mutex::new(Published { patched: true, bad_digest: true, hours_ago: 48 }));
+    let published = Arc::new(std::sync::Mutex::new(Published { patch: Some(7), before: None, bad_digest: true }));
     let sources = fake_updates(published.clone());
     let server = start_custom("http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.update_sources = sources);
     let slug = server.add("张三");
@@ -1580,7 +1580,7 @@ fn updates_of_maacore_and_the_resources() {
     published.lock().unwrap().bad_digest = false;
     let ended = server.update(&slug, "all");
     assert_eq!(ended["exit_code"], 0, "{:?}", server.log_texts(&slug));
-    for line in ["info the patched library of v9.9.9 is added (SHA-256 checked)", "info MaaCore v9.9.9 is installed", "info changed tasks: 6 of 6 files updated", "info MaaResource updated (2026-12-22 10:00:00.000)", "info update (all): done"] {
+    for line in ["info MaaCPFS's library v9.9.9-patch7 is in place (SHA-256 checked)", "info MaaCore v9.9.9-patch7 is installed", "info changed tasks: 6 of 6 files updated", "info MaaResource updated (2026-12-22 10:00:00.000)", "info update (all): done"] {
         assert!(server.has_line(&slug, line), "{line}: {:?}", server.log_texts(&slug));
     }
     assert_eq!(std::fs::read_to_string(core.join("current")).unwrap(), "v9.9.9");
@@ -1588,11 +1588,11 @@ fn updates_of_maacore_and_the_resources() {
     let changed = server.data.path().join("cache/changed/resource");
     assert!(changed.join("tasks/tasks.json").is_file() && changed.join("global/YoStarEN/resource/tasks/tasks.json").is_file());
     let versions = server.get(&format!("/{slug}/api/versions")).body;
-    assert_eq!((versions["maa_core"].clone(), versions["resource"].clone(), versions["notes"].clone()), (json!("v9.9.9"), json!({"last_updated": "2026-12-22 10:00:00.000", "activity": "某活动"}), json!([])));
+    assert_eq!((versions["maa_core"].clone(), versions["resource"].clone(), versions["notes"].clone()), (json!("v9.9.9-patch7"), json!({"last_updated": "2026-12-22 10:00:00.000", "activity": "某活动"}), json!([])));
 
     // Again: nothing new, the changed tasks by ETag.
     assert_eq!(server.update(&slug, "all")["exit_code"], 0);
-    for line in ["info MaaCore v9.9.9 is the newest", "info changed tasks: up to date", "info MaaResource is up to date (2026-12-22 10:00:00.000)"] {
+    for line in ["info MaaCore v9.9.9-patch7 is the newest", "info changed tasks: up to date", "info MaaResource is up to date (2026-12-22 10:00:00.000)"] {
         assert!(server.has_line(&slug, line), "{line}: {:?}", server.log_texts(&slug));
     }
     // The installed stand-in runs a list.
@@ -1602,36 +1602,89 @@ fn updates_of_maacore_and_the_resources() {
 }
 
 #[test]
-fn a_young_release_waits_for_its_patched_library() {
-    let published = Arc::new(std::sync::Mutex::new(Published { patched: false, bad_digest: false, hours_ago: 1 }));
+fn a_newer_patch_replaces_the_library() {
+    let published = Arc::new(std::sync::Mutex::new(Published { patch: Some(7), before: None, bad_digest: false }));
+    let sources = fake_updates(published.clone());
+    let server = start_custom("http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.update_sources = sources);
+    let slug = server.add("张三");
+    assert_eq!(server.update(&slug, "core")["exit_code"], 0, "{:?}", server.log_texts(&slug));
+    let folder = server.data.path().join("core/v9.9.9");
+    let library = folder.join(maacpfs::server::install::patched_file());
+    let shown = || server.get(&format!("/{slug}/api/versions")).body["maa_core"].clone();
+    let added = |number: u32| server.log_texts(&slug).iter().filter(|line| **line == format!("info MaaCPFS's library v9.9.9-patch{number} is in place (SHA-256 checked)")).count();
+    assert_eq!((shown(), added(7)), (json!("v9.9.9-patch7"), 1));
+    assert_eq!(server.get(&format!("/{slug}/api/state")).body["capabilities"]["core_patch"], 7, "before a run has loaded it");
+
+    // The same number again: nothing is downloaded.
+    std::fs::write(&library, "kept").unwrap();
+    assert_eq!(server.update(&slug, "core")["exit_code"], 0);
+    assert_eq!((std::fs::read(&library).unwrap(), added(7)), (b"kept".to_vec(), 1));
+    // A newer one.
+    published.lock().unwrap().patch = Some(8);
+    assert_eq!(server.update(&slug, "core")["exit_code"], 0);
+    assert_eq!((shown(), added(8)), (json!("v9.9.9-patch8"), 1));
+    assert_ne!(std::fs::read(&library).unwrap(), b"kept");
+    // Installed by a program that did not keep the number: taken once more.
+    std::fs::remove_file(folder.join("maacpfs-patch")).unwrap();
+    assert_eq!(shown(), "v9.9.9-patch");
+    assert_eq!(server.update(&slug, "core")["exit_code"], 0);
+    assert_eq!((shown(), added(8)), (json!("v9.9.9-patch8"), 2));
+    // A run tells the library's own number (the stand-in says 7), whatever was noted.
+    server.set_list(&slug, json!([{"type": "Custom", "name": "等一下", "params": {"task_names": ["Wait"], "sleep_ms": 100}}]));
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
+    server.wait_for(&slug, "idle");
+    assert_eq!(shown(), "v9.9.9-patch7");
+    // GitHub does not answer for our release: MaaCore is there and works, so that is only a warning.
+    published.lock().unwrap().patch = None;
+    assert_eq!(server.update(&slug, "core")["exit_code"], 0);
+    assert_eq!(shown(), "v9.9.9-patch7", "ours stays when the release is gone");
+}
+
+#[test]
+fn a_version_without_our_patch_waits() {
+    let published = Arc::new(std::sync::Mutex::new(Published { patch: None, before: Some(2), bad_digest: false }));
     let sources = fake_updates(published.clone());
     let server = start_custom("http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.update_sources = sources);
     let slug = server.add("张三");
     server.install_fake();
     let core = server.data.path().join("core");
-    std::fs::copy(common::fake_core(), core.join("v0").join(maacpfs::server::install::patched_file())).unwrap();
+    std::fs::rename(core.join("v0"), core.join("v9.9.8")).unwrap();
+    std::fs::write(core.join("current"), "v9.9.8").unwrap();
+    std::fs::copy(common::fake_core(), core.join("v9.9.8").join(maacpfs::server::install::patched_file())).unwrap();
+    std::fs::write(core.join("v9.9.8/maacpfs-patch"), "1").unwrap();
+    let waiting = || (server.get(&format!("/{slug}/api/state")).body["core_waiting"].clone(), server.get(&format!("/{slug}/api/versions")).body["core_waiting"].clone());
+    assert_eq!(waiting(), (Value::Null, Value::Null));
+
+    // However old the version is: ours stays, with its own newer patch, and nothing of MAA's is downloaded.
     assert_eq!(server.update(&slug, "core")["exit_code"], 0, "{:?}", server.log_texts(&slug));
-    assert!(server.log_texts(&slug).iter().any(|line| line.starts_with("info MaaCore v9.9.9 waits for its patched library (at most until ") && line.ends_with("; v0 stays in use")), "{:?}", server.log_texts(&slug));
-    assert_eq!(std::fs::read_to_string(core.join("current")).unwrap(), "v0");
-    assert!(core.join("v9.9.9").join(maacpfs_core::LIBRARY_FILE).is_file(), "kept unpacked for the next update");
+    for line in ["info MaaCPFS's library v9.9.8-patch2 is in place (SHA-256 checked)", "warn MaaCore v9.9.9 is out, but MaaCPFS's patch is not ready for it; v9.9.8-patch2 stays in use"] {
+        assert!(server.has_line(&slug, line), "{line}: {:?}", server.log_texts(&slug));
+    }
+    assert_eq!(std::fs::read_to_string(core.join("current")).unwrap(), "v9.9.8");
+    assert!(!core.join("v9.9.9").exists());
+    assert_eq!(waiting(), (json!("v9.9.9"), json!("v9.9.9")));
     // No resources installed yet: 更新 MaaCore brings them too, once.
     let first = "info the resources are not installed yet: installing them as well";
     assert!(server.has_line(&slug, first) && server.has_line(&slug, "info MaaResource updated (2026-12-22 10:00:00.000)"), "{:?}", server.log_texts(&slug));
-    assert!(server.data.path().join("hot/resource/version.json").is_file());
+    // The automatic update keeps to it as well.
+    assert_eq!(server.update(&slug, "all")["exit_code"], 0);
+    assert_eq!(waiting().0, "v9.9.9");
 
-    published.lock().unwrap().patched = true;
-    assert_eq!(server.update(&slug, "core")["exit_code"], 0);
-    for line in ["info MaaCore v9.9.9 is unpacked already", "info the patched library of v9.9.9 is added (SHA-256 checked)", "info MaaCore v9.9.9 is installed"] {
-        assert!(server.has_line(&slug, line), "{line}: {:?}", server.log_texts(&slug));
-    }
-    assert_eq!(std::fs::read_to_string(core.join("current")).unwrap(), "v9.9.9");
-    assert!(core.join("v0").is_dir(), "the version before stays for going back");
-    assert_eq!(server.log_texts(&slug).iter().filter(|line| *line == first).count(), 1, "the resources were there the second time");
+    // The user takes MAA's own.
+    assert_eq!(server.update(&slug, "core-vanilla")["exit_code"], 0, "{:?}", server.log_texts(&slug));
+    assert!(server.has_line(&slug, "info MaaCore v9.9.9 is installed as MAA publishes it: 库存合成 and the crafting of 牛杂 are not available until MaaCPFS's patch is ready for it"), "{:?}", server.log_texts(&slug));
+    assert_eq!((server.get(&format!("/{slug}/api/versions")).body["maa_core"].clone(), waiting()), (json!("v9.9.9"), (Value::Null, Value::Null)));
+    assert!(core.join("v9.9.8").is_dir(), "the version before stays for going back");
+    // Our patch is ready: it comes by itself.
+    published.lock().unwrap().patch = Some(3);
+    assert_eq!(server.update(&slug, "all")["exit_code"], 0);
+    assert_eq!(server.get(&format!("/{slug}/api/versions")).body["maa_core"], "v9.9.9-patch3");
+    assert_eq!(server.log_texts(&slug).iter().filter(|line| *line == first).count(), 1, "the resources were there the other times");
 }
 
 #[test]
 fn the_automatic_update() {
-    let published = Arc::new(std::sync::Mutex::new(Published { patched: true, bad_digest: false, hours_ago: 48 }));
+    let published = Arc::new(std::sync::Mutex::new(Published { patch: Some(7), before: None, bad_digest: false }));
     let sources = fake_updates(published);
     let server = start_custom("http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.update_sources = sources);
     let slug = server.add("张三");
@@ -1657,7 +1710,7 @@ fn the_automatic_update() {
 
 #[test]
 fn the_programs_own_releases() {
-    let published = Arc::new(std::sync::Mutex::new(Published { patched: true, bad_digest: false, hours_ago: 48 }));
+    let published = Arc::new(std::sync::Mutex::new(Published { patch: Some(7), before: None, bad_digest: false }));
     let sources = fake_updates(published);
     let server = start_custom("http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.update_sources = sources);
     let slug = server.add("张三");

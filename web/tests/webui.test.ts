@@ -6,10 +6,12 @@ import {test} from "vitest";
 
 import {blockedText, hasMaaCli, linkUrl, maaUpdateTargets, needsReload, noteBlocks, runsActive, stepList, topNotice, updateOutcome, whenParts} from "../src/lib/webui";
 
-test("the label says a new web UI version first, else a failed automatic MAA update", () => {
+test("the label says a new web UI version first, else a failed automatic MAA update, else a MaaCore that waits", () => {
   assert.deepEqual(topNotice({webui_latest: "0.3.0", maa_update_failed: true}), {kind: "webui", version: "0.3.0"});
   assert.deepEqual(topNotice({webui_latest: null, maa_update_failed: true}), {kind: "maa_failed"});
   assert.equal(topNotice({webui_latest: null, maa_update_failed: false}), null);
+  assert.deepEqual(topNotice({webui_latest: null, maa_update_failed: true, core_waiting: "v6.24.0"}), {kind: "maa_failed"});
+  assert.deepEqual(topNotice({webui_latest: null, maa_update_failed: false, core_waiting: "v6.24.0"}), {kind: "core_waiting", version: "v6.24.0"});
   assert.equal(topNotice({webui_latest: "", maa_update_failed: "yes"}), null);
   assert.equal(topNotice(null), null);
 });

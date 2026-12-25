@@ -114,7 +114,7 @@ async fn a_list_runs_to_its_end() {
     assert_eq!(seen.ended, Some(Ended { code: Some(exit::DONE), stopped: false }));
     assert_eq!(seen.ready, Some(("v0.0.0-fake".into(), 7)));
     assert_eq!(seen.appended, [("id0".into(), 1), ("id1".into(), 2)]);
-    for text in ["MaaCore v0.0.0-fake, patch 7", "Connected", "StartUp Start", "ReconnectSuccess", "StartUp Completed", "Award Completed", "printed", "AllTasksCompleted", "Summary", "the run has ended"] {
+    for text in ["MaaCore v0.0.0-fake-patch7", "Connected", "StartUp Start", "ReconnectSuccess", "StartUp Completed", "Award Completed", "printed", "AllTasksCompleted", "Summary", "the run has ended"] {
         assert!(seen.has(Level::Info, text), "{text}: {:?}", seen.lines);
     }
     assert_eq!(run.status().phase, Phase::Ended);

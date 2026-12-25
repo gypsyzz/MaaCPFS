@@ -307,7 +307,7 @@ impl Supervisor {
                 let _ = commands.send(ToWorker::Go);
             }
             FromWorker::Ready { core, patch } => {
-                self.line(Line::info(if patch == 0 { format!("MaaCore {core}") } else { format!("MaaCore {core}, patch {patch}") }));
+                self.line(Line::info(if patch == 0 { format!("MaaCore {core}") } else { format!("MaaCore {core}-patch{patch}") }));
                 self.send(Event::Ready { core, patch });
             }
             FromWorker::Connected { uuid } => self.send(Event::Connected { uuid }),

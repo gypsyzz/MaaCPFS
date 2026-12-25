@@ -9,7 +9,10 @@ use std::{
     sync::{Arc, Mutex},
 };
 
-use super::error::{ApiError, ApiResult};
+use super::{
+    error::{ApiError, ApiResult},
+    options::parse_version,
+};
 use crate::prepare::Installation;
 
 /// The patched library's file name: MAA's with `.maacpfs` before the extension.
@@ -21,12 +24,76 @@ pub fn patched_file() -> String {
     }
 }
 
+/// Beside the patched library: the number of its patch, for the time before a run has loaded it.
+const PATCH_FILE: &str = "maacpfs-patch";
+/// `core/waiting`: a version of MAA that is out while our library for it is not.
+const WAITING_FILE: &str = "waiting";
+
+/// MaaCore's version as this program names it: `v6.23.5-patch3` with our library, `v6.23.5` for MAA's own. MaaCore
+/// itself always says `v6.23.5`: its version goes into the drop reports, and by the rules of versions a `-patch3` would
+/// be older than the plain one.
+pub fn full_version(version: &str, patch: Option<u32>) -> String {
+    match patch {
+        Some(0) => version.to_owned(),
+        Some(patch) => format!("{version}-patch{patch}"),
+        // Ours, installed before the number was kept, and not run yet.
+        None => format!("{version}-patch"),
+    }
+}
+
+/// The number noted for the patched library in this version's folder.
+pub fn noted_patch(folder: &Path) -> Option<u32> {
+    std::fs::read_to_string(folder.join(PATCH_FILE)).ok()?.trim().parse().ok().filter(|patch| *patch > 0)
+}
+
+/// Notes the number a library gave when it was loaded or downloaded.
+pub fn note_patch(folder: &Path, patch: u32) {
+    if patch > 0 && noted_patch(folder) != Some(patch) {
+        let _ = super::doc::write_atomic(&folder.join(PATCH_FILE), patch.to_string().as_bytes());
+    }
+}
+
+/// Before another library takes the place of the one the number was noted for.
+pub fn forget_patch(folder: &Path) {
+    let _ = std::fs::remove_file(folder.join(PATCH_FILE));
+}
+
+/// The version of MAA that waits for our library, while an older one with our library is in use.
+pub fn waiting(data: &Path) -> Option<String> {
+    let version = std::fs::read_to_string(data.join("core").join(WAITING_FILE)).ok()?.trim().to_owned();
+    let installed = installed(data)?;
+    (installed.patched && parse_version(&version)? > parse_version(&installed.version)?).then_some(version)
+}
+
+pub fn set_waiting(data: &Path, version: Option<&str>) {
+    let file = data.join("core").join(WAITING_FILE);
+    match version {
+        Some(version) => {
+            let _ = super::doc::write_atomic(&file, version.as_bytes());
+        }
+        None => {
+            let _ = std::fs::remove_file(file);
+        }
+    }
+}
+
 pub struct Installed {
     pub version: String,
     /// The library a run loads: the patched one when it is there, else MAA's own.
     pub library: PathBuf,
     pub patched: bool,
     pub installation: Installation,
+}
+
+impl Installed {
+    /// The number of our patch: 0 for MAA's own library, None when it is not known yet.
+    pub fn patch(&self) -> Option<u32> {
+        if self.patched { noted_patch(&self.installation.core) } else { Some(0) }
+    }
+
+    pub fn full_version(&self) -> String {
+        full_version(&self.version, self.patch())
+    }
 }
 
 /// The installation in use, or None when MaaCore is not installed yet.
@@ -124,6 +191,20 @@ mod tests {
         std::fs::write(folder.path().join("core/v6.23.5").join(patched_file()), "").unwrap();
         let patched = installed(folder.path()).unwrap();
         assert!(patched.patched && patched.library.ends_with(patched_file()));
+        assert_eq!((own.full_version(), patched.patch(), patched.full_version()), ("v6.23.5".into(), None, "v6.23.5-patch".into()), "its number is not known yet");
+        note_patch(&patched.installation.core, 3);
+        assert_eq!(patched.full_version(), "v6.23.5-patch3");
+        // A newer version of MAA waits only while ours is in use and older.
+        assert_eq!(waiting(folder.path()), None);
+        for (version, waits) in [("v6.24.0", true), ("v6.23.5", false), ("v6.9.0", false), ("x", false)] {
+            set_waiting(folder.path(), Some(version));
+            assert_eq!(waiting(folder.path()), waits.then(|| version.to_owned()));
+        }
+        set_waiting(folder.path(), Some("v6.24.0"));
+        std::fs::remove_file(&patched.library).unwrap();
+        assert_eq!(waiting(folder.path()), None, "MAA's own library is in use");
+        set_waiting(folder.path(), None);
+        assert!(!folder.path().join("core/waiting").exists());
         std::fs::write(folder.path().join("core/current"), "../elsewhere").unwrap();
         assert!(installed(folder.path()).is_none());
     }

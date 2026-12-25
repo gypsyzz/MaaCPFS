@@ -36,10 +36,10 @@ pub fn versions(data: &Path) -> Value {
             if !installed.patched {
                 notes.push("the patched MaaCore of this version is missing; 库存合成 and the crafting of 牛杂 are not available");
             }
-            (installed.version.clone(), resource_version(&installed.installation))
+            (installed.full_version(), resource_version(&installed.installation))
         }
     };
-    json!({"webui": env!("CARGO_PKG_VERSION"), "maa_cli": "", "maa_core": core, "resource": resource, "notes": notes})
+    json!({"webui": env!("CARGO_PKG_VERSION"), "maa_cli": "", "maa_core": core, "resource": resource, "notes": notes, "core_waiting": install::waiting(data)})
 }
 
 /// The links of 关于 and the 更新日志 of each part of 更新设置. MAA's own support channels are left out, so that problems

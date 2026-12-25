@@ -482,6 +482,7 @@ class RunStore extends Emitter {
   nextUpdate = $state<string | null>(null);
   version = $state(""); // the server's version (DESIGN 13)
   webuiLatest = $state<string | null>(null); // a newer release
+  coreWaiting = $state<string | null>(null); // a version of MaaCore our patch is not ready for
   maaUpdateFailed = $state(false); // the last automatic MAA update failed, and none has succeeded since
   lastAutoUpdate = $state.raw<{at: string; ok: boolean; log_seq: number | null} | null>(null);
   enabled = $state(true); // the timer switch (DESIGN 12.4)
@@ -537,6 +538,7 @@ class RunStore extends Emitter {
     this.nextUpdate = doc.next_update || null;
     if (typeof doc.version === "string") this.version = doc.version;
     this.webuiLatest = typeof doc.webui_latest === "string" ? doc.webui_latest : null;
+    this.coreWaiting = typeof doc.core_waiting === "string" ? doc.core_waiting : null;
     this.maaUpdateFailed = doc.maa_update_failed === true;
     this.lastAutoUpdate = doc.last_auto_update && typeof doc.last_auto_update === "object" ? doc.last_auto_update : null;
     // Whether this profile has a device container (chosen under 设置 → 容器, else the server's default), and docker to choose one.

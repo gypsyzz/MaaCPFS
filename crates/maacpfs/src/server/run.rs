@@ -315,7 +315,8 @@ pub fn start_update(app: &Arc<App>, profile: &Arc<Profile>, target: &str, label:
             let stopped = || stop_requested(&worker);
             let updater = update::Updater { data: &data, sources: &sources, say: &say, stopped: &stopped };
             match which.as_str() {
-                "core" => updater.core_target(),
+                "core" => updater.core_target(false),
+                "core-vanilla" => updater.core_target(true),
                 "hot-update" => updater.hot_update(),
                 _ => updater.all(),
             }
@@ -514,6 +515,12 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
             event = events.recv() => match event {
                 Some(Event::Line(line)) => profile.say(level(line.level), &line.text),
                 Some(Event::Ready { patch, .. }) => {
+                    // The library's own word, also when its file was exchanged by hand.
+                    if library.ends_with(install::patched_file())
+                        && let Some(folder) = library.parent()
+                    {
+                        install::note_patch(folder, patch);
+                    }
                     *app.core_patch.lock().expect("core patch lock") = Some((library.clone(), patch));
                 }
                 Some(Event::Appended { id, task_id }) => {

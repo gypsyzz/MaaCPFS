@@ -3,8 +3,9 @@ name: Patched MaaCore
 # Builds MaaCore of an MAA release with core-patch/ applied (docs/SPEC.md, 9.4), with MAA's own build presets and
 # ready-made dependencies, for Linux x86-64, Windows x64 and arm64 and macOS (one file for Intel and Apple Silicon), and
 # keeps each library without debug data as an artifact. With `publish`, it also puts every library that was built, gzipped, into this repository's release
-# `maacore-<tag>` as `MaaCore-<tag>-maacpfs-<system>.gz` (linux-x86_64, win-x64, win-arm64, macos-universal), where the server's updater
-# takes it (SPEC 4.4); GitHub reports its SHA-256. Started by hand.
+# `maacore-<tag>` as `MaaCore-<tag>-patch<number>-maacpfs-<system>.gz` (linux-x86_64, win-x64, win-arm64, macos-universal), where the
+# server's updater takes the newest number (SPEC 4.4), and once more without the number for the programs up to 0.1.12;
+# GitHub reports the SHA-256. Started by hand, or by upstream.yml for a new MAA release (never with `publish`).
 on:
   workflow_dispatch:
     inputs:
@@ -21,6 +22,10 @@ on:
         type: choice
         default: all
         options: [all, linux, windows, macos]
+      issue:
+        description: "Number of an issue that is told how it went (upstream.yml)"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -225,6 +230,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
         with:
           pattern: MaaCore-*-maacpfs-*
@@ -234,6 +240,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
+          patch="$(sed -n 's/.*PatchNumber = \([0-9]*\);.*/\1/p' core-patch/files/MaaCPFS.h)"
+          case "$patch" in ''|*[!0-9]*) echo "no patch number" >&2; exit 1 ;; esac
           # One folder per artifact, named MaaCore-<tag>-maacpfs-<system>.
           assets=()
           for folder in built/MaaCore-*-maacpfs-*; do
@@ -242,15 +250,33 @@ jobs:
             tag="$(sed -n 's/^MAA //p' "$folder/SOURCE")"
             case "$tag" in v[0-9]*.[0-9]*.[0-9]*) ;; *) echo "not a release tag: $tag" >&2; exit 1 ;; esac
             (cd "$folder" && sha256sum -c "$library.sha256")
-            asset="MaaCore-$tag-maacpfs-$system.gz"
+            asset="MaaCore-$tag-patch$patch-maacpfs-$system.gz"
             gzip -9 -n -c "$folder/$library" > "$asset"
-            assets+=("$asset")
+            cp "$asset" "MaaCore-$tag-maacpfs-$system.gz"
+            assets+=("$asset" "MaaCore-$tag-maacpfs-$system.gz")
           done
+          # The source of these files, not of the first ones.
+          { cat "$(ls built/*/SOURCE | head -n 1)"; echo "patch $patch"; } > notes
           test "${#assets[@]}" -gt 0
           ls -la "${assets[@]}"
           if gh release view "maacore-$tag" -R "$REPO" > /dev/null 2>&1; then
             gh release upload "maacore-$tag" "${assets[@]}" --clobber -R "$REPO"
-            gh release edit "maacore-$tag" -R "$REPO" --notes-file "$(ls built/*/SOURCE | head -n 1)" # the source of these files, not of the first
+            gh release edit "maacore-$tag" -R "$REPO" --notes-file notes
           else
-            gh release create "maacore-$tag" "${assets[@]}" -R "$REPO" --title "MaaCore $tag with the MaaCPFS patch" --notes-file "$(ls built/*/SOURCE | head -n 1)" --target "$GITHUB_SHA"
+            gh release create "maacore-$tag" "${assets[@]}" -R "$REPO" --title "MaaCore $tag with the MaaCPFS patch" --notes-file notes --target "$GITHUB_SHA"
           fi
+
+  report:
+    needs: [linux-x64, windows, macos]
+    if: ${{ always() && inputs.issue != '' }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          ISSUE: ${{ inputs.issue }}
+          RESULTS: "Linux ${{ needs.linux-x64.result }}, Windows ${{ needs.windows.result }}, macOS ${{ needs.macos.result }}"
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: gh issue comment "$ISSUE" -R "$REPO" --body "The build has ended ($RESULTS): $RUN"
