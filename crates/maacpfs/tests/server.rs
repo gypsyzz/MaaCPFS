@@ -2401,10 +2401,13 @@ fn restarting_as_administrator() {
     let path = format!("/{slug}/api/restart-elevated");
     let elevation = || server.get(&format!("/{slug}/api/state")).body["capabilities"]["elevation"].clone();
     assert_ne!(elevation(), "can");
-    assert_eq!(server.send("POST", &path, json!({})).body["code"], "no_elevation");
     if elevation() == "has" {
-        return; // GitHub's Windows runners are administrators.
+        // GitHub's Windows runners are administrators: there is nothing to restart for.
+        let answer = server.send("POST", &path, json!({}));
+        assert_eq!((answer.status, answer.body["code"].clone()), (409, json!("elevated")));
+        return;
     }
+    assert_eq!(server.send("POST", &path, json!({})).body["code"], "no_elevation");
 
     let (asked, answer) = (Arc::new(AtomicUsize::new(0)), Arc::new(std::sync::Mutex::new(Err(maacpfs::server::emulator::DECLINED))));
     let (count, answers) = (asked.clone(), answer.clone());
