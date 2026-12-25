@@ -279,4 +279,5 @@ jobs:
           ISSUE: ${{ inputs.issue }}
           RESULTS: "Linux ${{ needs.linux-x64.result }}, Windows ${{ needs.windows.result }}, macOS ${{ needs.macos.result }}"
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: gh issue comment "$ISSUE" -R "$REPO" --body "The build has ended ($RESULTS): $RUN"
+        run: |
+          gh issue comment "$ISSUE" -R "$REPO" --body "The build has ended ($RESULTS): $RUN"
