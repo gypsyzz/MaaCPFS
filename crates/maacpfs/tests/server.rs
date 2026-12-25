@@ -104,6 +104,7 @@ impl Server {
 
     fn send(&self, method: &str, path: &str, body: Value) -> Answer {
         let url = format!("{}{path}", self.base);
+        // What the API no longer takes can still be asked for, to see it refused.
         let request = match method {
             "PUT" => self.agent.put(url),
             _ => self.agent.post(url),
@@ -198,14 +199,20 @@ fn settings_and_the_task_list_with_revisions() {
     let mut changed = tasks.clone();
     changed.truncate(2);
     changed[1]["params"]["stage"] = json!("1-7");
-    let saved = server.send("PUT", "/lisi/api/queue", json!({"tasks": changed, "rev": rev}));
+    let saved = server.send("POST", "/lisi/api/queue", json!({"tasks": changed, "rev": rev}));
     assert_eq!(saved.status, 200, "{}", saved.body);
     assert_ne!(saved.body["rev"], rev);
-    let stale = server.send("PUT", "/lisi/api/queue", json!({"tasks": [], "rev": rev}));
+    let stale = server.send("POST", "/lisi/api/queue", json!({"tasks": [], "rev": rev}));
     assert_eq!(stale.status, 409);
-    let no_rev = server.send("PUT", "/lisi/api/queue", json!({"tasks": []}));
+    // GET and POST are the API's only methods (SPEC 4.3): the PUT of before 0.1.15 is refused, and nothing is saved.
+    for path in ["/lisi/api/queue", "/lisi/api/config"] {
+        let refused = server.send("PUT", path, json!({"tasks": [], "config": {}, "rev": saved.body["rev"]}));
+        assert_eq!((refused.status, refused.headers.iter().find(|(name, _)| name == "allow").map(|(_, value)| value.replace(' ', ""))), (405, Some("GET,HEAD,POST".into())), "{path}");
+    }
+    assert_eq!(server.get("/lisi/api/queue").body["rev"], saved.body["rev"]);
+    let no_rev = server.send("POST", "/lisi/api/queue", json!({"tasks": []}));
     assert_eq!((no_rev.status, no_rev.body["field"].clone()), (400, json!("rev")));
-    let bad = server.send("PUT", "/lisi/api/queue", json!({"tasks": [{"type": "Nope"}], "rev": saved.body["rev"]}));
+    let bad = server.send("POST", "/lisi/api/queue", json!({"tasks": [{"type": "Nope"}], "rev": saved.body["rev"]}));
     assert_eq!((bad.status, bad.body["field"].clone()), (400, json!("tasks.0.type")));
     let file: Value = serde_json::from_str(&std::fs::read_to_string(server.data.path().join("profiles/lisi/queue.json")).unwrap()).unwrap();
     assert_eq!(file["version"], 1);
@@ -218,13 +225,13 @@ fn settings_and_the_task_list_with_revisions() {
 
     let config = server.get("/lisi/api/config").body;
     assert_eq!(config["config"]["connection"]["address"], "127.0.0.1:5555");
-    let partial = server.send("PUT", "/lisi/api/config", json!({"config": {"connection": {"address": "127.0.0.1:16384"}}, "rev": config["rev"]}));
+    let partial = server.send("POST", "/lisi/api/config", json!({"config": {"connection": {"address": "127.0.0.1:16384"}}, "rev": config["rev"]}));
     assert_eq!(partial.status, 200, "{}", partial.body);
     assert_eq!(partial.body["config"]["connection"]["address"], "127.0.0.1:16384");
     assert_eq!(partial.body["config"]["connection"]["preset"], "ADB");
-    let invalid = server.send("PUT", "/lisi/api/config", json!({"config": {"timers": {"force": "yes"}}, "rev": partial.body["rev"]}));
+    let invalid = server.send("POST", "/lisi/api/config", json!({"config": {"timers": {"force": "yes"}}, "rev": partial.body["rev"]}));
     assert_eq!((invalid.status, invalid.body["field"].clone()), (400, json!("timers.force")));
-    let stale = server.send("PUT", "/lisi/api/config", json!({"config": {}, "rev": config["rev"]}));
+    let stale = server.send("POST", "/lisi/api/config", json!({"config": {}, "rev": config["rev"]}));
     assert_eq!(stale.status, 409);
 
     let catalog = server.get("/lisi/api/catalog").body;
@@ -317,13 +324,13 @@ impl Server {
     /// These settings changed.
     fn set_config(&self, slug: &str, config: Value) -> Answer {
         let rev = self.get(&format!("/{slug}/api/config")).body["rev"].clone();
-        self.send("PUT", &format!("/{slug}/api/config"), json!({"config": config, "rev": rev}))
+        self.send("POST", &format!("/{slug}/api/config"), json!({"config": config, "rev": rev}))
     }
 
     /// The list replaced by these tasks.
     fn set_list(&self, slug: &str, tasks: Value) -> Value {
         let rev = self.get(&format!("/{slug}/api/queue")).body["rev"].clone();
-        let saved = self.send("PUT", &format!("/{slug}/api/queue"), json!({"tasks": tasks, "rev": rev}));
+        let saved = self.send("POST", &format!("/{slug}/api/queue"), json!({"tasks": tasks, "rev": rev}));
         assert_eq!(saved.status, 200, "{}", saved.body);
         saved.body
     }
@@ -874,7 +881,7 @@ impl Server {
                 None => json!({"enabled": false, "time": format!("{:02}:00", index * 3)}),
             })
             .collect();
-        let saved = self.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"timers": {"force": force, "items": items}}, "rev": config["rev"]}));
+        let saved = self.send("POST", &format!("/{slug}/api/config"), json!({"config": {"timers": {"force": force, "items": items}}, "rev": config["rev"]}));
         assert_eq!(saved.status, 200, "{}", saved.body);
     }
 
@@ -893,7 +900,7 @@ fn a_notice_before_a_timer() {
     let notice = || server.get("/api/instances").body[0]["notice"].clone();
     let save = |timers: Value| {
         let rev = server.get(&format!("/{slug}/api/config")).body["rev"].clone();
-        server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"timers": timers}, "rev": rev}))
+        server.send("POST", &format!("/{slug}/api/config"), json!({"config": {"timers": timers}, "rev": rev}))
     };
     let start = later(5);
     let line = format!("info timer {}: starts in 5 min", hhmm(&start));
@@ -1014,7 +1021,7 @@ fn the_device_through_adb() {
         let folder = tempfile::tempdir().unwrap();
         let adb = fake_adb(folder.path());
         let config = server.get(&format!("/{slug}/api/config")).body;
-        server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"connection": {"adb_path": adb, "address": "127.0.0.1:16384"}}, "rev": config["rev"]}));
+        server.send("POST", &format!("/{slug}/api/config"), json!({"config": {"connection": {"adb_path": adb, "address": "127.0.0.1:16384"}}, "rev": config["rev"]}));
         let tap = json!({"action": "tap", "x": 100, "y": 200});
         assert_eq!(server.get(&format!("/{slug}/api/state")).body["touch"], true, "touch input is always on");
         let tested = server.send("POST", &format!("/{slug}/api/connection/test"), json!({}));
@@ -1030,7 +1037,7 @@ fn the_device_through_adb() {
         assert_eq!(server.send("POST", &format!("/{slug}/api/touch"), json!({"action": "key", "key": "back"})).status, 200);
         assert_eq!(std::fs::read_to_string(folder.path().join("input.log")).unwrap(), "input tap 100 200\ninput keyevent 4\n");
         let config = server.get(&format!("/{slug}/api/config")).body;
-        server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"connection": {"adb_path": "/nowhere/adb"}}, "rev": config["rev"]}));
+        server.send("POST", &format!("/{slug}/api/config"), json!({"config": {"connection": {"adb_path": "/nowhere/adb"}}, "rev": config["rev"]}));
         let missing = server.send("POST", &format!("/{slug}/api/connection/test"), json!({}));
         assert_eq!(missing.body, json!({"ok": false, "steps": [{"name": "adb", "ok": false, "detail": "/nowhere/adb not found"}]}));
     }
@@ -1206,11 +1213,11 @@ fn the_device_container() {
 
     // Only a container docker lists as an Android device can be chosen.
     let config = server.get(&format!("/{slug}/api/config")).body;
-    let refused = server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"container": {"name": "web"}}, "rev": config["rev"]}));
+    let refused = server.send("POST", &format!("/{slug}/api/config"), json!({"config": {"container": {"name": "web"}}, "rev": config["rev"]}));
     assert_eq!((refused.status, refused.body["field"].clone()), (400, json!("container.name")), "{}", refused.body);
-    let shape = server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"container": {"name": "-x"}}, "rev": config["rev"]}));
+    let shape = server.send("POST", &format!("/{slug}/api/config"), json!({"config": {"container": {"name": "-x"}}, "rev": config["rev"]}));
     assert_eq!((shape.status, shape.body["field"].clone()), (400, json!("container.name")));
-    let saved = server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"post_action": "exit_container", "container": {"name": "android-1", "start": true}, "connection": {"adb_path": adb, "address": "127.0.0.1:5556"}}, "rev": config["rev"]}));
+    let saved = server.send("POST", &format!("/{slug}/api/config"), json!({"config": {"post_action": "exit_container", "container": {"name": "android-1", "start": true}, "connection": {"adb_path": adb, "address": "127.0.0.1:5556"}}, "rev": config["rev"]}));
     assert_eq!(saved.status, 200, "{}", saved.body);
     assert!(server.log_texts(&slug).contains(&"info container: the container setting was changed; now a container from the list".to_owned()));
     assert_eq!(server.get(&format!("/{slug}/api/state")).body["container"]["configured"], true);
@@ -1285,7 +1292,7 @@ fn the_device_container() {
 
     // Off: the screenshot says why instead of adb's message.
     let config = server.get(&format!("/{slug}/api/config")).body;
-    server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"connection": {"adb_path": folder.path().join("missing-adb")}}, "rev": config["rev"]}));
+    server.send("POST", &format!("/{slug}/api/config"), json!({"config": {"connection": {"adb_path": folder.path().join("missing-adb")}}, "rev": config["rev"]}));
     let shot = server.get(&format!("/{slug}/api/screenshot.png"));
     assert_eq!((shot.status, shot.body["code"].clone()), (503, json!("container_off")), "{}", shot.body);
 }
@@ -1302,7 +1309,7 @@ fn no_container_as_the_device() {
     let state = server.get(&format!("/{slug}/api/state")).body;
     assert_eq!((state["container"].clone(), state["capabilities"]["device_power"].clone()), (json!({"configured": false, "available": false}), json!(false)));
     let rev = server.get(&format!("/{slug}/api/config")).body["rev"].clone();
-    let refused = server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"container": {"name": "android-1"}}, "rev": rev}));
+    let refused = server.send("POST", &format!("/{slug}/api/config"), json!({"config": {"container": {"name": "android-1"}}, "rev": rev}));
     assert_eq!((refused.status, refused.body["field"].clone()), (400, json!("container.name")), "{}", refused.body);
 }
 
@@ -1340,7 +1347,7 @@ fn waydroid_as_the_device() {
     let slug = server.add("张三");
     server.install_fake();
     let config = server.get(&format!("/{slug}/api/config")).body;
-    let saved = server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"connection": {"preset": "Waydroid", "adb_path": adb, "address": ""}, "post_action": "exit_container"}, "rev": config["rev"]}));
+    let saved = server.send("POST", &format!("/{slug}/api/config"), json!({"config": {"connection": {"preset": "Waydroid", "adb_path": adb, "address": ""}, "post_action": "exit_container"}, "rev": config["rev"]}));
     assert_eq!(saved.status, 200, "{}", saved.body);
 
     // Off: said without asking adb, and never started for it.
@@ -1691,7 +1698,7 @@ fn the_automatic_update() {
     let state = server.get(&format!("/{slug}/api/state")).body;
     assert_eq!((state["next_update"].clone(), state["maa_update_failed"].clone()), (Value::Null, json!(false)));
     let config = server.get(&format!("/{slug}/api/config")).body;
-    server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"updates": {"auto": true, "interval_hours": 24}}, "rev": config["rev"]}));
+    server.send("POST", &format!("/{slug}/api/config"), json!({"config": {"updates": {"auto": true, "interval_hours": 24}}, "rev": config["rev"]}));
     let next = server.get(&format!("/{slug}/api/state")).body["next_update"].clone();
     let due: jiff::Timestamp = next.as_str().expect("an anchor").parse().unwrap();
     assert!((due.duration_since(jiff::Timestamp::now()).as_hours() - 24).abs() <= 1, "{next}");
@@ -1886,40 +1893,47 @@ fn the_password_and_the_local_settings() {
         }
         let response = match body {
             Some(body) => server.agent.run(request.body(body.to_string()).unwrap()),
+            // A POST without a body as a browser sends it, with the length 0: ureq would send one of unknown length.
+            None if method == "POST" => server.agent.run(request.body(Vec::<u8>::new()).unwrap()),
             None => server.agent.run(request.body(()).unwrap()),
         };
         Server::answer(response.unwrap())
     };
 
+    // GET and POST only, here too.
+    assert_eq!(local("PUT", "/local/api/settings", Some(json!({"lang": "en"}))).status, 405);
+    assert_eq!(local("DELETE", &format!("/local/api/profiles/{slug}"), None).status, 404, "the address of before 0.1.15 is gone");
+    assert_eq!(local("DELETE", &format!("/local/api/profiles/{slug}/remove"), None).status, 405);
+    assert!(server.get("/api/instances").body.as_array().unwrap().iter().any(|profile| profile["slug"] == slug.as_str()), "nothing was removed");
     // The local settings: this machine with the token only.
     assert_eq!(server.get("/local/api/settings").body["code"], "token");
     let settings = local("GET", "/local/api/settings", None).body;
     assert_eq!((settings["password"].clone(), settings["remote"].clone()), (json!(false), json!(false)));
     assert!(settings["addresses"].is_array());
     assert_eq!(from_another_device(port, "GET", "/local/api/settings", None, None).0, 403);
-    assert_eq!(local("PUT", "/local/api/settings", Some(json!({"port": 80}))).body["field"], "port");
-    assert_eq!(local("PUT", "/local/api/settings", Some(json!({"touch": true}))).body["field"], "touch", "no such setting any more");
-    let ui = local("PUT", "/local/api/settings", Some(json!({"lang": "en", "theme": "dark"}))).body;
+    assert_eq!(local("POST", "/local/api/settings", Some(json!({"port": 80}))).body["field"], "port");
+    assert_eq!(local("POST", "/local/api/settings", Some(json!({"touch": true}))).body["field"], "touch", "no such setting any more");
+    let ui = local("POST", "/local/api/settings", Some(json!({"lang": "en", "theme": "dark"}))).body;
     assert_eq!((ui["restart"].clone(), ui["settings"]["lang"].clone(), ui["settings"]["theme"].clone()), (json!(false), json!("en"), json!("dark")), "applies at once");
-    assert_eq!(local("PUT", "/local/api/settings", Some(json!({"theme": "pink"}))).body["field"], "theme");
-    assert_eq!(local("PUT", "/local/api/settings", Some(json!({"lang": null}))).body["settings"]["lang"], Value::Null, "the browser's again");
+    assert_eq!(local("POST", "/local/api/settings", Some(json!({"theme": "pink"}))).body["field"], "theme");
+    assert_eq!(local("POST", "/local/api/settings", Some(json!({"lang": null}))).body["settings"]["lang"], Value::Null, "the browser's again");
     // The users' order: at once, a user it does not name last, and each only once.
     let slugs = |server: &Server| -> Vec<String> { server.get("/api/instances").body.as_array().unwrap().iter().map(|item| item["slug"].as_str().unwrap().to_owned()).collect() };
     assert_eq!((server.add("甲"), server.add("乙")), ("jia".to_owned(), "yi".to_owned()));
     assert_eq!(slugs(&server), [slug.as_str(), "jia", "yi"], "as they were added");
-    let moved = local("PUT", "/local/api/settings", Some(json!({"order": ["yi", slug]}))).body;
+    let moved = local("POST", "/local/api/settings", Some(json!({"order": ["yi", slug]}))).body;
     assert_eq!((moved["restart"].clone(), moved["settings"]["order"].clone()), (json!(false), json!(["yi", slug])));
     assert_eq!(slugs(&server), ["yi", slug.as_str(), "jia"]);
     let again = App::open(server.data.path(), ServerSettings::load(&server.data.path().join("server.json")), None);
     assert_eq!(again.listed().iter().map(|profile| profile.slug.clone()).collect::<Vec<_>>(), ["yi", slug.as_str(), "jia"], "after a restart too");
     for bad in [json!(["yi", "yi"]), json!(["nobody"]), json!("yi"), json!([1])] {
-        assert_eq!(local("PUT", "/local/api/settings", Some(json!({"order": bad}))).body["field"], "order");
+        assert_eq!(local("POST", "/local/api/settings", Some(json!({"order": bad}))).body["field"], "order");
     }
-    assert_eq!(local("DELETE", "/local/api/profiles/yi", None).status, 200);
+    assert_eq!(local("POST", "/local/api/profiles/yi/remove", None).status, 200);
     assert_eq!(slugs(&server), [slug.as_str(), "jia"], "one that is gone leaves the others' order");
-    assert_eq!(local("DELETE", "/local/api/profiles/jia", None).status, 200);
-    local("PUT", "/local/api/settings", Some(json!({"order": null})));
-    let changed = local("PUT", "/local/api/settings", Some(json!({"allowed_hosts": ["maa.example:1"]}))).body;
+    assert_eq!(local("POST", "/local/api/profiles/jia/remove", None).status, 200);
+    local("POST", "/local/api/settings", Some(json!({"order": null})));
+    let changed = local("POST", "/local/api/settings", Some(json!({"allowed_hosts": ["maa.example:1"]}))).body;
     assert_eq!((changed["restart"].clone(), changed["settings"]["allowed_hosts"].clone()), (json!(true), json!(["maa.example:1"])));
 
     // Without a password the page is open, as maa-webui's.
@@ -1969,7 +1983,7 @@ fn the_password_and_the_local_settings() {
     // Profiles: a new name, then moved aside (never deleted).
     assert_eq!(local("POST", &format!("/local/api/profiles/{slug}/rename"), Some(json!({"name": "李四"}))).body["name"], "李四");
     assert_eq!(server.get("/api/instances").body[0]["name"], "李四");
-    let removed = local("DELETE", &format!("/local/api/profiles/{slug}"), None).body;
+    let removed = local("POST", &format!("/local/api/profiles/{slug}/remove"), None).body;
     assert!(std::path::Path::new(removed["kept_in"].as_str().unwrap()).join("profile.json").is_file(), "{removed}");
     assert_eq!(server.get("/api/instances").body, json!([]));
 }
@@ -2037,14 +2051,14 @@ fn the_program_updates_itself() {
     assert_eq!(post(&format!("/{slug}/api/webui/update"), json!({"version": "98.0.0"})).0, 409, "only the newer one shown");
     // A timer that is due soon does not hold it up; a run in progress is asked about, and stopped when the answer is yes.
     let get = |path: &str| serde_json::from_str::<Value>(&agent.get(format!("{local}{path}")).call().unwrap().body_mut().read_to_string().unwrap()).unwrap();
-    let put = |path: &str, body: Value| agent.put(format!("{local}{path}")).header("X-MAA-WebUI", "1").header("Content-Type", "application/json").send(body.to_string()).unwrap().status().as_u16();
+    let save = |path: &str, body: Value| agent.post(format!("{local}{path}")).header("X-MAA-WebUI", "1").header("Content-Type", "application/json").send(body.to_string()).unwrap().status().as_u16();
     let config = get(&format!("/{slug}/api/config"));
     let mut timers = config["config"]["timers"].clone();
     let soon = jiff::ZonedDateTime::now().checked_add(jiff::SignedDuration::from_mins(3)).unwrap().strftime("%H:%M").to_string();
     timers["items"][0] = json!({"enabled": true, "time": soon});
-    assert_eq!(put(&format!("/{slug}/api/config"), json!({"rev": config["rev"], "config": {"timers": timers}})), 200);
+    assert_eq!(save(&format!("/{slug}/api/config"), json!({"rev": config["rev"], "config": {"timers": timers}})), 200);
     let queue = get(&format!("/{slug}/api/queue"));
-    assert_eq!(put(&format!("/{slug}/api/queue"), json!({"rev": queue["rev"], "tasks": [{"type": "Custom", "params": {"task_names": ["Wait"], "sleep_ms": 30000}}]})), 200);
+    assert_eq!(save(&format!("/{slug}/api/queue"), json!({"rev": queue["rev"], "tasks": [{"type": "Custom", "params": {"task_names": ["Wait"], "sleep_ms": 30000}}]})), 200);
     let id = get(&format!("/{slug}/api/queue"))["tasks"][0]["id"].clone();
     assert_eq!(post(&format!("/{slug}/api/run"), json!({"kind": "task", "id": id})).0, 200);
     let deadline = Instant::now() + Duration::from_secs(20);
@@ -2252,7 +2266,7 @@ fn programs_are_set_on_this_machine_only() {
     let path = format!("/{slug}/api/config");
     let remote = |config: Value| {
         let rev = server.get(&path).body["rev"].clone();
-        let (status, _, body) = from_another_device(port, "PUT", &path, None, Some(&json!({"config": config, "rev": rev}).to_string()));
+        let (status, _, body) = from_another_device(port, "POST", &path, None, Some(&json!({"config": config, "rev": rev}).to_string()));
         (status, serde_json::from_str::<Value>(&body).unwrap_or(Value::Null))
     };
     for key in ["program", "args", "mumu_path", "ld_path"] {
@@ -2263,7 +2277,7 @@ fn programs_are_set_on_this_machine_only() {
     assert_eq!((status, body["field"].clone()), (403, json!("connection.adb_path")), "on every system: {body}");
     // A proxy on this machine passes somebody else's request on, with this machine's address as the Host.
     let rev = server.get(&path).body["rev"].clone();
-    let passed_on = server.agent.put(format!("{}{path}", server.base)).header("X-MAA-WebUI", "1").header("X-Forwarded-For", "203.0.113.5").header("Content-Type", "application/json");
+    let passed_on = server.agent.post(format!("{}{path}", server.base)).header("X-MAA-WebUI", "1").header("X-Forwarded-For", "203.0.113.5").header("Content-Type", "application/json");
     assert_eq!(passed_on.send(json!({"config": {"run": {"script_before": "x"}}, "rev": rev}).to_string()).unwrap().status(), 403);
     // Together with an allowed change nothing is saved.
     assert_eq!(remote(json!({"emulator": {"program": "x.exe"}, "ui": {"theme": "dark"}})).0, 403);
@@ -2271,7 +2285,7 @@ fn programs_are_set_on_this_machine_only() {
     assert_eq!((stored["emulator"]["program"].clone(), stored["ui"]["theme"].clone()), (json!(""), json!("system")));
 
     // On this machine; afterwards another device changes the rest, with the program sent back as it is.
-    assert_eq!(server.send("PUT", &path, json!({"config": {"emulator": {"program": "C:\\MuMu\\MuMuNxMain.exe"}}, "rev": server.get(&path).body["rev"]})).status, 200);
+    assert_eq!(server.send("POST", &path, json!({"config": {"emulator": {"program": "C:\\MuMu\\MuMuNxMain.exe"}}, "rev": server.get(&path).body["rev"]})).status, 200);
     let (status, body) = remote(json!({"emulator": {"program": "C:\\MuMu\\MuMuNxMain.exe", "wait_seconds": 90}, "ui": {"theme": "dark"}}));
     assert_eq!((status, body["config"]["emulator"]["wait_seconds"].clone()), (200, json!(90)), "{body}");
 }
@@ -2288,7 +2302,7 @@ fn the_emulator_is_closed_after_a_run() {
     let list = |sleep_ms: u64| server.set_list(&slug, json!([{"type": "Custom", "name": "等一下", "params": {"task_names": ["Wait"], "sleep_ms": sleep_ms}}]));
     let configure = |config: Value| {
         let rev = server.get(&format!("/{slug}/api/config")).body["rev"].clone();
-        assert_eq!(server.send("PUT", &format!("/{slug}/api/config"), json!({"config": config, "rev": rev})).status, 200);
+        assert_eq!(server.send("POST", &format!("/{slug}/api/config"), json!({"config": config, "rev": rev})).status, 200);
     };
     let start_run = || assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
     let closings = || server.log_texts(&slug).iter().filter(|line| *line == "info emulator: stopping it now (完成后: 退出 模拟器)").count();
@@ -2344,7 +2358,7 @@ fn the_emulators_app_is_closed_after_a_run() {
 
     let configure = |config: Value| {
         let rev = server.get(&format!("/{slug}/api/config")).body["rev"].clone();
-        assert_eq!(server.send("PUT", &format!("/{slug}/api/config"), json!({"config": config, "rev": rev})).status, 200);
+        assert_eq!(server.send("POST", &format!("/{slug}/api/config"), json!({"config": config, "rev": rev})).status, 200);
     };
     let closes = || server.get(&format!("/{slug}/api/state")).body["capabilities"]["device_power"].clone();
     configure(json!({"post_action": "exit_container", "connection": {"address": "127.0.0.1:1"}}));
@@ -2429,9 +2443,9 @@ fn the_game_under_playcover() {
     let slug = server.add("张三");
     server.install_fake();
     let rev = server.get(&format!("/{slug}/api/config")).body["rev"].clone();
-    let saved = server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"connection": {"preset": "PlayCover", "address": "localhost:1", "adb_path": "/nowhere/adb"}, "playcover": {"screencap": "MacSCK"}}, "rev": rev}));
+    let saved = server.send("POST", &format!("/{slug}/api/config"), json!({"config": {"connection": {"preset": "PlayCover", "address": "localhost:1", "adb_path": "/nowhere/adb"}, "playcover": {"screencap": "MacSCK"}}, "rev": rev}));
     assert_eq!(saved.status, 200, "{}", saved.body);
-    assert_eq!(server.send("PUT", &format!("/{slug}/api/config"), json!({"config": {"playcover": {"screencap": "PrintWindow"}}, "rev": saved.body["rev"]})).body["field"], "playcover.screencap");
+    assert_eq!(server.send("POST", &format!("/{slug}/api/config"), json!({"config": {"playcover": {"screencap": "PrintWindow"}}, "rev": saved.body["rev"]})).body["field"], "playcover.screencap");
     let state = server.get(&format!("/{slug}/api/state")).body;
     assert_eq!((state["capabilities"]["kind"].clone(), state["capabilities"]["screen_recording"].clone()), (json!("playcover"), Value::Null));
     let test = server.send("POST", &format!("/{slug}/api/connection/test"), json!({})).body;

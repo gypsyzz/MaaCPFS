@@ -12,7 +12,7 @@ use axum::{
     http::header,
     middleware::Next,
     response::{IntoResponse, Response},
-    routing::{delete, get, post},
+    routing::{get, post},
 };
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -140,9 +140,9 @@ async fn get_settings(State(app): State<Arc<App>>) -> Response {
     axum::Json(settings_doc(&app)).into_response()
 }
 
-/// `PUT /local/api/settings`: the keys given, checked, into `server.json`. The server takes them at its next start
+/// `POST /local/api/settings`: the keys given, checked, into `server.json`. The server takes them at its next start
 /// (`restart` says whether anything changed).
-async fn put_settings(State(app): State<Arc<App>>, bytes: Bytes) -> ApiResult<Response> {
+async fn save_settings(State(app): State<Arc<App>>, bytes: Bytes) -> ApiResult<Response> {
     let changes = body(&bytes)?;
     let path = app.data.join("server.json");
     let mut stored = doc::read_json(&path).ok().filter(Value::is_object).unwrap_or_else(|| json!({}));
@@ -298,7 +298,7 @@ async fn rename(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, byt
     Ok(axum::Json(json!({"slug": slug, "name": name})).into_response())
 }
 
-/// `DELETE /local/api/profiles/<slug>`: the profile's folder goes to `removed/<slug>-<time>/`, never deleted.
+/// `POST /local/api/profiles/<slug>/remove`: the profile's folder goes to `removed/<slug>-<time>/`, never deleted.
 async fn remove(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     if !profile.is_idle() {
@@ -339,10 +339,10 @@ async fn local_page(State(app): State<Arc<App>>, axum::extract::Query(query): ax
 
 pub fn routes(app: &Arc<App>) -> Router<Arc<App>> {
     Router::new()
-        .route("/local/api/settings", get(get_settings).put(put_settings))
+        .route("/local/api/settings", get(get_settings).post(save_settings))
         .route("/local/api/password", post(set_password))
         .route("/local/api/profiles/{slug}/rename", post(rename))
-        .route("/local/api/profiles/{slug}", delete(remove))
+        .route("/local/api/profiles/{slug}/remove", post(remove))
         .route("/local/api/quit", post(quit))
         .route("/local/api/restart", post(restart))
         .layer(axum::middleware::from_fn_with_state(app.clone(), only_local))

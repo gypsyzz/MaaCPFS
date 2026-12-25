@@ -110,7 +110,7 @@
     for (const key of Object.keys(changes)) delete errors[key];
     showSaved("saving");
     try {
-      const answer = await ask("PUT", "/local/api/settings", changes);
+      const answer = await ask("POST", "/local/api/settings", changes);
       settings = nextSettings(settings, changes, answer.settings);
       doc = {...doc, password: answer.password, addresses: answer.addresses, remote: answer.remote, data: answer.data};
       if (answer.restart) restartNeeded = true;

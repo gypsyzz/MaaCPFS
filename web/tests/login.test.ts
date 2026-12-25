@@ -74,7 +74,7 @@ test("other refusals stay where they are", async () => {
 test("root requests keep their path; more headers go along", async () => {
   const asked = serve(200, {password: true, logged_in: true, local: false});
   assert.deepEqual(await request("GET", "/api/session", undefined, {root: true}), {password: true, logged_in: true, local: false});
-  await request("PUT", "/local/api/settings", {port: 7100}, {headers: {Authorization: "Bearer abc"}});
+  await request("POST", "/local/api/settings", {port: 7100}, {headers: {Authorization: "Bearer abc"}});
   assert.equal(asked[0].path, "/api/session");
   assert.deepEqual(asked[0].init.headers, {});
   assert.equal(asked[1].path, "/local/api/settings");

@@ -8,7 +8,7 @@
 // what a template derives from a document reads `gen` and so follows every change. The events are for what has to
 // happen once per change (a save, a form shown again).
 
-import {errorText, get, post, put} from "../lib/api";
+import {errorText, get, post} from "../lib/api";
 import {t} from "../lib/i18n.svelte";
 import {clone, jsonEqual} from "../lib/paths";
 import {applyChanges, serverChanges} from "../lib/rebase";
@@ -278,7 +278,7 @@ class QueueStore extends Emitter {
     for (let attempt = 0; ; attempt++) {
       const snapshot = clone(this.tasks);
       try {
-        const doc = await put("/api/queue", {tasks: snapshot, rev: this.rev});
+        const doc = await post("/api/queue", {tasks: snapshot, rev: this.rev});
         const before = this.base;
         this.rev = doc.rev;
         this.base = clone(doc.tasks);
@@ -388,7 +388,7 @@ class ConfigStore extends Emitter {
     this.pending = {};
     if (!Object.keys(sending).length) return true;
     try {
-      const doc = await put("/api/config", {config: sending, rev: this.rev});
+      const doc = await post("/api/config", {config: sending, rev: this.rev});
       this.rev = doc.rev;
       this.saver.failedOnce = false;
       const next = mergeConfig(doc.config, this.pending);

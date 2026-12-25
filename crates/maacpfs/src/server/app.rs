@@ -570,7 +570,8 @@ async fn get_config(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>)
     Ok(axum::Json(profile.store.lock().await.config_doc()).into_response())
 }
 
-async fn put_config(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, peer: Option<axum::Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>, headers: HeaderMap, bytes: Bytes) -> ApiResult<Response> {
+/// `POST /api/config`: the document, or a part of it, saved (GET and POST are the API's only methods, SPEC 4.3).
+async fn save_config(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, peer: Option<axum::Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>, headers: HeaderMap, bytes: Bytes) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     let body = body(&bytes)?;
     doc::object(&body, "", Some(&["config", "rev"]), &["config"])?;
@@ -612,7 +613,8 @@ async fn get_queue(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) 
     Ok(axum::Json(profile.store.lock().await.queue_doc()).into_response())
 }
 
-async fn put_queue(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {
+/// `POST /api/queue`: the list saved.
+async fn save_queue(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     let body = body(&bytes)?;
     doc::object(&body, "", Some(&["tasks", "rev"]), &["tasks"])?;
@@ -1167,6 +1169,9 @@ async fn restart_elevated(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<St
     if !auth::is_local(peer.map(|peer| peer.0.0), &headers) {
         return Err(ApiError::new(403, "only on the computer MaaCPFS runs on: Windows asks for permission there").code("local_only"));
     }
+    if app.elevation() == Some("has") {
+        return Err(ApiError::conflict("this program runs as administrator already").code("elevated"));
+    }
     let elevate = app.elevate.lock().expect("elevate lock").clone();
     let Some(elevate) = elevate.filter(|_| app.elevation() == Some("can")) else {
         return Err(ApiError::conflict("this program cannot restart itself as administrator; start it so by hand").code("no_elevation"));
@@ -1444,8 +1449,8 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/{slug}/api/catalog", get(catalog))
         .route("/{slug}/api/info/{name}", get(info))
         .route("/{slug}/api/options/{source}", get(options))
-        .route("/{slug}/api/config", get(get_config).put(put_config))
-        .route("/{slug}/api/queue", get(get_queue).put(put_queue))
+        .route("/{slug}/api/config", get(get_config).post(save_config))
+        .route("/{slug}/api/queue", get(get_queue).post(save_queue))
         .route("/{slug}/api/queue/import", post(import_queue))
         .route("/{slug}/api/run", post(run_request))
         .route("/{slug}/api/stop", post(stop_request))

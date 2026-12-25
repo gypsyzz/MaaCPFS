@@ -77,7 +77,6 @@ export async function request(method: string, path: string, body?: unknown, opti
 }
 
 export const get = (path: string) => request("GET", path);
-export const put = (path: string, body: unknown) => request("PUT", path, body);
 export const post = (path: string, body?: unknown) => request("POST", path, body);
 
 // Error text for the user: the server's message, prefixed with the field path when there is one.

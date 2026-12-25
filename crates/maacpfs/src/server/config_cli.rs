@@ -62,7 +62,7 @@ pub fn set(data: &Path, key: &str, value: Value) -> Result<String> {
         bail!("set the password with `maacpfs config password`");
     }
     if let Some((base, token)) = running(data) {
-        let answer = call(&base, &token, "PUT", "/local/api/settings", Some(json!({key: value})))?;
+        let answer = call(&base, &token, "POST", "/local/api/settings", Some(json!({key: value})))?;
         return Ok(if answer["restart"] == true { format!("{key} saved; the server takes it at its next start") } else { format!("{key} saved") });
     }
     local::check(key, &value, &profiles_on_disk(data)).map_err(|error| anyhow::anyhow!(error.message))?;

@@ -3,7 +3,7 @@
 
 import {afterEach, test, vi} from "vitest";
 
-import {ApiError, OWN_HEADER, errorText, get, post, put, request} from "../src/lib/api";
+import {ApiError, OWN_HEADER, errorText, get, post} from "../src/lib/api";
 import {initI18n} from "../src/lib/i18n.svelte";
 import assert from "./assert";
 import {strings} from "./catalog";
@@ -36,24 +36,29 @@ test("GET asks without the own header and without a body; the answer is the pars
   assert.equal(asked[0].init.cache, "no-store");
 });
 
-test("every other method carries X-MAA-WebUI: 1, and JSON with Content-Type when it has a body", async () => {
+test("a POST carries X-MAA-WebUI: 1, and JSON with Content-Type when it has a body", async () => {
   assert.equal(OWN_HEADER, "X-MAA-WebUI");
   const asked = serve(200, JSON.stringify({ok: true}));
   await post("/api/stop");
-  await put("/api/config", {config: {client_type: "Official"}, rev: "3"});
-  await request("DELETE", "/api/x");
+  await post("/api/config", {config: {client_type: "Official"}, rev: "3"});
   assert.deepEqual(asked[0].init.headers, {"X-MAA-WebUI": "1"}, "POST without a body: no Content-Type");
   assert.equal(asked[0].init.body, undefined);
   assert.deepEqual(asked[1].init.headers, {"X-MAA-WebUI": "1", "Content-Type": "application/json"});
-  assert.equal(asked[1].init.method, "PUT");
+  assert.equal(asked[1].init.method, "POST");
   assert.deepEqual(JSON.parse(asked[1].init.body as string), {config: {client_type: "Official"}, rev: "3"});
   assert.equal(asked[1].init.keepalive, true, "a small body may finish while the page closes");
-  assert.deepEqual(asked[2].init.headers, {"X-MAA-WebUI": "1"});
+});
+
+test("the page asks with GET and POST only (SPEC 4.3)", () => {
+  const sources = import.meta.glob("../src/**/*.{ts,svelte}", {query: "?raw", eager: true, import: "default"}) as Record<string, string>;
+  assert.ok(Object.keys(sources).length > 50, "the page's files are read");
+  const others = Object.keys(sources).filter((file) => /["'`](PUT|DELETE|PATCH)["'`]/.test(sources[file]));
+  assert.deepEqual(others, []);
 });
 
 test("a large body is sent without keepalive (browsers cap it at 64 KiB)", async () => {
   const asked = serve(200, "{}");
-  await put("/api/queue", {tasks: [], text: "x".repeat(70000)});
+  await post("/api/queue", {tasks: [], text: "x".repeat(70000)});
   assert.equal(asked[0].init.keepalive, undefined);
 });
 

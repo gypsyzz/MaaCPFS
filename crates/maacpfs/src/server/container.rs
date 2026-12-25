@@ -395,7 +395,7 @@ async fn cached_list(app: &App) -> Listing {
     list
 }
 
-/// A `PUT /api/config` that changes `container.name`: refused during a run or a start or stop of the container; a new
+/// A `POST /api/config` that changes `container.name`: refused during a run or a start or stop of the container; a new
 /// name must be one of the Android containers docker finds now.
 pub async fn check_change(app: &App, profile: &Profile, name: &Value) -> ApiResult<()> {
     let allowed = || {

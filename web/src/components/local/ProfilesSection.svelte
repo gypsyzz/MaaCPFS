@@ -100,7 +100,7 @@
     if (sure !== true) return;
     busy = true;
     try {
-      const answer = await ask("DELETE", path(profile.slug));
+      const answer = await ask("POST", `${path(profile.slug)}/remove`);
       removedNote = t("local.profiles.removed", {name: shown(profile), path: answer && answer.kept_in ? String(answer.kept_in) : "removed/"});
       await onChanged();
     } catch (error) {
