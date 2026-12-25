@@ -1,5 +1,5 @@
 //! The tray's texts, in the language chosen in 设置 → 界面 (`lang` in server.json), else the system's: English when it
-//! says so, else Chinese (as the page). A program opened from a Mac's Finder has no LANG: there the system is asked.
+//! says so, else Chinese (as the page). A program opened from a Mac's Finder has no LANG, and Windows has none at all: there the system is asked.
 
 use std::sync::{
     OnceLock,
@@ -31,11 +31,34 @@ fn english() -> bool {
     match CHOSEN.load(Ordering::Relaxed) {
         1 => false,
         2 => true,
-        #[cfg(target_os = "macos")]
-        _ => *SYSTEM.get_or_init(|| objc2_foundation::NSLocale::preferredLanguages().firstObject().is_some_and(|first| first.to_string().to_lowercase().starts_with("en"))),
-        #[cfg(not(target_os = "macos"))]
-        _ => *SYSTEM.get_or_init(|| ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|name| std::env::var(name).ok()).find(|value| !value.is_empty()).is_some_and(|value| value.to_lowercase().starts_with("en"))),
+        _ => *SYSTEM.get_or_init(system_english),
     }
+}
+
+/// Whether the system's language is English: a Mac's first preferred language.
+#[cfg(target_os = "macos")]
+fn system_english() -> bool {
+    objc2_foundation::NSLocale::preferredLanguages().firstObject().is_some_and(|first| first.to_string().to_lowercase().starts_with("en"))
+}
+
+/// Whether the system's language is English: Windows' display language, as it has no variables for it (seen on a real
+/// PC, 2026-12-25: an English Windows had the tray in Chinese).
+#[cfg(windows)]
+fn system_english() -> bool {
+    // SAFETY: the function takes nothing and returns a number.
+    english_id(unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() })
+}
+
+/// Whether the system's language is English: the locale's variables.
+#[cfg(not(any(target_os = "macos", windows)))]
+fn system_english() -> bool {
+    ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|name| std::env::var(name).ok()).find(|value| !value.is_empty()).is_some_and(|value| value.to_lowercase().starts_with("en"))
+}
+
+/// A language id of Windows: its low ten bits name the language, 9 is English whatever the country.
+#[cfg(any(windows, test))]
+fn english_id(id: u16) -> bool {
+    id & 0x3ff == 9
 }
 
 /// The notice before a timer, in the words of MAA's GUI.
@@ -82,4 +105,16 @@ pub fn get(key: &str) -> &'static str {
         _ => ("", ""),
     };
     if english() { en } else { zh }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_language_of_a_windows_id() {
+        for (id, english) in [(0x0409, true), (0x0809, true), (0x4809, true), (0x0804, false), (0x0404, false), (0x0411, false)] {
+            assert_eq!(english_id(id), english, "{id:#06x}");
+        }
+    }
 }
