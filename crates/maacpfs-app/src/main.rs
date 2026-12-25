@@ -67,6 +67,7 @@ fn elevated_arguments(pid: u32, data: &Path, hidden: bool) -> String {
 }
 
 fn main() -> ExitCode {
+    maacpfs::platform::keep_image_to_ourselves();
     let arguments: Vec<_> = std::env::args_os().skip(1).collect();
     let Some(start) = start_of(&arguments) else {
         maacpfs::platform::attach_parent_console();

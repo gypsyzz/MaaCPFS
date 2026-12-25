@@ -41,6 +41,59 @@ pub fn leave_appimage(command: &mut std::process::Command) {
             None => command.env_remove(name),
         };
     }
+    // Its folder too: ours is in the image, where the start script goes, and the image is gone once this program has ended.
+    if command.get_current_dir().is_none() && !std::env::current_dir().is_ok_and(|folder| !folder.starts_with(&mount)) {
+        command.current_dir(folder_outside(&mount, std::env::var_os("HOME").map(std::path::PathBuf::from)));
+    }
+}
+
+/// The user's home folder, else the root: a folder that is not in the image mounted at `mount`.
+fn folder_outside(mount: &str, home: Option<std::path::PathBuf>) -> std::path::PathBuf {
+    home.filter(|folder| folder.is_absolute() && !folder.starts_with(mount) && folder.is_dir()).unwrap_or_else(|| "/".into())
+}
+
+/// Inside our AppImage, at the start of the program: what it was handed at its start goes to nothing it starts. The
+/// image's runtime keeps the image mounted for as long as anything holds the pipe it gave this program, and every
+/// program started from here took that pipe along: the worker, the window's own processes, an adb server, a browser
+/// opened for a link, and the new program after an update. That one then kept the old image mounted, its runtime
+/// running and its replaced file on the disk, one more of each with every update (seen 2026-12-25: five mounts for one
+/// app). This program keeps the pipe, so its image stays for exactly as long as it runs. Nothing to do outside an AppImage.
+pub fn keep_image_to_ourselves() {
+    #[cfg(unix)]
+    if std::env::var_os("APPDIR").is_some() {
+        close_on_exec_from(3);
+    }
+}
+
+/// Marks every open descriptor from `first` on as not inherited by a program started from here.
+#[cfg(unix)]
+fn close_on_exec_from(first: libc::c_int) {
+    if !all_at_once(first) {
+        one_by_one(first);
+    }
+}
+
+/// With one call, which Linux has since 5.11.
+#[cfg(unix)]
+fn all_at_once(first: libc::c_int) -> bool {
+    #[cfg(target_os = "linux")]
+    return unsafe { libc::syscall(libc::SYS_close_range, first as libc::c_uint, libc::c_uint::MAX, libc::CLOSE_RANGE_CLOEXEC) } == 0;
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = first;
+        false
+    }
+}
+
+#[cfg(unix)]
+fn one_by_one(first: libc::c_int) {
+    let limit = unsafe { libc::sysconf(libc::_SC_OPEN_MAX) }.clamp(256, 65536) as libc::c_int;
+    for descriptor in first..limit {
+        let flags = unsafe { libc::fcntl(descriptor, libc::F_GETFD) };
+        if flags >= 0 && flags & libc::FD_CLOEXEC == 0 {
+            unsafe { libc::fcntl(descriptor, libc::F_SETFD, flags | libc::FD_CLOEXEC) };
+        }
+    }
 }
 
 /// The variables to change so that nothing names the image mounted at `mount` any more: a list keeps its other entries.
@@ -73,6 +126,38 @@ mod appimage_tests {
         let changed = super::outside(given.iter().map(|(name, value)| ((*name).to_owned(), (*value).to_owned())), "/tmp/.mount_x");
         let expected = [("LD_LIBRARY_PATH", None), ("PATH", Some("/usr/local/bin:/usr/bin")), ("XDG_DATA_DIRS", Some("/usr/share")), ("PYTHONHOME", None), ("APPDIR", None), ("APPIMAGE", None)];
         assert_eq!(changed, expected.map(|(name, value)| (name.to_owned(), value.map(str::to_owned))));
+    }
+
+    #[test]
+    fn a_folder_outside_the_image() {
+        let home = tempfile::tempdir().unwrap();
+        let outside = |home: Option<&std::path::Path>| super::folder_outside("/tmp/.mount_x", home.map(std::path::Path::to_path_buf));
+        assert_eq!(outside(Some(home.path())), home.path());
+        assert_eq!(outside(Some(std::path::Path::new("/tmp/.mount_x/usr"))), std::path::Path::new("/"), "never one in the image");
+        assert_eq!(outside(Some(&home.path().join("gone"))), std::path::Path::new("/"));
+        assert_eq!(outside(None), std::path::Path::new("/"));
+    }
+
+    /// As the pipe of the image's runtime: open in this program, and before the call in every program it starts.
+    #[cfg(unix)]
+    #[test]
+    fn what_the_program_was_handed_goes_no_further() {
+        let pipe = || {
+            let mut ends = [0; 2];
+            assert_eq!(unsafe { libc::pipe(ends.as_mut_ptr()) }, 0);
+            ends
+        };
+        let inherited = |descriptor: libc::c_int| unsafe { libc::fcntl(descriptor, libc::F_GETFD) } & libc::FD_CLOEXEC == 0;
+        let seen_by_a_program = |descriptor: libc::c_int| std::process::Command::new("/bin/sh").args(["-c", &format!("test -e /dev/fd/{descriptor}")]).status().unwrap().success();
+        for mark in [super::close_on_exec_from as fn(libc::c_int), super::one_by_one] {
+            let ends = pipe();
+            assert!(inherited(ends[0]) && inherited(ends[1]) && seen_by_a_program(ends[0]));
+            mark(3);
+            assert!(!inherited(ends[0]) && !inherited(ends[1]) && !seen_by_a_program(ends[0]));
+            // Still ours.
+            assert_eq!(unsafe { libc::write(ends[1], b"x".as_ptr().cast(), 1) }, 1);
+            unsafe { (libc::close(ends[0]), libc::close(ends[1])) };
+        }
     }
 }
 
