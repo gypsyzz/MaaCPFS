@@ -43,6 +43,10 @@ use super::{
 
 pub const MAX_PROFILES: usize = 32;
 
+/// Set by the app, which knows the system's language, for the name of the one user when no language is chosen. A server
+/// on its own is not told, and names it 默认.
+pub static SYSTEM_ENGLISH: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// `server.json`: settings of this machine only, never changed through the page.
 #[derive(Clone, Debug)]
 pub struct ServerSettings {
@@ -263,7 +267,8 @@ impl App {
     /// at `/default`. The one `/` opens: the first listed.
     pub async fn single_profile(&self) -> Option<String> {
         if self.listed().is_empty() {
-            let name = if super::page::machine_ui(&self.data).0 == Some("en") { "Default" } else { "默认" };
+            let english = super::page::machine_ui(&self.data).0.map_or_else(|| SYSTEM_ENGLISH.load(std::sync::atomic::Ordering::Relaxed), |lang| lang == "en");
+            let name = if english { "Default" } else { "默认" };
             if let Err(error) = self.add_profile_as(name, Some("default")).await {
                 eprintln!("the one user could not be made: {}", error.message);
             }

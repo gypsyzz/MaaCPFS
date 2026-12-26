@@ -37,21 +37,21 @@ fn english() -> bool {
 
 /// Whether the system's language is English: a Mac's first preferred language.
 #[cfg(target_os = "macos")]
-fn system_english() -> bool {
+pub fn system_english() -> bool {
     objc2_foundation::NSLocale::preferredLanguages().firstObject().is_some_and(|first| first.to_string().to_lowercase().starts_with("en"))
 }
 
 /// Whether the system's language is English: Windows' display language, as it has no variables for it (seen on a real
 /// PC, 2026-12-25: an English Windows had the tray in Chinese).
 #[cfg(windows)]
-fn system_english() -> bool {
+pub fn system_english() -> bool {
     // SAFETY: the function takes nothing and returns a number.
     english_id(unsafe { windows_sys::Win32::Globalization::GetUserDefaultUILanguage() })
 }
 
 /// Whether the system's language is English: the locale's variables.
 #[cfg(not(any(target_os = "macos", windows)))]
-fn system_english() -> bool {
+pub fn system_english() -> bool {
     ["LC_ALL", "LC_MESSAGES", "LANG"].iter().filter_map(|name| std::env::var(name).ok()).find(|value| !value.is_empty()).is_some_and(|value| value.to_lowercase().starts_with("en"))
 }
 

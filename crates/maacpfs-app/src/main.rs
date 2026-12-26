@@ -171,6 +171,8 @@ fn wait_until_answers(base: &str, within: Duration) -> bool {
 fn serve_here(app: AppHandle, data: PathBuf) {
     std::thread::spawn(move || {
         let program = std::env::var_os("APPIMAGE").map(PathBuf::from).or_else(|| std::env::current_exe().ok());
+        // For the name of the first user, when no language is chosen.
+        maacpfs::server::app::SYSTEM_ENGLISH.store(texts::system_english(), Ordering::Relaxed);
         loop {
             let ended = tokio::runtime::Runtime::new().map_err(anyhow::Error::from).and_then(|runtime| runtime.block_on(maacpfs::server::serve(&data, None, None, None)));
             match ended {
