@@ -37,7 +37,7 @@ ls -la "$(dirname "$library")"
 "/Applications/MaaCPFS.app/Contents/MacOS/MaaCPFS" core "$library"
 # A run without a game: MaaCore starts in the worker, takes the resources, and says that nothing answers there.
 rev="$(curl -sf "$base/$slug/api/config" | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin)["rev"]))')"
-curl -s -X PUT -H 'X-MAA-WebUI: 1' -H 'Content-Type: application/json' -d "{\"rev\": $rev, \"config\": {\"connection\": {\"preset\": \"ADB\", \"address\": \"127.0.0.1:5999\"}}}" "$base/$slug/api/config" > /dev/null
+curl -sf -X POST -H 'X-MAA-WebUI: 1' -H 'Content-Type: application/json' -d "{\"rev\": $rev, \"config\": {\"connection\": {\"preset\": \"ADB\", \"address\": \"127.0.0.1:5999\"}}}" "$base/$slug/api/config" > /dev/null
 post /api/run '{"kind": "queue"}'; echo
 for _ in $(seq 60); do
   sleep 2
