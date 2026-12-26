@@ -110,7 +110,7 @@ enum ConfigAction {
 pub fn main() -> Result<ExitCode> {
     match Cli::parse().command {
         // Without the async runtime: MaaCore has threads of its own.
-        Command::Worker { run_file } => std::process::exit(worker::run(&run_file)),
+        Command::Worker { run_file } => worker::leave(worker::run(&run_file)),
         Command::Core { library } => {
             let library = unsafe { maacpfs_core::Library::load(&library) }?;
             println!("MaaCore {}", crate::server::install::full_version(&library.version(), Some(library.patch())));

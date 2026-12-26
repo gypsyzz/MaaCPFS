@@ -147,6 +147,24 @@ pub fn run(file: &Path) -> i32 {
     code
 }
 
+/// The end of a worker's process, after `run` has done all there is to do. On macOS without C++'s destructors: one of
+/// MaaCore's locks a mutex that is gone by then, and MaaCore ends the process with code 1, so that every run counted as
+/// failed (seen on an Intel Mac, 2026-12-26).
+pub fn leave(code: i32) -> ! {
+    #[cfg(target_os = "macos")]
+    {
+        use std::io::Write as _;
+        let _ = std::io::stdout().flush();
+        // Safety: no thread's work is left to be saved; C's buffered output is written first.
+        unsafe {
+            libc::fflush(std::ptr::null_mut());
+            libc::_exit(code)
+        }
+    }
+    #[cfg(not(target_os = "macos"))]
+    std::process::exit(code)
+}
+
 fn read_run_file(file: &Path) -> Result<RunFile, String> {
     let text = std::fs::read(file).map_err(|error| error.to_string())?;
     let run = serde_json::from_slice(&text).map_err(|error| error.to_string())?;
@@ -197,6 +215,11 @@ fn work(plan: &Plan, shared: &Arc<Shared>, out: &Out) -> Result<i32, Failure> {
         return Err(Failure { code: exit::NOT_LOADED, why: format!("the task {} needs MaaCPFS's patched MaaCore (合成数量, 库存合成); this MaaCore is MAA's own", if task.name.is_empty() { &task.kind } else { &task.name }) });
     }
 
+    if let Connection::Adb { address, .. } = &plan.connection
+        && !adb_address(address)
+    {
+        return Err(Failure { code: exit::NO_CONNECTION, why: format!("the device address {address:?} may hold only letters, digits and . _ - : [ ] %") });
+    }
     if let Connection::Adb { extras: Some(extras), .. } = &plan.connection {
         library.set_connection_extras(&extras.name, &Value::Object(extras.settings.clone()).to_string()).map_err(failure(exit::NO_CONNECTION))?;
     }
@@ -343,13 +366,31 @@ fn set_options(assistant: &Assistant, options: &InstanceOptions, connection: &Co
 
 fn connect(assistant: &Assistant, connection: &Connection) -> maacpfs_core::Result<()> {
     match connection {
-        Connection::Adb { adb_path, address, config, .. } => assistant.connect(adb_path, address, config),
+        Connection::Adb { adb_path, address, config, .. } => assistant.connect(&command_word(adb_path), address, config),
         Connection::PlayCover { address, config } => assistant.connect("", address, config),
         #[cfg(windows)]
         Connection::Window { window, screencap, mouse, keyboard } => unsafe { assistant.attach_window(*window as usize as *mut _, *screencap, *mouse, *keyboard) },
         #[cfg(not(windows))]
         Connection::Window { .. } => Err(maacpfs_core::Error::Refused("the window (only on Windows)".into())),
     }
+}
+
+/// MaaCore puts the adb path and the device address as they are into its adb commands, on Linux and macOS a line for
+/// `sh`. A path with a space needs quoting there: the adb MaaCPFS downloads on a Mac lies under "Application Support".
+#[cfg(unix)]
+fn command_word(path: &str) -> std::borrow::Cow<'_, str> {
+    if !path.is_empty() && path.bytes().all(|byte| byte.is_ascii_alphanumeric() || b"_./-+:@%,=".contains(&byte)) { path.into() } else { format!("'{}'", path.replace('\'', r"'\''")).into() }
+}
+
+/// Windows starts the program itself, without a shell.
+#[cfg(not(unix))]
+fn command_word(path: &str) -> std::borrow::Cow<'_, str> {
+    path.into()
+}
+
+/// An adb serial or `host:port`: one word in any of those commands.
+fn adb_address(address: &str) -> bool {
+    address.chars().all(|letter| letter.is_alphanumeric() || "._-:[]%".contains(letter))
 }
 
 #[cfg(test)]
@@ -360,6 +401,27 @@ mod tests {
 
     fn task(kind: &str, params: Value) -> Task {
         Task { id: "a".into(), kind: kind.into(), name: String::new(), params: params.as_object().cloned().unwrap_or_default() }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_shell_reads_the_adb_path_as_one_word() {
+        assert_eq!(command_word("adb"), "adb");
+        assert_eq!(command_word("/usr/lib/android-sdk/platform-tools/adb"), "/usr/lib/android-sdk/platform-tools/adb");
+        for path in ["/Users/a/Library/Application Support/MaaCPFS/tools/platform-tools/adb", "/home/it's $HOME/(x)/adb", "/srv/模拟器/adb"] {
+            let out = std::process::Command::new("sh").args(["-c", &format!("printf %s {}", command_word(path))]).output().unwrap();
+            assert_eq!(String::from_utf8_lossy(&out.stdout), path);
+        }
+    }
+
+    #[test]
+    fn device_addresses_are_one_word() {
+        for address in ["127.0.0.1:5555", "emulator-5554", "[fe80::1%en0]:5555", "adb-R58M123-abc._adb-tls-connect._tcp", ""] {
+            assert!(adb_address(address), "{address}");
+        }
+        for address in ["127.0.0.1:5555 x", "a;b", "$(x)", "a|b", "a&b", "a>b", "a`b`", "a\nb", "a'b", "a\"b"] {
+            assert!(!adb_address(address), "{address}");
+        }
     }
 
     #[test]
