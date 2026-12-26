@@ -11,7 +11,7 @@ MaaCrossPlatform 是围绕 [MaaCore](https://github.com/MaaAssistantArknights/Ma
 
 ## 截图
 
-选择用户的页面，正在打 1-7 时的一键长草（中文深色、英文浅色），以及手机上打开的页面。
+多用户模式，一键长草（中文/英文，深色/亮色），以及手机上的网页远程。
 
 <p align="center">
   <img src="docs/screenshots/users.webp" width="100%" alt="选择用户的页面">
