@@ -9,6 +9,23 @@ MaaCrossPlatform is a cross-platform program around [MaaCore](https://github.com
 
 **This project is not made by the MAA team and does not work with it.** The use of MaaCore is subject to [MAA's terms](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/dev-v2/terms-of-service.md).
 
+## Screenshots
+
+The user list, 一键长草 during a 1-7 battle (Chinese in dark, English in light), and the page on a phone.
+
+<p align="center">
+  <img src="docs/screenshots/users.webp" width="100%" alt="The user list">
+</p>
+<p align="center">
+  <img src="docs/screenshots/farm-zh-dark.webp" width="100%" alt="一键长草 in Chinese, dark: task list, task settings, log and the battle on screen">
+</p>
+<p align="center">
+  <img src="docs/screenshots/farm-en-light.webp" width="100%" alt="The same page in English, light">
+</p>
+<p align="center">
+  <img src="docs/screenshots/phone-dark.webp" width="32%" alt="The log and the screen on a phone, dark">
+</p>
+
 ## Parts
 
 - **Server**: keeps the settings, timers and log, updates MaaCore, serves the page and its interface.

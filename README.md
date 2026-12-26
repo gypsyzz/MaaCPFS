@@ -9,6 +9,23 @@ MaaCrossPlatform 是围绕 [MaaCore](https://github.com/MaaAssistantArknights/Ma
 
 **本项目不是 MAA 团队的作品，与 MAA 团队没有合作关系。** 使用 MaaCore 须遵守 [MAA 用户协议](https://github.com/MaaAssistantArknights/MaaAssistantArknights/blob/dev-v2/terms-of-service.md)。
 
+## 截图
+
+选择用户的页面，正在打 1-7 时的一键长草（中文深色、英文浅色），以及手机上打开的页面。
+
+<p align="center">
+  <img src="docs/screenshots/users.webp" width="100%" alt="选择用户的页面">
+</p>
+<p align="center">
+  <img src="docs/screenshots/farm-zh-dark.webp" width="100%" alt="一键长草（中文，深色）：任务列表、任务设置、日志和正在进行的作战画面">
+</p>
+<p align="center">
+  <img src="docs/screenshots/farm-en-light.webp" width="100%" alt="一键长草（英文，浅色）">
+</p>
+<p align="center">
+  <img src="docs/screenshots/phone-dark.webp" width="32%" alt="手机上的日志和画面（深色）">
+</p>
+
 ## 结构
 
 - **服务**：保存设置、定时、日志，管理 MaaCore 的更新，提供网页和接口。
