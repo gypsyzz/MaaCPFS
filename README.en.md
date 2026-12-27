@@ -2,7 +2,7 @@
 
 # MaaCrossPlatform
 
-MaaCrossPlatform is a cross-platform program around [MaaCore](https://github.com/MaaAssistantArknights/MaaAssistantArknights): a local server, a desktop app and a web page that other devices can open. The aim is every function of the original MAA on Linux, Windows and macOS. The repository, the program and its files are still named MaaCPFS (`maacpfs`).
+MaaCrossPlatform is a cross-platform program around [MaaCore](https://github.com/MaaAssistantArknights/MaaAssistantArknights): a local server, a desktop app and a web page that other devices can open. The aim is every function of the original MAA on Linux, Windows and macOS.
 
 > [!WARNING]
 > Early development, ~~bugs in surplus~~ [please help us](https://github.com/gypsyzz/MaaCPFS/issues)
@@ -11,13 +11,13 @@ MaaCrossPlatform is a cross-platform program around [MaaCore](https://github.com
 
 ## Screenshots
 
-The user list, 一键长草 during a 1-7 battle (Chinese in dark, English in light), and the page on a phone.
+Multi-user mode, Farming (Chinese / English, dark / light), and the remote web page on a phone.
 
 <p align="center">
   <img src="docs/screenshots/users.webp" width="100%" alt="The user list">
 </p>
 <p align="center">
-  <img src="docs/screenshots/farm-zh-dark.webp" width="100%" alt="一键长草 in Chinese, dark: task list, task settings, log and the battle on screen">
+  <img src="docs/screenshots/farm-zh-dark.webp" width="100%" alt="Farming in Chinese, dark: task list, task settings, log and the battle on screen">
 </p>
 <p align="center">
   <img src="docs/screenshots/farm-en-light.webp" width="100%" alt="The same page in English, light">
