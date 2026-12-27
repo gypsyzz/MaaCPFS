@@ -49,7 +49,7 @@ const SECTIONS: &[(&str, &[&str])] = &[
     ("niuza", &["selected", "selected_battle", "options"]),
     ("updates", &["auto", "interval_hours"]),
     ("container", &["name", "start"]),
-    ("emulator", &["mumu_extras", "mumu_touch", "mumu_path", "mumu_bridge", "mumu_index", "ld_extras", "ld_path", "ld_index", "program", "args", "wait_seconds"]),
+    ("emulator", &["mumu_extras", "mumu_touch", "mumu_path", "mumu_bridge", "mumu_index", "mumu_arm", "ld_extras", "ld_path", "ld_index", "program", "args", "wait_seconds"]),
     ("window", &["screencap", "mouse", "keyboard", "mute", "start", "program", "args", "wait_seconds"]),
     ("playcover", &["screencap"]),
     ("arps", &["power_on", "keep_on", "exit"]),
@@ -95,8 +95,9 @@ pub fn default_config() -> Value {
         // `name`: the device's container (DESIGN 9.2); null: the default of server.json, "": none.
         "container": {"name": null, "start": false},
         // Windows: the screenshot extras of MuMu and LDPlayer (SPEC 5.2), `ld_index` null: from the address; the program
-        // that starts the emulator, its arguments and the longest wait for Android (5.3).
-        "emulator": {"mumu_extras": false, "mumu_touch": false, "mumu_path": "", "mumu_bridge": false, "mumu_index": 0, "ld_extras": false, "ld_path": "", "ld_index": null, "program": "", "args": "", "wait_seconds": 120},
+        // that starts the emulator, its arguments and the longest wait for Android (5.3). `mumu_arm`: the instance of MuMu
+        // on ARM the address was picked from, `{"index", "address"}`; it counts while the connection has that address.
+        "emulator": {"mumu_extras": false, "mumu_touch": false, "mumu_path": "", "mumu_bridge": false, "mumu_index": 0, "mumu_arm": null, "ld_extras": false, "ld_path": "", "ld_index": null, "program": "", "args": "", "wait_seconds": 120},
         // The game's Windows client (preset PC): MaaCore's methods, by default those that work on it (FramePool,
         // AnchoredTouch, SendMessage); the program that opens it, its arguments and the longest wait for its window.
         "window": {"screencap": 2, "mouse": 1024, "keyboard": 2, "mute": false, "start": false, "program": "", "args": "", "wait_seconds": 60},
@@ -211,6 +212,13 @@ pub fn validate_config(config: &Value) -> ApiResult<()> {
     }
     if !doc::whole(&emulator["mumu_index"]).is_some_and(|index| (0..=1023).contains(&index)) {
         return Err(ApiError::invalid("emulator.mumu_index must be an instance number from 0", "emulator.mumu_index"));
+    }
+    if !emulator["mumu_arm"].is_null() {
+        let chosen = doc::object(&emulator["mumu_arm"], "emulator.mumu_arm", Some(&["index", "address"]), &["index", "address"])?;
+        doc::string(&chosen["address"], "emulator.mumu_arm.address")?;
+        if !doc::whole(&chosen["index"]).is_some_and(|index| (0..=1023).contains(&index)) {
+            return Err(ApiError::invalid("emulator.mumu_arm.index must be an instance number from 0", "emulator.mumu_arm.index"));
+        }
     }
     if !emulator["ld_index"].is_null() && !doc::whole(&emulator["ld_index"]).is_some_and(|index| (0..=1023).contains(&index)) {
         return Err(ApiError::invalid("emulator.ld_index must be null (from the address) or an instance number from 0", "emulator.ld_index"));
@@ -760,10 +768,13 @@ mod tests {
         stored["static_options"]["cpu_ocr"] = json!(true);
         stored["connection"]["preset"] = json!("MuMuPro");
         stored.as_object_mut().unwrap().remove("ui");
+        // A setting that came later: the files of before load with its default.
+        stored["emulator"].as_object_mut().unwrap().remove("mumu_arm");
         stored["timers"]["items"].as_array_mut().unwrap().truncate(3);
         let filled = fill_config(&stored);
         validate_config(&filled).unwrap();
         assert_eq!(filled["connection"]["preset"], "ADB");
+        assert!(filled["emulator"].as_object().unwrap().get("mumu_arm").is_some_and(Value::is_null));
         assert_eq!((filled["ui"]["theme"].as_str(), filled["ui"]["shot_interval"].as_i64()), (Some("system"), Some(3)));
         assert_eq!(filled["timers"]["items"].as_array().unwrap().len(), 8);
     }
@@ -775,6 +786,12 @@ mod tests {
         let merged = merge_config(&current, &json!({"ui": {"theme": "dark"}, "niuza": {"options": {"A": null, "C": {"z": 3}}}})).unwrap();
         assert_eq!(merged["ui"], json!({"lang": "zh", "theme": "dark", "hide_closed_stages": true, "shot_interval": 3}));
         assert_eq!(merged["niuza"]["options"], json!({"B": {"y": 2}, "C": {"z": 3}}));
+        // The instance of MuMu on ARM an address was picked from: both or null.
+        let picked = json!({"index": 1, "address": "172.28.1.5:5555"});
+        assert_eq!(merge_config(&current, &json!({"emulator": {"mumu_arm": picked.clone()}})).unwrap()["emulator"]["mumu_arm"], picked);
+        for (bad, field) in [(json!(1), "emulator.mumu_arm"), (json!({"index": -1, "address": ""}), "emulator.mumu_arm.index"), (json!({"index": 1, "address": 5}), "emulator.mumu_arm.address")] {
+            assert_eq!(merge_config(&current, &json!({"emulator": {"mumu_arm": bad}})).unwrap_err().field.as_deref(), Some(field));
+        }
         assert_eq!(merge_config(&current, &json!({"ui": {"theme": "pink"}})).unwrap_err().field.as_deref(), Some("ui.theme"));
         for seconds in [json!(0), json!(61), json!(1.5), json!("3")] {
             assert_eq!(merge_config(&current, &json!({"ui": {"shot_interval": seconds}})).unwrap_err().field.as_deref(), Some("ui.shot_interval"));

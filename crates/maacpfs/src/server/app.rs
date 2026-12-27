@@ -181,8 +181,6 @@ pub struct App {
     pub stage_drops: Arc<stagedrops::StageDrops>,
     /// The desktop user's one Waydroid session.
     pub waydroid: waydroid::Waydroid,
-    /// The number of our patch a run's worker found in a library (SPEC 5.5), until another library is installed.
-    pub core_patch: std::sync::Mutex<Option<(PathBuf, u32)>>,
     /// The Android containers docker lists, shared for 3 s.
     pub containers: tokio::sync::Mutex<Option<(std::time::Instant, container::Listing)>>,
     /// 睡眠 or 关机 that is about to follow a list.
@@ -237,7 +235,6 @@ impl App {
             activity,
             stage_drops,
             waydroid,
-            core_patch: std::sync::Mutex::new(None),
             power: std::sync::Mutex::new(None),
             containers: tokio::sync::Mutex::new(None),
             adding: tokio::sync::Mutex::new(()),
@@ -348,11 +345,7 @@ impl App {
     fn capabilities(&self, profile: &Profile, config: &Value) -> Value {
         let core_patch = match install::installed(&self.data) {
             None => Value::Null,
-            Some(installed) if !installed.patched => json!(0),
-            Some(installed) => match &*self.core_patch.lock().expect("core patch lock") {
-                Some((library, patch)) if *library == installed.library => json!(patch),
-                _ => json!(installed.patch()),
-            },
+            Some(installed) => json!(installed.patch()),
         };
         json!({
             "touch": ["tap", "swipe", "key"],
@@ -1144,6 +1137,7 @@ async fn emulators(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) 
     app.profile(&slug)?;
     let found = tokio::task::spawn_blocking(emulator::running).await.unwrap_or_default();
     let mut listed = Vec::new();
+    let mut taken: Vec<u16> = Vec::new();
     for one in found {
         let ready = match &one.adb {
             // MuMu on ARM names its address itself, and has no usual ones.
@@ -1152,15 +1146,16 @@ async fn emulators(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) 
             Some(adb) => emulator::adb_devices(&device::run(adb, &["devices"]).await.text()).into_iter().filter(|address| emulator::is_emulator_address(address)).collect(),
             None => Vec::new(),
         };
+        let ready = one.emulator.not_of_others(ready, &taken);
         // adb knows an instance only once it was connected: else the usual addresses that something answers on.
-        let ready = if ready.is_empty() { emulator::answering(one.emulator.addresses()).await } else { ready };
-        let ready = one.emulator.own_kind(ready);
+        let ready = if ready.is_empty() { one.emulator.not_of_others(emulator::answering(one.emulator.addresses()).await, &taken) } else { ready };
+        let ready = one.emulator.claim(ready, &mut taken);
         let adb_listed = !ready.is_empty();
         let addresses = if adb_listed { ready } else { one.emulator.addresses().iter().map(|address| (*address).to_owned()).collect() };
         listed.push(json!({
             "name": one.emulator.name(), "config": one.emulator.config(), "program": one.program.to_string_lossy(),
             "adb": one.adb.as_ref().map(|adb| adb.to_string_lossy().into_owned()), "install": one.install().map(|install| install.to_string_lossy().into_owned()),
-            "addresses": addresses, "adb_listed": adb_listed,
+            "addresses": addresses, "adb_listed": adb_listed, "instance": one.instance,
         }));
     }
     Ok(axum::Json(json!({"supported": cfg!(windows), "emulators": listed})).into_response())
@@ -1213,7 +1208,10 @@ async fn connection_test(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<Str
         return Ok(axum::Json(result).into_response());
     }
     let waydroid = container::device_of(&app, &profile, &config) == Some("waydroid");
-    let mut address = device::address_of(&config);
+    let mut address = match device::address_now(&config).await {
+        Ok(address) => address,
+        Err(reason) => return Ok(axum::Json(json!({"ok": false, "steps": [{"name": "connect", "ok": false, "detail": reason}]})).into_response()),
+    };
     let mut first = None;
     if waydroid {
         // Waydroid's own address (DESIGN 9.5); while it is off the test says so and never starts it.
@@ -1267,7 +1265,7 @@ async fn screenshot(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>)
     if let Some(off) = waydroid_off(&app, &profile, &config).await {
         return Err(off); // never started for a screenshot (DESIGN 9.5)
     }
-    let address = device_address(&app, &profile, &config).await;
+    let address = device_address(&app, &profile, &config).await?;
     let shot = profile.shots.lock().await.capture(&config, &address).await;
     let png = match shot {
         Ok(png) => png,
@@ -1339,7 +1337,7 @@ async fn touch(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, byte
     if let Some(off) = waydroid_off(&app, &profile, &config).await {
         return Err(ApiError::new(503, off.message));
     }
-    let address = device_address(&app, &profile, &config).await;
+    let address = device_address(&app, &profile, &config).await?;
     match shots.input(&config, &address, &words).await {
         Ok(()) => Ok(axum::Json(json!({"ok": true})).into_response()),
         Err(error) if error.status == 503 => match failed_note(&app, &profile, &config).await {
@@ -1352,9 +1350,9 @@ async fn touch(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, byte
 
 /// The address the server talks to the device on: the one in the settings as it is; with the preset Waydroid an empty
 /// one means `<IP>:5555` from `waydroid status`.
-async fn device_address(app: &App, profile: &Profile, config: &Value) -> String {
-    let stored = device::address_of(config);
-    if container::device_of(app, profile, config) == Some("waydroid") { app.waydroid.address(&stored).await } else { stored }
+async fn device_address(app: &App, profile: &Profile, config: &Value) -> ApiResult<String> {
+    let address = device::address_now(config).await.map_err(|reason| ApiError::new(503, reason))?;
+    Ok(if container::device_of(app, profile, config) == Some("waydroid") { app.waydroid.address(&address).await } else { address })
 }
 
 /// With the preset Waydroid, the answer of the screenshot and touch input when Waydroid does not run or there is no

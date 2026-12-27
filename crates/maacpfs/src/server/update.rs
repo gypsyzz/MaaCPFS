@@ -259,13 +259,7 @@ impl Updater<'_> {
         let current = installed.as_ref().map(|installed| installed.version.clone());
         let folder = self.data.join("core").join(&version);
         if current.as_deref() == Some(version.as_str()) {
-            // A newer patch is a bonus here: MaaCore is there and works.
-            match self.published(&version, system) {
-                Ok(Some(published)) => self.patched_library(&version, &published)?,
-                Ok(None) => {}
-                Err(Stop::Failed(reason)) => (self.say)(Level::Warn, &format!("whether there is a newer patch could not be checked: {reason}")),
-                Err(stopped) => return Err(stopped),
-            }
+            self.newer_patch(&version, system)?;
             install::set_waiting(self.data, None);
             self.info(&format!("MaaCore {} is the newest", self.installed_version()));
             self.prune(Some(&version), None);
@@ -274,9 +268,7 @@ impl Updater<'_> {
         let published = self.published(&version, system)?;
         if let (Some(installed), None, false) = (installed.as_ref().filter(|installed| installed.patched), &published, vanilla) {
             // Nothing is downloaded for a version that would not be used; the one in use may still get a newer patch.
-            if let Some(published) = self.published(&installed.version, system)? {
-                self.patched_library(&installed.version, &published)?;
-            }
+            self.newer_patch(&installed.version, system)?;
             install::set_waiting(self.data, Some(&version));
             (self.say)(Level::Warn, &format!("MaaCore {version} is out, but MaaCPFS's patch is not ready for it; {} stays in use", self.installed_version()));
             self.prune(Some(&installed.version), None);
@@ -330,6 +322,27 @@ impl Updater<'_> {
         let name = asset["name"].as_str().unwrap_or_default().to_owned();
         let digest = asset_digest(asset).ok_or_else(|| failed(format!("GitHub reports no SHA-256 for {name}; not installed")))?;
         Ok(Some(Published { patch, name, address: asset["browser_download_url"].as_str().unwrap_or_default().to_owned(), digest, size: asset["size"].as_u64().unwrap_or(0) }))
+    }
+
+    /// The newest of our libraries for the version in use. A newer patch is a bonus: MaaCore is there and works, so what
+    /// goes wrong is a warning, and the next update tries again.
+    fn newer_patch(&self, version: &str, system: &str) -> Step<()> {
+        let published = match self.published(version, system) {
+            Ok(Some(published)) => published,
+            Ok(None) => return Ok(()),
+            Err(Stop::Failed(reason)) => {
+                (self.say)(Level::Warn, &format!("whether there is a newer patch could not be checked: {reason}"));
+                return Ok(());
+            }
+            Err(stopped) => return Err(stopped),
+        };
+        match self.patched_library(version, &published) {
+            Err(Stop::Failed(reason)) => {
+                (self.say)(Level::Warn, &format!("the newer patch could not be installed; {} stays in use: {reason}", self.installed_version()));
+                Ok(())
+            }
+            done => done,
+        }
     }
 
     /// Our library beside MAA's, when it is missing or older than the published one.

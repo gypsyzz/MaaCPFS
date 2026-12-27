@@ -112,6 +112,24 @@ impl Emulator {
         if own.is_empty() { other } else { own }
     }
 
+    /// Of the addresses found for 应用宝, those that are its own: it is looked for whenever it is installed, running or
+    /// not, and every adb asks the same server, which lists the other emulators' devices too. `taken`: the adb ports of
+    /// the emulators listed before it. Any other emulator is known to run, and keeps what was found.
+    pub fn not_of_others(self, ready: Vec<String>, taken: &[u16]) -> Vec<String> {
+        if self != Self::Androws {
+            return ready;
+        }
+        ready.into_iter().filter(|address| self.addresses().contains(&address.as_str()) && !local_port(address).is_some_and(|port| taken.contains(&port))).collect()
+    }
+
+    /// What is offered for this emulator of the addresses found for it (`own_kind`), after noting the adb port of every
+    /// one in `taken`: both names of one instance are its own, so that 应用宝 is not offered MuMu's `emulator-5554` as
+    /// its `127.0.0.1:5555`.
+    pub fn claim(self, ready: Vec<String>, taken: &mut Vec<u16>) -> Vec<String> {
+        taken.extend(ready.iter().filter_map(|address| local_port(address)));
+        self.own_kind(ready)
+    }
+
     /// The instance an address stands for, as MAA's GUI works it out; none for BlueStacks, which is stopped by its
     /// window, and for those without a console of their own.
     pub fn index(self, address: &str) -> Option<u32> {
@@ -171,11 +189,15 @@ pub fn mumu_install(program: &Path) -> Option<PathBuf> {
     shell.ancestors().nth(up).map(Path::to_path_buf)
 }
 
-/// The adb address of a running MuMu on ARM: its command line names the instance (`--VmIndex 0`, quotes anywhere), whose
-/// `vms\vm0.madoa\misc\state.json` beside the program's folder has the address. It can change at every start.
-pub fn mumu_arm_address(program: &Path, command_line: &str) -> Option<String> {
+/// The number of a running instance of MuMu on ARM, from its command line (`--VmIndex 0`, quotes anywhere).
+pub fn mumu_arm_index(command_line: &str) -> Option<u32> {
     let words: Vec<&str> = command_line.split(|c: char| c.is_whitespace() || c == '"').filter(|word| !word.is_empty()).collect();
-    let index: u32 = words.windows(2).find(|pair| pair[0] == "--VmIndex")?[1].parse().ok()?;
+    words.windows(2).find(|pair| pair[0] == "--VmIndex")?[1].parse().ok()
+}
+
+/// The adb address of a running instance of MuMu on ARM: `vms\vm0.madoa\misc\state.json` beside the program's folder has
+/// it. It can change at every start.
+pub fn mumu_arm_address(program: &Path, index: u32) -> Option<String> {
     let state = program.parent()?.parent()?.join("vms").join(format!("vm{index}.madoa")).join("misc").join("state.json");
     let state: Value = serde_json::from_slice(&std::fs::read(state).ok()?).ok()?;
     let host: std::net::IpAddr = state["AdbHost"].as_str()?.parse().ok()?;
@@ -183,22 +205,45 @@ pub fn mumu_arm_address(program: &Path, command_line: &str) -> Option<String> {
     (!host.is_unspecified()).then(|| std::net::SocketAddr::new(host, port).to_string())
 }
 
-/// The address to use now: for MuMu on ARM the one of the running instance, as MAA's GUI looks it up before every
-/// connection; the stored one when it is among several, or when none of them can be told.
-fn address_now(stored: &str, running: &[String]) -> String {
-    match running {
-        [only] => only.clone(),
-        _ => stored.to_owned(),
+/// The address to use now for MuMu on ARM. `chosen`: the number of the instance the user picked, `running`: the instances
+/// that name their address. The chosen one is followed to its new address, and no other one is ever used in its place:
+/// two users may have an instance each. Without a number the only running one is taken, as MAA's GUI does, else the
+/// stored address.
+fn address_now(stored: &str, chosen: Option<u32>, running: &[(Option<u32>, String)]) -> Result<String, String> {
+    let Some(number) = chosen else {
+        return Ok(match running {
+            [(_, only)] => only.clone(),
+            _ => stored.to_owned(),
+        });
+    };
+    if let Some((_, address)) = running.iter().find(|(index, _)| *index == Some(number)) {
+        return Ok(address.clone());
     }
+    if running.iter().any(|(_, address)| address == stored) {
+        return Err(format!("instance {number} of MuMu is not running, and another one has its address now"));
+    }
+    Ok(stored.to_owned())
 }
 
-/// The address in the settings; that of MuMu on ARM as it is now.
-pub fn current_address(config: &Value) -> String {
+/// The number of the instance of MuMu on ARM the address was picked from (`emulator.mumu_arm`), as long as the settings
+/// still have that address.
+fn chosen_instance(config: &Value) -> Option<u32> {
+    let chosen = &config["emulator"]["mumu_arm"];
     let stored = config["connection"]["address"].as_str().unwrap_or_default().trim();
-    if Emulator::from_config(adb_config(config)) != Some(Emulator::MuMuArm) {
-        return stored.to_owned();
-    }
-    address_now(stored, &running().into_iter().filter_map(|found| found.address).collect::<Vec<_>>())
+    chosen["index"].as_u64().filter(|_| chosen["address"] == stored).and_then(|index| u32::try_from(index).ok())
+}
+
+/// Whether the device's address has to be looked up each time: MuMu on ARM has another one after a start.
+pub fn moves(config: &Value) -> bool {
+    Emulator::from_config(adb_config(config)) == Some(Emulator::MuMuArm)
+}
+
+/// The address of MuMu on ARM as it is now, or why there is none. Looks through the running processes, so not for an
+/// async thread: `device::address_now` is.
+pub fn current_address(config: &Value) -> Result<String, String> {
+    let stored = config["connection"]["address"].as_str().unwrap_or_default().trim();
+    let running: Vec<_> = running().into_iter().filter_map(|found| Some((found.instance, found.address?))).collect();
+    address_now(stored, chosen_instance(config), &running)
 }
 
 /// A path with `.` and `..` worked out, without asking the file system.
@@ -568,14 +613,17 @@ const BOOT_POLL: std::time::Duration = std::time::Duration::from_secs(3);
 /// with its arguments, and the run waits until Android has booted, at most `wait_seconds`. Stopped runs stop waiting.
 pub async fn prepare(profile: &super::profile::Profile, config: &Value) -> Result<(), super::container::Failure> {
     use super::{container::Failure, container::until, log::Level};
-    // Asked for each time: MuMu on ARM gets its address while it starts.
-    let address = || super::device::address_of(config);
     let Some(adb) = super::device::adb_for(config) else {
         return Err(Failure::Failed("adb not found; set the connection's adb path".into()));
     };
+    // The address is asked for each time: MuMu on ARM gets its own while it starts.
+    let booted = async || match super::device::address_now(config).await {
+        Ok(address) => super::container::booted(&adb, &address).await,
+        Err(_) => false,
+    };
     // One that is being closed after the run before is waited for, then started again.
     let _lock = until(profile, profile.container_lock.lock()).await?;
-    if until(profile, super::container::booted(&adb, &address())).await? {
+    if until(profile, booted()).await? {
         profile.say(Level::Info, "emulator: running and booted");
         return Ok(());
     }
@@ -592,7 +640,7 @@ pub async fn prepare(profile: &super::profile::Profile, config: &Value) -> Resul
     let wait = config["emulator"]["wait_seconds"].as_u64().unwrap_or(120);
     profile.say(Level::Info, &format!("emulator: waiting for Android to boot (at most {wait} s)"));
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(wait);
-    while !until(profile, super::container::booted(&adb, &address())).await? {
+    while !until(profile, booted()).await? {
         if std::time::Instant::now() >= deadline {
             return Err(Failure::Failed(format!("Android did not finish booting within {wait} s")));
         }
@@ -606,7 +654,7 @@ pub async fn prepare(profile: &super::profile::Profile, config: &Value) -> Resul
 /// LDPlayer, Nox, MEmu); BlueStacks and the rest by asking their window to close; else the process that listens on the
 /// address's port is ended, as MAA's GUI does.
 pub async fn stop(config: &Value) -> Result<Option<String>, String> {
-    let address = super::device::address_of(config);
+    let address = super::device::address_now(config).await?;
     if let Some(adb) = super::device::adb_for(config)
         && super::device::is_network_address(&address)
     {
@@ -657,7 +705,8 @@ pub struct Found {
     pub emulator: Emulator,
     pub program: PathBuf,
     pub adb: Option<PathBuf>,
-    /// The address the instance itself names (MuMu on ARM).
+    /// The number of the instance and the address it names itself (MuMu on ARM).
+    pub instance: Option<u32>,
     pub address: Option<String>,
 }
 
@@ -679,13 +728,14 @@ pub fn running() -> Vec<Found> {
     for (pid, name, program) in system::processes() {
         let (Some(emulator), Some(program)) = (Emulator::from_process(&name), program) else { continue };
         let adb = emulator.adb_beside(&program);
-        let address = if emulator == Emulator::MuMuArm { system::command_line(pid).and_then(|line| mumu_arm_address(&program, &line)) } else { None };
-        if !found.iter().any(|other| other.emulator == emulator && other.program == program && other.address == address) {
-            found.push(Found { emulator, program, adb, address });
+        let instance = if emulator == Emulator::MuMuArm { system::command_line(pid).and_then(|line| mumu_arm_index(&line)) } else { None };
+        let address = instance.and_then(|index| mumu_arm_address(&program, index));
+        if !found.iter().any(|other| other.emulator == emulator && other.program == program && other.instance == instance && other.address == address) {
+            found.push(Found { emulator, program, adb, instance, address });
         }
     }
     if let Some(adb) = system::androws_adb() {
-        found.push(Found { emulator: Emulator::Androws, program: adb.clone(), adb: Some(adb), address: None });
+        found.push(Found { emulator: Emulator::Androws, program: adb.clone(), adb: Some(adb), instance: None, address: None });
     }
     found
 }
@@ -1032,7 +1082,7 @@ mod tests {
         std::fs::create_dir_all(&misc).unwrap();
         let address = |state: Value, line: &str| {
             std::fs::write(misc.join("state.json"), state.to_string()).unwrap();
-            mumu_arm_address(&program, line)
+            mumu_arm_index(line).and_then(|index| mumu_arm_address(&program, index))
         };
         let good = json!({"AdbHost": "172.28.1.5", "AdbPort": 5555, "Other": true});
         assert_eq!(address(good.clone(), "\"C:\\MuMu\\nemux-shell-winui.exe\" --VmIndex 2").as_deref(), Some("172.28.1.5:5555"));
@@ -1047,11 +1097,27 @@ mod tests {
 
     #[test]
     fn the_address_of_now() {
-        let list = |addresses: &[&str]| addresses.iter().map(|address| (*address).to_owned()).collect::<Vec<_>>();
-        assert_eq!(address_now("172.28.1.5:5555", &list(&["172.28.9.7:5555"])), "172.28.9.7:5555", "a new one since the last start");
-        assert_eq!(address_now("172.28.1.5:5555", &list(&["172.28.9.7:5555", "172.28.1.5:5555"])), "172.28.1.5:5555");
-        assert_eq!(address_now("172.28.1.5:5555", &[]), "172.28.1.5:5555");
-        assert_eq!(current_address(&json!({"connection": {"preset": "ADB", "config": "General", "address": " 127.0.0.1:5555 "}})), "127.0.0.1:5555");
+        let now = |chosen: Option<u32>, running: &[(u32, &str)]| address_now("172.28.1.5:5555", chosen, &running.iter().map(|(index, address)| (Some(*index), (*address).to_owned())).collect::<Vec<_>>());
+        let is = |address: &str| Ok(address.to_owned());
+        // Typed by hand: as MAA's GUI.
+        assert_eq!(now(None, &[(0, "172.28.9.7:5555")]), is("172.28.9.7:5555"), "a new one since the last start");
+        assert_eq!(now(None, &[(0, "172.28.9.7:5555"), (1, "172.28.1.5:5555")]), is("172.28.1.5:5555"));
+        assert_eq!(now(None, &[]), is("172.28.1.5:5555"));
+        // Picked from the list: that instance and no other, whichever run.
+        assert_eq!(now(Some(1), &[(0, "172.28.1.5:5555"), (1, "172.28.9.7:5555")]), is("172.28.9.7:5555"), "the two have changed places");
+        assert_eq!(now(Some(1), &[(0, "172.28.9.7:5555")]), is("172.28.1.5:5555"), "not another user's");
+        assert!(now(Some(1), &[(0, "172.28.1.5:5555")]).unwrap_err().contains("instance 1 of MuMu is not running"));
+        assert_eq!(now(Some(1), &[]), is("172.28.1.5:5555"));
+    }
+
+    #[test]
+    fn the_chosen_instance_counts_for_its_address_only() {
+        let config = |name: &str, address: &str, chosen: Value| json!({"connection": {"preset": "ADB", "config": name, "address": address}, "emulator": {"mumu_arm": chosen}});
+        let two = json!({"index": 2, "address": "172.28.1.5:5555"});
+        assert_eq!(chosen_instance(&config("MuMuArm", " 172.28.1.5:5555 ", two.clone())), Some(2));
+        assert_eq!(chosen_instance(&config("MuMuArm", "172.28.1.6:5555", two.clone())), None, "another address was typed since");
+        assert_eq!(chosen_instance(&config("MuMuArm", "172.28.1.5:5555", Value::Null)), None);
+        assert!(moves(&config("MuMuArm", "172.28.1.5:5555", two.clone())) && !moves(&config("General", "127.0.0.1:5555", two)));
     }
 
     #[test]
@@ -1148,6 +1214,15 @@ mod tests {
         assert_eq!(Emulator::MuMu.own_kind(ready(&["emulator-5554"])), ["emulator-5554"]);
         assert_eq!(Emulator::LDPlayer.own_kind(ready(&["127.0.0.1:5555", "emulator-5554"])), ["emulator-5554"]);
         assert_eq!(Emulator::Androws.own_kind(ready(&["127.0.0.1:5555", "emulator-5554"])), ["127.0.0.1:5555"]);
+        // 应用宝 is looked for whenever it is installed: what the adb server knows of the others is not offered as its.
+        assert_eq!(Emulator::Androws.not_of_others(ready(&["127.0.0.1:16384", "emulator-5554", "127.0.0.1:5555"]), &[16384]), ["127.0.0.1:5555"]);
+        assert!(Emulator::Androws.not_of_others(ready(&["127.0.0.1:16384", "127.0.0.1:5555"]), &[16384, 5555]).is_empty(), "BlueStacks has it");
+        assert_eq!(Emulator::Nox.not_of_others(ready(&["127.0.0.1:62001"]), &[62001]), ["127.0.0.1:62001"]);
+        // MuMu's first instance listens on 5555 as well (`emulator-5554`): that is not 应用宝 answering.
+        let mut taken = Vec::new();
+        assert_eq!(Emulator::MuMu.claim(ready(&["127.0.0.1:16384", "emulator-5554"]), &mut taken), ["127.0.0.1:16384"]);
+        assert_eq!(taken, [16384, 5555]);
+        assert!(Emulator::Androws.not_of_others(ready(&["127.0.0.1:5555"]), &taken).is_empty());
         let mut config = json!({"connection": {"address": "127.0.0.1:16416"}, "emulator": {"program": "C:\\MuMu\\nx_main\\MuMuNxMain.exe", "args": "", "mumu_bridge": false, "mumu_index": 4}});
         assert_eq!(start_arguments(&config), "-v 1");
         config["emulator"]["mumu_bridge"] = json!(true);

@@ -242,7 +242,14 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, mut start: 
             profile.say(Level::Warn, &warning);
         }
         // MuMu on ARM may have another address than when it was chosen.
-        let address = device::address_of(&config);
+        let address = match device::address_now(&config).await {
+            Ok(address) => address,
+            Err(reason) => {
+                profile.say(Level::Error, &format!("{reason}; MaaCore was not started"));
+                finish(&app, &profile, end).await;
+                return;
+            }
+        };
         if config["connection"]["address"].as_str().unwrap_or_default().trim() != address {
             profile.say(Level::Info, &format!("the emulator's address is now {address}"));
             config["connection"]["address"] = json!(address);
@@ -521,7 +528,6 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
                     {
                         install::note_patch(folder, patch);
                     }
-                    *app.core_patch.lock().expect("core patch lock") = Some((library.clone(), patch));
                 }
                 Some(Event::Appended { id, task_id }) => {
                     context.facts.appended.insert(task_id, id);

@@ -10,11 +10,15 @@ design is in `docs/SPEC.md`, section 9.
 | `patches/maacore.patch` | 49 added lines in `CustomTask.cpp`, `InfrastAbstractTask.cpp` and `DepotImageAnalyzer` |
 | `base` | the MAA release the patch was last written against |
 | `apply.sh` | puts both on an MAA source folder |
+| `may-publish.sh` | whether a library with this patch number may be published |
 
 The crafting runs only for a `Custom` task with `MiniGame@MaterialSynthesis@Begin` whose params carry `maacpfs`. Of the
 other tasks, MAA's own crafting included, only 仓库识别 differs: `files/DepotLabels.cpp` checks where it reads the numbers. The library exports `AsstMaaCPFSPatch()`, the number of
 the patch, which MAA's own library does not have. The number is `PatchNumber` in `files/MaaCPFS.h`: raise it with every change
-that is published, and set it back to 1 when `base` moves to another MAA release.
+that is published, and set it back to 1 when `base` moves to another MAA release. Move `base` before the first library for
+that release is published: the updater takes the highest number of a release, so a library published for it with the old
+number would hide the ones numbered from 1. `may-publish.sh`, which `core.yml` runs before it builds anything to publish,
+refuses that, and a number lower than one already published.
 
 ## Building it on Linux (x86-64)
 

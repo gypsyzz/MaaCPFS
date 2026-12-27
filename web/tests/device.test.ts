@@ -92,6 +92,10 @@ test("a found emulator fills in the connection and its install folder", () => {
   const mumu = {name: "MuMu", config: "MuMuEmulator12", adb: "C:\\MuMu\\nx_main\\adb.exe", install: "C:\\MuMu", addresses: ["127.0.0.1:16384"]};
   assert.deepEqual(emulatorPatch(mumu, "127.0.0.1:16384"), {connection: {preset: "ADB", address: "127.0.0.1:16384", config: "MuMuEmulator12", adb_path: "C:\\MuMu\\nx_main\\adb.exe"}, emulator: {mumu_path: "C:\\MuMu"}});
   assert.deepEqual(emulatorPatch({name: "Nox", config: "Nox", adb: null, install: null}, "127.0.0.1:62001"), {connection: {preset: "ADB", address: "127.0.0.1:62001", config: "Nox"}});
+  // MuMu on ARM: the number of the instance goes along, as its address changes.
+  const arm = {name: "MuMu (ARM)", config: "MuMuArm", adb: null, install: null, instance: 0};
+  assert.deepEqual(emulatorPatch(arm, "172.28.1.5:5555"), {connection: {preset: "ADB", address: "172.28.1.5:5555", config: "MuMuArm"}, emulator: {mumu_arm: {index: 0, address: "172.28.1.5:5555"}}});
+  assert.deepEqual(emulatorPatch({...arm, instance: null}, "172.28.1.5:5555").emulator, {mumu_arm: null});
 });
 
 test("the presets per system: Waydroid on Linux, the game's Windows client on Windows", () => {

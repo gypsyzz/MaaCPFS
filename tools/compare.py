@@ -335,7 +335,8 @@ def main() -> int:
         for method, path, body in bodies:
             answers = []
             for (base, prefix), doc in zip(zip(bases, prefixes, strict=True), config, strict=True):
-                status, answer = call(base, method, prefix + path, body(doc.get("rev")))
+                # MaaCPFS saves with POST only (SPEC 4.3); maa-webui's own way is PUT.
+                status, answer = call(base, "POST" if base == bases[1] else method, prefix + path, body(doc.get("rev")))
                 answers.append((status, normal(answer, roots)))
                 if status == 200 and path == "/api/config":
                     doc["rev"] = answer["rev"]

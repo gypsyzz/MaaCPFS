@@ -261,6 +261,7 @@ export const RULES: [string, string][] = [
   ["no user unit ({why}); starting it as a process of this server, its output in {file}", "无法使用用户服务（{why}），改为由本程序启动，输出在 {file}"],
   ["cannot start {program}: {why}", "未能成功启动 {program}: {why}"],
   ["adb not found; set the connection's adb path", "找不到 ADB，请在连接设置中填写 ADB 路径"],
+  ["the device address {address} may hold only letters, digits and . _ - : [ ] %", "设备地址 {address} 只能包含字母、数字和 . _ - : [ ] %"],
   ["no container is chosen", "没有选择容器"],
   ["{device:line}: left on, a timer's run is waiting", "{device}: 有定时任务在等待，保持运行"],
   ["left on, a timer's run is waiting", "有定时任务在等待，保持运行"],
@@ -277,6 +278,7 @@ export const RULES: [string, string][] = [
   ["no window or process on port {port} found", "找不到它的窗口或端口 {port} 上的进程"],
   ["{address} is not an address of this machine", "{address} 不是本机的地址"],
   ["the emulator's address is now {address}", "模拟器现在的地址是 {address}"],
+  ["instance {n} of MuMu is not running, and another one has its address now", "MuMu 的 {n} 号模拟器没有运行，它的地址现在属于另一个模拟器"],
   ["运行前启动容器 is off, so a run does not start it again; start it by hand or switch that on under Settings → Container", "｢运行前启动容器｣ 没有勾选，下次运行不会自动启动它；请手动启动，或在 ｢设置 - 容器｣ 中勾选"],
   ["the container setting was changed; now {what}", "容器设置已更改"],
 
@@ -309,6 +311,7 @@ export const RULES: [string, string][] = [
   ["MaaCore {version} is installed", "MaaCore {version} 已安装"],
   ["MaaCPFS's library {version} is in place (SHA-256 checked)", "MaaCPFS 的补丁库 {version} 已安装（SHA-256 已核对）"],
   ["whether there is a newer patch could not be checked: {why}", "无法检查是否有新的补丁: {why}"],
+  ["the newer patch could not be installed; {current} stays in use: {why}", "新的补丁未能安装，继续使用 {current}: {why}"],
   ["the patched MaaCore of this version is missing; 库存合成 and the crafting of 牛杂 are not available", "当前是 MAA 原版 MaaCore，没有 MaaCPFS 的补丁: 库存合成和牛杂中的合成不可用；补丁适配后会自动安装"],
   ["MaaCore is not installed; runs cannot start until an update installs it", "MaaCore 尚未安装，更新后才能开始任务"],
   ["{what:line}: done", "{what}: 完成"],

@@ -151,12 +151,14 @@ export function extrasKind(system, config) {
 }
 
 // One emulator of GET /api/emulators, with the address chosen, as a config patch: the preset, the address, its own adb,
-// its config, and the install folder its extras ask for.
+// its config, and the install folder its extras ask for. MuMu on ARM has another address after each start: the number of
+// its instance goes with the address, so that the server follows that instance and not another user's.
 export function emulatorPatch(found, address) {
   const connection: Record<string, string> = {preset: "ADB", address, config: found.config};
   if (found.adb) connection.adb_path = found.adb;
-  const patch: Record<string, Record<string, string>> = {connection};
+  const patch: Record<string, Record<string, unknown>> = {connection};
   if (found.install && found.config === "MuMuEmulator12") patch.emulator = {mumu_path: found.install};
   if (found.install && found.config === "LDPlayer") patch.emulator = {ld_path: found.install};
+  if (found.config === "MuMuArm") patch.emulator = {mumu_arm: typeof found.instance === "number" ? {index: found.instance, address} : null};
   return patch;
 }

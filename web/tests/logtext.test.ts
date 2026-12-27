@@ -39,6 +39,8 @@ test("the device and the timers around it", () => {
     "emulator: not answering; starting C:\\MuMu\\nx_main\\MuMuNxMain.exe -v 0": "模拟器: 没有响应，正在尝试启动模拟器: C:\\MuMu\\nx_main\\MuMuNxMain.exe -v 0",
     "emulator: Android did not finish booting within 120 s; MaaCore was not started": "模拟器: Android 在 120 秒内没有启动完成；MaaCore 没有启动",
     "emulator: stopping it now (完成后: 退出 模拟器)": "模拟器: 正在关闭（完成后: 退出 模拟器）",
+    "instance 1 of MuMu is not running, and another one has its address now; MaaCore was not started": "MuMu 的 1 号模拟器没有运行，它的地址现在属于另一个模拟器；MaaCore 没有启动",
+    "the newer patch could not be installed; v6.23.5-patch3 stays in use: MaaCore-v6.23.5-patch4-maacpfs-win-x64.gz: HTTP 503": "新的补丁未能安装，继续使用 v6.23.5-patch3: MaaCore-v6.23.5-patch4-maacpfs-win-x64.gz: HTTP 503",
     "script before the run: started": "开始前脚本: 开始执行",
     "script after the run: ended with code 3: no such file": "结束后脚本: 执行结束，返回代码 3: no such file",
     "the run has reached its time limit (240 min), stopping": "已达到运行时长上限（240 分钟），停止任务",

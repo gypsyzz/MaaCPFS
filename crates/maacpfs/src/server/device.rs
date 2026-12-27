@@ -171,9 +171,19 @@ pub fn adb_for(config: &Value) -> Option<std::path::PathBuf> {
     }
 }
 
-/// The address in the settings, as it is; that of MuMu on ARM as its running instance has it now.
+/// The address in the settings, as it is.
 pub fn address_of(config: &Value) -> String {
-    super::emulator::current_address(config)
+    config["connection"]["address"].as_str().unwrap_or_default().trim().to_owned()
+}
+
+/// The address to connect to: the one in the settings; that of MuMu on ARM as its instance has it now, or why there is
+/// none. That one is looked up off the async threads: it goes through the running processes.
+pub async fn address_now(config: &Value) -> Result<String, String> {
+    if !super::emulator::moves(config) {
+        return Ok(address_of(config));
+    }
+    let config = config.clone();
+    tokio::task::spawn_blocking(move || super::emulator::current_address(&config)).await.unwrap_or_else(|error| Err(format!("the emulator's address could not be looked up: {error}")))
 }
 
 /// adb found, then `adb connect` (network addresses), the device's state, `sys.boot_completed`; stops at the first
