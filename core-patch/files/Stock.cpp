@@ -27,8 +27,8 @@
 //     morale ends the plan as planned; a page that is not recognised (twice in a row) ends it as failed; Stop ends it;
 //   - with bonus_only an item is crafted only while its page shows a byproduct bonus for the stationed operator
 //     (Craft.cpp). When it shows none with MaaCore's choice for the item either, the item ends, and the other items of
-//     its group (gold and purple, which are all 精英材料, or 技巧概要) are not tried in this run: the skills apply to a
-//     whole group, but for the few that apply to one material alone;
+//     its group (精英材料: gold, purple and elite; or 技巧概要) are not tried in this run: the skills apply to a whole
+//     group, but for the few that apply to one material alone;
 //   - after the workshop's items (any end but Stop; not when none was below its target, not in dry mode) the operator
 //     is taken out of the workshop whatever their morale (vacate_workshop): the game's 干员休整, which the base shift
 //     presses, moves only operators who are not in a work facility. It never changes the plan's result;
@@ -52,6 +52,19 @@ constexpr int ReturnTaps = 3;
 const std::string CatalystId = "32001";
 // Looks at the depot's list in a row that show nothing further before it counts as its end.
 constexpr int DepotEndLooks = 3;
+// The way into the depot is MaaCore's own chain (DepotBegin). Looks for each of its steps: MaaCore's depot task has 20,
+// and a step runner made from this plugin would have the plugin's 0, so a page that takes a moment to show ended the
+// way in. And tries of the whole chain: its step that taps the depot's entry taps again when its next look still shows
+// the main screen, and on a slow device the depot has opened by then, so the second tap hits the depot's 保险库 button,
+// which lies where the entry was, and opens that page (seen on a device, 2026-12-28: the scan read that page, found
+// nothing, and nothing was crafted). Run again, the chain gets back by itself: the page's back button is among its
+// first steps (checked on a device from that page).
+constexpr int DepotEnterRetries = 10;
+constexpr int DepotEnterTries = 3;
+// Scans in a run. One that read nothing was not looking at the depot's list; the game goes back to the main screen
+// first, so that the way in starts anew and the list at its beginning, and the depot is scanned once more.
+constexpr int DepotScanTries = 2;
+constexpr int DepotLeaveTaps = 4;
 
 const std::string TaskRecipePage = "MaaCPFSStockRecipePage";
 const std::string TaskWorkshopFlag = "MaaCPFSStockWorkshopFlag";
@@ -169,7 +182,7 @@ private:
 
 const std::string* category_task(const std::string& kind)
 {
-    if (kind == "gold" || kind == "purple") {
+    if (kind == "gold" || kind == "purple" || kind == "elite") {
         return &TaskCategoryElite;
     }
     if (kind == "skill") {
@@ -219,20 +232,39 @@ bool asst::maacpfs::CraftPlugin::run_stock()
 
 std::optional<asst::maacpfs::CraftPlugin::Stock> asst::maacpfs::CraftPlugin::scan_depot()
 {
-    ProcessTask enter(*this, { "DepotBegin" });
-    enter.set_ignore_error(true);
-    enter.run();
-    if (need_exit()) {
-        return std::nullopt;
+    for (int round = 1; round <= DepotScanTries; ++round) {
+        bool entered = false;
+        for (int attempt = 1; attempt <= DepotEnterTries && !entered; ++attempt) {
+            ProcessTask enter(*this, { "DepotBegin" });
+            enter.set_retry_times(DepotEnterRetries);
+            enter.set_ignore_error(true);
+            entered = enter.run();
+            if (need_exit()) {
+                return std::nullopt;
+            }
+            if (!entered && attempt < DepotEnterTries) {
+                say("WARN", "the depot's page did not show; trying again");
+            }
+        }
+        if (!entered) {
+            // The scan decides, as before: MaaCore's own depot task scans whatever the way in ended on.
+            say("WARN", "the depot's page did not show in " + std::to_string(DepotEnterTries) + " tries");
+        }
+        DepotScan scan(m_callback, m_inst, m_task_chain);
+        scan.set_task_id(m_task_id);
+        scan.set_retry_times(0);
+        if (scan.run() && !need_exit()) {
+            m_unread = scan.unread();
+            return scan.stock();
+        }
+        if (need_exit() || round == DepotScanTries) {
+            break;
+        }
+        say("WARN", "the depot scan read nothing; back to the main screen and once more");
+        for (int tap = 0; tap < DepotLeaveTaps && !need_exit() && run_task(TaskBack, 0); ++tap) {
+        }
     }
-    DepotScan scan(m_callback, m_inst, m_task_chain);
-    scan.set_task_id(m_task_id);
-    scan.set_retry_times(0);
-    if (!scan.run() || need_exit()) {
-        return std::nullopt;
-    }
-    m_unread = scan.unread();
-    return scan.stock();
+    return std::nullopt;
 }
 
 bool asst::maacpfs::CraftPlugin::unread(const std::string& id) const
@@ -401,7 +433,7 @@ asst::maacpfs::CraftPlugin::PlanEnd
 {
     int failures = 0;
     bool from_scratch = false;
-    // bonus_only: the groups for which no operator with a byproduct bonus is left (技巧概要; gold and purple).
+    // bonus_only: the groups for which no operator with a byproduct bonus is left (技巧概要; 精英材料).
     bool skill_spent = false;
     bool elite_spent = false;
     for (const Want& want : m_settings.wants) {
@@ -452,7 +484,7 @@ asst::maacpfs::CraftPlugin::PlanEnd
                 say("INFO", label + ": " + made + "; " + reason + "; the other 技巧概要 items are not tried");
             }
             else {
-                say("INFO", label + ": " + made + "; " + reason + "; the other gold and purple items are not tried");
+                say("INFO", label + ": " + made + "; " + reason + "; the other 精英材料 items are not tried");
             }
             continue;
         }
@@ -640,7 +672,7 @@ asst::maacpfs::CraftPlugin::Open
         why = "its recipe page did not open";
         return need_exit() ? Open::Stopped : Open::Failed;
     }
-    const auto id = recognize_material();
+    const auto id = recognize_material(item.id);
     if (!id) {
         why = "the opened recipe was not recognised";
         return need_exit() ? Open::Stopped : Open::Failed;

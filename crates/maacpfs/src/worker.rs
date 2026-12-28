@@ -318,16 +318,30 @@ fn needs_patch(task: &Task) -> bool {
 /// The first number of our patch that knows `bonus_only` of 库存合成 (仅在有对应加成干员时加工).
 pub const BONUS_ONLY_SINCE: u32 = 4;
 
-/// The task as the loaded library takes it: a library of our patch from before `bonus_only` refuses a task with that
+/// The first number of our patch that knows the kind `elite` of 库存合成's items (a 精英材料 below purple, which only
+/// 自定义材料 asks for).
+pub const ELITE_KIND_SINCE: u32 = 4;
+
+/// The task as the loaded library takes it. A library of our patch from before `bonus_only` refuses a task with that
 /// key, and with it the whole run, so the key is left out for it and 库存合成 crafts as it did (the server's log says
-/// so). Everything else goes as it is.
+/// so). One from before the kind `elite` refuses that name; it knows the items of the workshop's 精英材料 list as `gold`
+/// and `purple`, which it treats alike, so `elite` goes to it as `purple` and the item is found and crafted the same.
+/// Everything else goes as it is.
 fn for_patch(task: &Task, patch: u32) -> Task {
     let mut task = task.clone();
-    if patch < BONUS_ONLY_SINCE
-        && needs_patch(&task)
+    if needs_patch(&task)
         && let Some(stock) = task.params.get_mut("maacpfs").and_then(|ours| ours.get_mut("stock")).and_then(Value::as_object_mut)
     {
-        stock.remove("bonus_only");
+        if patch < BONUS_ONLY_SINCE {
+            stock.remove("bonus_only");
+        }
+        if patch < ELITE_KIND_SINCE {
+            for item in stock.get_mut("items").and_then(Value::as_object_mut).into_iter().flat_map(|items| items.values_mut()) {
+                if item["kind"] == "elite" {
+                    item["kind"] = Value::from("purple");
+                }
+            }
+        }
     }
     task
 }
@@ -437,6 +451,22 @@ mod tests {
         let own = task("Fight", json!({"stage": "1-7", "bonus_only": true}));
         for other in [&count, &own] {
             assert_eq!(for_patch(other, 3).params, other.params);
+        }
+    }
+
+    /// A 精英材料 below purple (自定义材料) has the kind `elite`, which a library before patch 4 refuses: it gets the
+    /// name it has for the items of that list.
+    #[test]
+    fn a_library_from_before_the_kind_elite_gets_a_name_it_knows() {
+        let items = |lower: &str| json!({"30013": {"kind": lower, "recipe": {"30012": 5}}, "30012": {"kind": "other"}, "30014": {"kind": "purple", "recipe": {"30013": 4}}, "3303": {"kind": "skill"}});
+        let stock = task("Custom", json!({"task_names": ["MiniGame@MaterialSynthesis@Begin"], "maacpfs": {"stock": {"items": items("elite"), "wants": [{"id": "30013", "target": 5}]}}}));
+        for patch in [1, 3] {
+            let sent = for_patch(&stock, patch);
+            assert_eq!(sent.params["maacpfs"]["stock"]["items"], items("purple"), "patch {patch}");
+            assert_eq!(sent.params["maacpfs"]["stock"]["wants"], stock.params["maacpfs"]["stock"]["wants"]);
+        }
+        for patch in [ELITE_KIND_SINCE, 9] {
+            assert_eq!(for_patch(&stock, patch).params, stock.params, "patch {patch}");
         }
     }
 

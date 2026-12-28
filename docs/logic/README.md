@@ -38,9 +38,16 @@ ones that say something else now, or are new.
 **2026-12-28**
 
 - 理智作战's stage rows: a chip stage shows only the stock of what it drops (B32).
+- 库存合成's way into the depot is tried up to three times, and each step of it waits for its page: one slow moment
+  of the device no longer ends the task with nothing crafted (K7). A scan that read nothing is done once more (K8),
+  the recipe on the page is looked at up to three times (K12), and an ingredient that has run out without a label
+  ends its item as short of ingredients (K13).
 - 库存合成: 仅在有对应加成干员时加工, a new box that is on unless it is switched off: nothing is crafted while the game's
   page shows no byproduct bonus for the stationed operator (K35 to K37, with K1, K15, K16, K22 and P37). Its own depot
   scan is stored as the stock (K7, K24, B28).
+- 库存合成: 自定义材料, a box with a line of entries `item@number` separated by `;` (`D32钢@20;RMA70-24@5`). Any item
+  the workshop crafts can be named, the green and blue materials too; they are crafted last, in the order typed (K38
+  to K40, with K1, K4, K6, K36 and P37).
 - 干员识别: a finished scan that found fewer operators than the result before is not taken (B25, B26).
 - 限制单次运行时长 ends with the list's tasks: the script after the run and 完成后 are no longer cut short by it (D27).
 - A worker that is ended by force has no exit code on any system, so 完成后 does not follow it on Windows either (R37).

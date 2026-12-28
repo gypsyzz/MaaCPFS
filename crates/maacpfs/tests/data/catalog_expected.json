@@ -5624,8 +5624,8 @@
     "addable": true,
     "weekly_schedule": true,
     "help": {
-     "zh": "先识别仓库，再在加工站合成；缺少的下级材料顺带合成。金色先做（会用掉紫色），卷3先于卷2。没有满心情的加工站干员时停止。",
-     "en": "Scans the depot first, then crafts in the workshop; missing ingredients are crafted on the way. Gold goes first (it uses up purple), Skill Summary 3 before 2. Stops when no workshop operator with full morale is left."
+     "zh": "先识别仓库，再在加工站合成；缺少的下级材料顺带合成。金色先做（会用掉紫色），卷3先于卷2，自定义材料最后。没有满心情的加工站干员时停止。",
+     "en": "Scans the depot first, then crafts in the workshop; missing ingredients are crafted on the way. Gold goes first (it uses up purple), Skill Summary 3 before 2, custom items last. Stops when no workshop operator with full morale is left."
     },
     "defaults": {
      "gold": false,
@@ -5638,6 +5638,8 @@
      "skill2_target": 10,
      "dual_chip": false,
      "dual_chip_target": 4,
+     "custom": false,
+     "custom_items": "",
      "bonus_only": true
     },
     "fields": [
@@ -5802,6 +5804,38 @@
       "beside": "dual_chip"
      },
      {
+      "key": "custom",
+      "kind": "bool",
+      "label": {
+       "zh": "自定义材料",
+       "en": "Custom items"
+      },
+      "tab": "general",
+      "default": false
+     },
+     {
+      "key": "custom_items",
+      "kind": "string",
+      "label": {
+       "zh": "材料@数量",
+       "en": "Item@number"
+      },
+      "help": {
+       "zh": "每项写成“材料@目标数量”，用分号 ; 分隔，例如 D32钢@20;RMA70-24@5。材料填写客户端语言的名称或材料编号，也可以是没有勾选项的绿色、蓝色精英材料。\n这些材料按填写顺序排在最后合成，被它们用掉的材料不会再补回；同时属于上方已勾选项的材料以这里的数量为准，也排在最后。双芯片与其他双芯片一起在制造站制作。",
+       "en": "Each entry is \"item@target\", separated by semicolons, e.g. D32 Steel@20;RMA70-24@5. The item is its name in the client's language or its number; green and blue elite materials, which no box holds, can be named too.\nThese are crafted last, in the order typed, and what they use up is not refilled. An item that also belongs to a ticked box above takes its target from here and is crafted last too. Dual chips are made with the other dual chips, in a factory."
+      },
+      "placeholder": {
+       "zh": "D32钢@20;固源岩组@50",
+       "en": "D32 Steel@20;Orirock Cluster@50"
+      },
+      "tab": "general",
+      "default": "",
+      "show_if": {
+       "key": "custom",
+       "eq": true
+      }
+     },
+     {
       "key": "bonus_only",
       "kind": "bool",
       "label": {
@@ -5809,8 +5843,8 @@
        "en": "Craft only with an operator whose bonus applies"
       },
       "help": {
-       "zh": "加工站页面对当前材料没有显示绿色的副产品加成（进驻干员的技能对它无效）时，换一名干员；仍然没有加成，就跳过这种材料，同类的其余材料（金色和紫色，或技巧概要）本次也不再尝试。关闭后，只要有满心情的干员就加工。双芯片在制造站制作，不受影响。",
-       "en": "When the workshop page shows no green byproduct bonus for an item (the stationed operator's skill does not apply to it), another operator is chosen once. With still no bonus the item is skipped, and the other items of its group (gold and purple, or Skill Summaries) are not tried in this run. Off: crafts with any operator who has full morale. Dual chips are made in a factory and are not affected."
+       "zh": "加工站页面对当前材料没有显示绿色的副产品加成（进驻干员的技能对它无效）时，换一名干员；仍然没有加成，就跳过这种材料，同类的其余材料（精英材料，或技巧概要）本次也不再尝试。关闭后，只要有满心情的干员就加工。双芯片在制造站制作，不受影响。",
+       "en": "When the workshop page shows no green byproduct bonus for an item (the stationed operator's skill does not apply to it), another operator is chosen once. With still no bonus the item is skipped, and the other items of its group (elite materials, or Skill Summaries) are not tried in this run. Off: crafts with any operator who has full morale. Dual chips are made in a factory and are not affected."
       },
       "tab": "general",
       "default": true
@@ -8478,6 +8512,8 @@
    "skill2_target": 10,
    "dual_chip": false,
    "dual_chip_target": 4,
+   "custom": false,
+   "custom_items": "",
    "bonus_only": true
   },
   "StrongholdProtocol": {

@@ -89,6 +89,7 @@ private:
         Unreadable, // after + the number on the page could not be read back, nor confirmed back at one
         Overload,   // 超负荷加工 still showed with one unit selected right before 加工
         NoBonus,    // bonus_only: the page shows no byproduct bonus, also with the operator MaaCore chose for the recipe
+        RunOut,     // 加工份数 reads 0: an ingredient has run out and the page offers nothing for it
     };
 
     // The page read at a number of 1, before the last overload look of a unit: valid for that unit only.
@@ -193,6 +194,7 @@ private:
     Result select_operator(const std::string& material_id, int material_rarity, bool operator_missing);
     bool return_to_workshop();
     bool bonus_shown();
+    bool no_unit_possible();
     void read_unit(Frame& frame);
     void reading_failed();
     bool read_value(const std::string& task_name, int& value);
@@ -210,7 +212,7 @@ private:
     bool run_task(const std::string& task_name, int retry_times = 3);
     bool detect_task(const std::string& task_name);
     std::optional<int> read_number(const std::string& task_name);
-    std::optional<std::string> recognize_material();
+    std::optional<std::string> recognize_material(const std::string& expected = {});
 
     // 库存合成 (Stock.cpp)
     bool run_stock();

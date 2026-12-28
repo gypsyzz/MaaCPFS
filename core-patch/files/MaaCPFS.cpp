@@ -22,12 +22,14 @@ uint32_t ASSTAPI AsstMaaCPFSPatch()
 // refuses the task, never guessed.
 //   {"count": N}                    合成数量: N units of the opened material, 1 to 999
 //   {"stock": {                     库存合成
-//       "items": {"<id>": {"kind": "gold" | "purple" | "skill" | "dualchip" | "other",
+//       "items": {"<id>": {"kind": "gold" | "purple" | "elite" | "skill" | "dualchip" | "other",
 //                          "recipe": {"<ingredient id>": <amount>, ...}}, ...},
 //                                   every item the wants reach through recipes; up to 4 ingredients of 1 to 99, each an
-//                                   item too; a dualchip's recipe is its 芯片组 and 芯片助剂 (32001)
+//                                   item too; a dualchip's recipe is its 芯片组 and 芯片助剂 (32001). gold, purple and
+//                                   elite (a 精英材料 below purple, since patch 4; a library before it refuses the
+//                                   name) are all found in the workshop's 精英材料 list and treated alike
 //       "wants": [{"id": "<id>", "target": <1 to 9999>}, ...],
-//                                   in the order to craft; gold, purple, skill or dualchip, each once
+//                                   in the order to craft; gold, purple, elite, skill or dualchip, each once
 //       "bonus_only": false,        optional: a unit is crafted only while the recipe page shows a byproduct bonus
 //                                   for the stationed operator (since patch 4; a library before it refuses the key)
 //       "dry": false,               optional, for checks on a device: opened and recognised, nothing crafted
@@ -100,7 +102,7 @@ std::optional<asst::maacpfs::CraftSettings> read_stock(const json::value& value,
         problem = "stock.items has no items or too many";
         return std::nullopt;
     }
-    static const std::set<std::string> Kinds { "gold", "purple", "skill", "dualchip", "other" };
+    static const std::set<std::string> Kinds { "gold", "purple", "elite", "skill", "dualchip", "other" };
     for (const auto& [id, item_value] : items) {
         const std::string where = "stock.items." + id;
         if (!is_id(id) || !item_value.is_object()) {
@@ -114,7 +116,7 @@ std::optional<asst::maacpfs::CraftSettings> read_stock(const json::value& value,
         PlanItem planned;
         planned.id = id;
         if (!item.contains("kind") || !item.at("kind").is_string() || !Kinds.contains(item.at("kind").as_string())) {
-            problem = where + ".kind is not one of gold, purple, skill, dualchip, other";
+            problem = where + ".kind is not one of gold, purple, elite, skill, dualchip, other";
             return std::nullopt;
         }
         planned.kind = item.at("kind").as_string();
@@ -169,8 +171,8 @@ std::optional<asst::maacpfs::CraftSettings> read_stock(const json::value& value,
             return planned.id == id;
         });
         if (item == settings.items.end() || item->kind == "other" || !target || !wanted.insert(id).second) {
-            problem = "the want " + id + " is not a gold, purple, skill or dualchip item of the plan, once, with a "
-                                         "target of 1 to 9999";
+            problem = "the want " + id + " is not a gold, purple, elite, skill or dualchip item of the plan, once, "
+                                         "with a target of 1 to 9999";
             return std::nullopt;
         }
         settings.wants.push_back({ id, *target });

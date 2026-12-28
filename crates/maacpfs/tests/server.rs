@@ -826,6 +826,52 @@ fn stock_crafting_needs_the_patch() {
     assert_eq!((none.status, none.body["field"].clone()), (400, json!("params.gold")));
 }
 
+/// 自定义材料 of 库存合成: the typed items (`item@number`, `;` between them) reach MaaCore last, in the order typed,
+/// each with its target; a 精英材料 below purple goes as the kind `elite`; what the line cannot name is said in the log.
+#[test]
+fn custom_items_of_stock_crafting_reach_maacore_last() {
+    let server = start();
+    let slug = server.add("张三");
+    server.install_fake();
+    let items = json!({
+        "3303": {"name": "技巧概要·卷3", "rarity": 3, "formula": {"3302": 3}},
+        "3302": {"name": "技巧概要·卷2", "rarity": 2, "formula": {"3301": 3}},
+        "3301": {"name": "技巧概要·卷1", "rarity": 1},
+        "30013": {"name": "固源岩组", "rarity": 2, "formula": {"30012": 5}},
+        "30012": {"name": "固源岩", "rarity": 1, "formula": {"30011": 3}},
+        "30011": {"name": "源岩", "rarity": 0},
+    });
+    std::fs::write(server.data.path().join("core/v0/resource/item_index.json"), items.to_string()).unwrap();
+    std::fs::copy(common::fake_core(), server.data.path().join("core/v0").join(maacpfs::server::install::patched_file())).unwrap();
+    let line = "固源岩组@30；固源岩@50; 技巧概要卷2 @ 4;D33钢@5;源岩@9;固源岩组;固源岩-7";
+    let params = json!({"skill3": true, "skill3_target": 7, "skill2": true, "skill2_target": 9, "custom": true, "custom_items": line});
+    let list = server.set_list(&slug, json!([{"type": "StockCraft", "params": params}, {"type": "StockCraft", "name": "错字", "params": {"custom": true, "custom_items": "D33钢@5"}}, {"type": "StockCraft", "name": "空", "params": {"custom": true}}]));
+    assert_eq!(list["tasks"][0]["params"]["custom_items"], line, "kept as typed");
+
+    let started = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": list["tasks"][0]["id"]}));
+    assert_eq!(started.status, 200, "{}", started.body);
+    assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0, "{:?}", server.log_texts(&slug));
+    let calls = std::fs::read_to_string(server.data.path().join(format!("profiles/{slug}/state/calls.log"))).unwrap();
+    let appended = calls.lines().rev().find(|line| line.contains("MiniGame@MaterialSynthesis@Begin")).expect("the crafting task was appended");
+    // 卷2 is typed too: it leaves its box's turn and takes the typed target.
+    assert!(appended.contains(r#""wants":[{"id":"3303","target":7},{"id":"30013","target":30},{"id":"30012","target":50},{"id":"3302","target":4}]"#), "{appended}");
+    assert!(appended.contains(r#""30013":{"kind":"elite","recipe":{"30012":5}}"#) && appended.contains(r#""30011":{"kind":"other"}"#), "{appended}");
+    let texts = server.log_texts(&slug);
+    let said = |line: &str| assert!(texts.contains(&format!("warn 库存合成 (库存合成): 自定义材料: {line}; left out")), "{line}: {texts:?}");
+    said("\"D33钢\" is not an item the resource names (a name in the client's language, or the item's number)");
+    said("源岩 [30011] is not made in the workshop or as a dual chip");
+    said("固源岩组 [30013] has no target after it (as in 固源岩组@10)");
+    said("\"固源岩-7\" is not written as item@number (as in D32钢@20, with a target from 1 to 9999)");
+
+    // A line of which nothing can be crafted, alone: a single run is refused with the reason.
+    let typo = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": list["tasks"][1]["id"]}));
+    assert_eq!(typo.status, 400, "{}", typo.body);
+    assert!(typo.body["error"].as_str().unwrap().starts_with("库存合成 (错字): 自定义材料: \"D33钢\" is not an item the resource names"), "{}", typo.body);
+    // The box ticked and nothing typed: refused at the line.
+    let empty = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": list["tasks"][2]["id"]}));
+    assert_eq!((empty.status, empty.body["field"].clone(), empty.body["error"].clone()), (400, json!("params.custom_items"), json!("库存合成 (空): 自定义材料: no item is typed; left out")), "{}", empty.body);
+}
+
 #[test]
 fn callbacks_feed_the_depot_and_the_base_plan() {
     let server = start();

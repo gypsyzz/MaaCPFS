@@ -1,9 +1,11 @@
 # 库存合成 and 牛杂
 
 Written from the code as of 2026-12-28 (what has changed since the first version: `README.md`); K35 to K37 came with
-patch 4 of our library, and stand after K16 because they belong there. Code in
+patch 4 of our library, and stand after K16 because they belong there; K38 to K40 (自定义材料) stand after K6 for the
+same reason. Code in
 `crates/maacpfs/src/server/`: `stock.rs`; `niuza.rs`; `Depot` in `facts.rs`; `item_table` in `resource.rs`;
-`prepare_stock`, `start_niuza` and `niuza_listing` in `app.rs`. Also `needs_patch` in `crates/maacpfs/src/worker.rs`,
+`prepare_stock`, `start_niuza` and `niuza_listing` in `app.rs`. Also `needs_patch` and `for_patch` in
+`crates/maacpfs/src/worker.rs`,
 the forms `catalog/tasks/StockCraft.json` and `catalog/minigames.json`, and the patch to MaaCore: `core-patch/files/`
 (`MaaCPFS.cpp`, `Stock.cpp`, `Craft.cpp`, `DualChip.cpp`, `Rooms.cpp`, `DepotLabels.cpp`) with
 `core-patch/patches/maacore.patch`.
@@ -18,7 +20,8 @@ Words: **our library** is the patched MaaCore (the U sheet); the crafting of thi
 - **K1.** 库存合成 is a task type of the list that MAA does not have. It has five boxes, each with a 目标数量: 全部金色, 全部紫色,
   技巧概要·卷3, 技巧概要·卷2 and 双芯片. A target is a whole number from 1 to 9999; the form starts at 10, for 双芯片 at 4. Only a
   ticked box counts. A ticked box whose target is not such a number is left out with a warning, and the other boxes
-  still count. A sixth box, 仅在有对应加成干员时加工, has no target: K35. (`selection`)
+  still count. A sixth box, 自定义材料, has no target of its own but a line of items, each with its target: K38. A
+  seventh, 仅在有对应加成干员时加工, is a setting and names no items: K35. (`selection`)
 - **K2.** A target says how many of an item the depot should hold, not how many to craft. Every item of a box has the
   box's target.
 - **K3.** What a box stands for is read from the item table of the installed resource when the run starts. 全部金色 is every
@@ -28,8 +31,9 @@ Words: **our library** is the patched MaaCore (the U sheet); the crafting of thi
   the client's own list filled up from the common one, so a material that only the common list has is taken up as well.
   (`group_items`, `item_table`)
 - **K4.** The order of crafting is fixed, whatever the order on the form: the gold materials, then the purple ones (each
-  group in the order of the game's list), 技巧概要·卷3, 技巧概要·卷2, and the dual chips last. So gold takes its purple
-  ingredients before the purple targets are looked at, and 卷3 takes its 卷2. (`wants`)
+  group in the order of the game's list), 技巧概要·卷3, 技巧概要·卷2, then the typed items of 自定义材料 (K40), and the dual
+  chips last, the box's before the typed ones. So gold takes its purple ingredients before the purple targets are
+  looked at, and 卷3 takes its 卷2. (`wants`, `render`)
 - **K5.** An item whose stock is at or above its target is not crafted (K11). The stock is read by the task's own depot
   scan (K7), so the task always starts and scans; when no item is below its target, it ends after the scan with nothing
   crafted, and that is not a failure. (`run_plan`)
@@ -37,16 +41,53 @@ Words: **our library** is the patched MaaCore (the U sheet); the crafting of thi
   with its recipe (P37). Our library checks all of it and refuses the task when anything does not fit: more than 64
   wanted items, more than 160 items in all, a recipe of more than 4 ingredients or an amount above 99, a dual chip whose
   recipe is not its 芯片组 and 芯片助剂. A refused task ends the whole run before the device is touched (P27, R17).
-  (`stock_params`, `read_stock`)
+  Each item goes with its kind, which says where the game lists and makes it: a gold, a purple or a lower 精英材料, a
+  技巧概要, a dual chip, or none of these (an ingredient that nothing here makes). Only the first five can be wanted.
+  The kind of a lower 精英材料 is new with patch 4; for our library before it the worker gives such an item the kind of
+  the purple ones, which that library treats the same way, so it finds and crafts the item too.
+  (`stock_params`, `kind_of`, `read_stock`, `for_patch`)
+- **K38.** 自定义材料 **(chosen)**, which neither MAA nor maa-webui has: a box, and under it one line, 材料@数量. The
+  entries of the line are separated by `;`; the full-width `；` and a line break count as well, and blanks do not
+  matter. An entry is `item@number`: the name of an item in the language of the game's client, or the item's number,
+  then `@` (the full-width `＠` too), then its target, a whole number from 1 to 9999: `D32钢@20;RMA70-24@5`. Every
+  entry has its own target; the box has none. `@` because no item name holds it on any server, where a dash stands in
+  several names (`RMA70-24`, the English `Skill Summary - 3`), and because the game writes `#` in a player's name.
+  Names are compared without blanks, without the middle dot and without regard to capitals, so `技巧概要卷3` and
+  `d32 钢` are found. The first 64 entries are read. (`custom_read`, `named`)
+- **K39.** What an entry may name: anything the workshop of this sheet crafts or its factory makes. That is every
+  精英材料 with a recipe, of any tier (the gold and purple ones of K3, and the green and blue ones, which no box
+  holds), 技巧概要·卷3 and 卷2, and the eight dual chips. An entry is left out with a warning in the log, and the
+  others still count, when it is not written as `item@number` (no `@`, no number from 1 to 9999 after it, nothing
+  before it); when it is an item's name alone, which the warning says with how to write it; when it names nothing
+  the resource knows (a typing mistake, or a name in another language than the client's); when the item is not made
+  there (源岩, a 芯片组, 龙门币); or when the item was typed before (the first counts). The box ticked with nothing
+  typed is left out like a box with a bad target (K1). A task of which nothing else is ticked, or of whose line
+  nothing can be crafted, is left out of a list run, and a single run of it is refused with the reason (P37).
+  (`custom_wants`, `selection_error`)
+- **K40.** The typed items are crafted last **(chosen)**, in the order typed: in the workshop after the items of every
+  ticked box (K4), and among the dual chips after the box's. An item that a ticked box holds too leaves that box's
+  turn: it is crafted with the typed ones, at the typed target, also when that is lower than the box's. Coming last,
+  they are outside K4's order: what a typed item uses up of an item crafted before it is not refilled in this run (a
+  typed gold material takes purple ones that were just brought to their target), and a typed ingredient is crafted
+  after the item that needs it, which crafts what it lacks on the way in any case (K13). In everything else a typed
+  item is like any other: K5, K11 to K16. With 仅在有对应加成干员时加工 a typed 精英材料 belongs to the group of the
+  精英材料 and a typed 技巧概要 to the other (K36), so a group that was closed before their turn is not tried for them.
+  (`render`, `run_workshop`)
 
 ## 库存合成: the depot scan
 
 - **K7.** Every run of the task begins with a scan of its own: MaaCore goes to the depot and reads it. The stored stock
   (K24) is never used to decide anything, however new it is; the scan itself, once finished, is stored as the new
-  stock (K24). (`scan_depot`)
+  stock (K24). The way into the depot is MAA's own, from wherever the game is. Each of its steps is looked for up to
+  11 times, and when the way does not end on the depot's page it is gone again, up to three times in all, with a
+  warning in the log each time. That covers a page that is slow to show, and MAA's second tap on the depot's entry,
+  which on a slow device hits the depot's 保险库 button instead and opens that page: going the way again leaves it by
+  its back button. After three tries the scan runs on what is shown, and K8 decides. (`scan_depot`)
 - **K8.** The scan swipes on until three looks in a row show nothing further. MAA's own scan ends at the first such
-  look, which a swipe that the game did not take also produces. When the scan does not complete, nothing is crafted and
-  the task has failed. (`DepotScan`)
+  look, which a swipe that the game did not take also produces. A scan that read nothing was not looking at the
+  depot's list: the game goes back to the main screen, the way in is gone again (K7) and the depot is scanned once
+  more. When that scan does not complete either, nothing is crafted and the task has failed.
+  (`DepotScan`, `scan_depot`)
 - **K9.** An item that the scan did not find counts as 0: the game's depot does not list what the account has none of.
   An item that was found, but whose number could not be read, counts as not known: as a wanted item it is skipped with a
   warning (for 双芯片 see K19). (`unread`)
@@ -59,12 +100,17 @@ Words: **our library** is the patched MaaCore (the U sheet); the crafting of thi
   followed through every craft of this run: the crafted item up, each ingredient down by what its recipe takes.
   (`run_workshop`, `follow_stock`)
 - **K12.** The item's recipe is opened from the workshop's list, where the item is found by its name in the language of
-  the game's client. Nothing is crafted unless the page then shows that very item. (`open_item`)
+  the game's client. Nothing is crafted unless the page then shows that very item: the page is looked at when it
+  opens and again before every batch, each time up to three times before it counts as not recognised or as another
+  item. (`open_item`, `recognize_material`)
 - **K13.** Short ingredients are crafted on the way. Before each press of 加工, an ingredient that is short and labelled
   可加工 is entered, one batch of it is crafted and the page goes back, until none is short: at most 9 batches of one
   ingredient before one press of its parent, and at most 8 recipes deep, the item's own included. An ingredient that is
-  short and labelled 去查看 ends the crafting of this item: nothing is bought, and the label is not followed. Nothing is
-  held back of an ingredient: lower materials are used for as long as the game offers 可加工. (`prepare_ingredients`)
+  short and labelled 去查看 ends the crafting of this item: nothing is bought, and the label is not followed. So does an
+  ingredient that has run out and carries no label at all, which is the case of one without a recipe of its own (源岩
+  for 固源岩): the page then shows 0 for 加工份数, read twice, and nothing is pressed. Nothing is held back of an
+  ingredient: lower materials are used for as long as the game offers 可加工.
+  (`prepare_ingredients`, `no_unit_possible`)
 - **K14.** One press of 加工 crafts a batch: the smaller of the units still wanted and what the operator's morale covers
   (the morale left, divided by the morale that one unit costs), both read from the page. The number is raised with +,
   read back, and taken only when the cost shown is the cost of one unit times that number; fewer than asked is normal
@@ -108,10 +154,14 @@ Words: **our library** is the patched MaaCore (the U sheet); the crafting of thi
 - **K36.** When the page shows no bonus. The operator was kept from the recipe before: one other is chosen, MaaCore's
   best for this recipe (K15), with a line in the log, and the page is looked at again. The operator was just chosen
   for this recipe, or the second one shows no bonus either: the item ends with what it has crafted so far, and the
-  other items of its group are not tried in this run. There are two groups: the gold and purple items, which are all
-  精英材料, and the two 技巧概要. The item's line says: no workshop operator with a byproduct bonus for it has full
+  other items of its group are not tried in this run. There are two groups: the 精英材料 (the gold and purple items,
+  and typed ones of a lower tier, K39) and the two 技巧概要. The item's line says: no workshop operator with a byproduct bonus for it has full
   morale. So a group costs at most one change of operator that leads to nothing. The price: an operator whose skill
-  applies to one material alone (the DIY skills) is not tried for that material once its group is closed.
+  applies to one material alone (the DIY skills) is not tried for that material once its group is closed. And that
+  line says more than is known: only MaaCore's one best choice was looked at, and its rating knows a part of the
+  byproduct skills only (K15). An operator whose byproduct skill it rates as nothing (专注·α and 工效模范·α for any
+  material, 大匠之心, DIY·异铁, DIY·聚酸酯, DIY·酮凝集, 指尖的光 for 手性屈光体) is chosen only when first in the list,
+  so the item can end while such an operator has full morale. **(chosen: left so, 2026-12-28)**
 - **K37.** With the box unticked, the page's bonus is never looked at and K15 alone decides. 双芯片 is not affected: it is
   made in a factory. Our library before patch 4 does not know the box and would refuse the whole task for it: for such
   a library the worker leaves the box out, 库存合成 crafts as without it, and the log has a warning that names the

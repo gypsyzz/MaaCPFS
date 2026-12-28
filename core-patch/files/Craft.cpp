@@ -56,6 +56,8 @@ constexpr int BonusPixelsMin = 40;
 // Looks before the page counts as showing no bonus, and the wait between them: the number follows a change of operator
 // or recipe a moment later.
 constexpr int BonusLooks = 3;
+// Looks at the recipe on the page before it counts as not recognised, or as another item than the expected one.
+constexpr int RecipeLooks = 3;
 constexpr unsigned BonusLookDelay = 400;
 
 const std::string Prefix = "MiniGame@MaterialSynthesis@";
@@ -154,7 +156,7 @@ asst::maacpfs::CraftPlugin::Result asst::maacpfs::CraftPlugin::synthesize_frame(
         return need_exit() ? Result::Cancelled : Result::NavigationFailed;
     }
 
-    const auto first_material_id = recognize_material();
+    const auto first_material_id = recognize_material(depth == 0 ? m_craft.expected : std::string());
     if (!first_material_id) {
         return Result::Unsupported;
     }
@@ -194,7 +196,7 @@ asst::maacpfs::CraftPlugin::Result asst::maacpfs::CraftPlugin::synthesize_frame(
             result = Result::NavigationFailed;
             break;
         }
-        const auto current_material_id = recognize_material();
+        const auto current_material_id = recognize_material(material_id);
         if (!current_material_id || *current_material_id != material_id) {
             result = Result::Unsupported;
             break;
@@ -202,6 +204,17 @@ asst::maacpfs::CraftPlugin::Result asst::maacpfs::CraftPlugin::synthesize_frame(
 
         if (prepare_ingredients(frame)) {
             result = ended();
+            break;
+        }
+        // An ingredient that has run out and has no recipe of its own (源岩) carries no label, so nothing above saw it.
+        // The page says it by its number of units, and 开始加工 is greyed out; pressed all the same, it does nothing.
+        if (no_unit_possible()) {
+            if (need_exit()) {
+                result = Result::Cancelled;
+                break;
+            }
+            stop_run(Stop::RunOut, Result::InsufficientResources, depth, 0);
+            result = Result::InsufficientResources;
             break;
         }
 
@@ -338,7 +351,7 @@ bool asst::maacpfs::CraftPlugin::prepare_ingredients(Frame& frame)
             return true;
         }
         // MaaCore's own check after an ingredient: back on this recipe.
-        const auto parent = recognize_material();
+        const auto parent = recognize_material(frame.item);
         if (!parent || *parent != frame.item) {
             if (need_exit()) {
                 return true;
@@ -477,6 +490,24 @@ bool asst::maacpfs::CraftPlugin::bonus_shown()
         }
     }
     return false;
+}
+
+// Whether the page says that not one unit can be crafted: 加工份数 reads 0, twice. It reads 1 whenever a unit can be
+// crafted, with or without an operator; 0 stands there when an ingredient is short, also one without a label (seen on
+// a device, 2026-12-28: 源岩 at 0/3, the start button greyed out but still matched by its template, and the press
+// waited for a result that could not come).
+bool asst::maacpfs::CraftPlugin::no_unit_possible()
+{
+    for (int look = 0; look < 2; ++look) {
+        if (look > 0 && !sleep(BonusLookDelay)) {
+            return false;
+        }
+        int count = -1;
+        if (need_exit() || !read_value(ReadCount, count) || count != 0) {
+            return false;
+        }
+    }
+    return true;
 }
 
 bool asst::maacpfs::CraftPlugin::return_to_workshop()
@@ -684,6 +715,10 @@ void asst::maacpfs::CraftPlugin::say_stop_detail()
         say("WARN", where + ": 超负荷加工 still showed with one unit selected right before 加工; nothing is crafted "
                             "overloaded");
         break;
+    case Stop::RunOut:
+        say("WARN", where + ": 加工份数 reads 0, so an ingredient has run out and the game offers nothing for it; "
+                            "stopped without crafting more at this depth");
+        break;
     case Stop::None:
     case Stop::Result:
     case Stop::Refused:
@@ -711,6 +746,8 @@ std::string asst::maacpfs::CraftPlugin::end_reason(Result result) const
         return "refused a step that would craft more than asked";
     case Stop::NoBonus:
         return "no workshop operator with a byproduct bonus for it has full morale";
+    case Stop::RunOut:
+        return "an ingredient has run out and cannot be crafted";
     case Stop::None:
     case Stop::Result:
         break;
@@ -780,11 +817,28 @@ std::optional<int> asst::maacpfs::CraftPlugin::read_number(const std::string& ta
     return value;
 }
 
-std::optional<std::string> asst::maacpfs::CraftPlugin::recognize_material()
+// The item of the recipe on the page, by MaaCore's own analyzer. One look can miss: the match of a recipe's icon is not
+// far above its threshold (0.62 to 0.64 for 固源岩 on a device) and the page may still be settling, and a miss ends the
+// item for the run. So up to RecipeLooks looks, until the page is recognised as `expected`, or as anything when no
+// item is expected; what the last look gave otherwise.
+std::optional<std::string> asst::maacpfs::CraftPlugin::recognize_material(const std::string& expected)
 {
-    MaterialSynthesisImageAnalyzer analyzer(ctrler()->get_image());
-    if (!analyzer.analyze()) {
-        return std::nullopt;
+    std::optional<std::string> seen;
+    for (int look = 0; look < RecipeLooks && !need_exit(); ++look) {
+        if (look > 0) {
+            Log.info("MaaCPFS | the recipe was not recognised as expected; look", look + 1, expected);
+            if (!sleep(BonusLookDelay)) {
+                break;
+            }
+        }
+        MaterialSynthesisImageAnalyzer analyzer(ctrler()->get_image());
+        if (!analyzer.analyze()) {
+            continue;
+        }
+        seen = analyzer.get_result().templ_name;
+        if (expected.empty() || *seen == expected) {
+            return seen;
+        }
     }
-    return analyzer.get_result().templ_name;
+    return seen;
 }

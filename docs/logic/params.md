@@ -163,8 +163,8 @@ Apart from the rules of this sheet, a run changes nothing about a form's values:
 
 - **P36.** 牛杂, 自动战斗 and 识别 build their tasks in their own way (their own sheets). Of this sheet P23 and P27 to P35
   hold for them too.
-- **P37.** 库存合成 in the list becomes one task for the patched MaaCore, made from its ticked boxes and the resource's
-  item table (its own sheet). It is left out with a warning when no box with a usable target is ticked, when the
+- **P37.** 库存合成 in the list becomes one task for the patched MaaCore, made from its ticked boxes, the line of
+  自定义材料 and the resource's item table (its own sheet). It is left out with a warning when no box with a usable target is ticked, when the
   installed MaaCore has no patch, or when the resource names none of the ticked items; a single run of it is refused in
   these cases. A list run of which nothing else is left is refused in all three (P5): what P24 and P25 add around the
   list is no run by itself. A task for the patch never goes to a MaaCore without it: such a run ends before it
