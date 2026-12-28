@@ -1,8 +1,9 @@
 # The patch to MaaCore
 
-MaaCrossPlatform's crafting functions (合成数量 and 库存合成, with 双芯片) are code inside MaaCore. This folder holds that code and
-the few lines it changes in MAA's own files, to be put on each MAA release and built with MAA's own build setup. The
-design is in `docs/SPEC.md`, section 9.
+MaaCrossPlatform's crafting functions (合成数量 and 库存合成, with 双芯片) and its look before a task are code inside MaaCore.
+This folder holds that code and the few lines it changes in MAA's own files, to be put on each MAA release and built with
+MAA's own build setup. The design is in `docs/SPEC.md`, section 9; what each published patch number brought is in
+`docs/maa-patches.md`.
 
 | Part | Content |
 |---|---|
