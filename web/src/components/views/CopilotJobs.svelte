@@ -1,7 +1,6 @@
 <script lang="ts" module>
-  // What the page has been told of each 作业 (null: no file on the server), and the last message of each entry. Kept
-  // for the page's life, so a rebuilt entry shows them again.
-  const summaries = new Map<number, any>();
+  // The last message of each entry, kept for the page's life, so a rebuilt entry shows it again. What the page has
+  // been told of each 作业 is in lib/summaries.svelte.ts.
   const statuses = new Map<string, {message: string; level: string} | null>();
 </script>
 
@@ -16,6 +15,7 @@
   import {moveItem, sortable} from "../../lib/drag";
   import {L, t} from "../../lib/i18n.svelte";
   import {nextId} from "../../lib/ids";
+  import {summaries} from "../../lib/summaries.svelte";
   import {catalog} from "../../state/store.svelte";
   import {confirmDialog} from "../dialogs";
   import Icon from "../Icon.svelte";
@@ -36,7 +36,6 @@
   // svelte-ignore state_referenced_locally
   let status: {message: string; level: string} | null = $state(statuses.get(entry.value) || null);
   let version = $state(0); // the rows changed
-  let known = $state(0); // summaries arrived
   let open: Set<string> = $state(new Set()); // rows whose summary is shown, when there are several
   let input: HTMLInputElement;
   let list: HTMLOListElement;
@@ -47,9 +46,9 @@
   });
   const mode = $derived(sendMode(type, jobs.rows));
 
-  // A 作业's summary as far as the page knows it (`known` counts the arrivals, so the rows follow them).
-  function summaryOf(id: number, _known: number): any {
-    return summaries.get(id);
+  // A 作业's summary as far as the page knows it (the stamp counts the changes, so the rows follow them).
+  function summaryOf(id: number, _stamp: number): any {
+    return summaries.of(id);
   }
 
   function roleName(role: unknown): string {
@@ -73,19 +72,20 @@
   }
 
   async function fetchSummaries(ids: number[]) {
-    const missing = ids.filter((id) => !summaries.has(id));
-    if (!missing.length) return;
+    const asked = summaries.unknown(ids);
+    if (!asked.length) return;
     try {
-      const doc = await get(`/api/copilot/summary?ids=${missing.join(",")}`);
-      for (const id of missing) summaries.set(id, doc && doc.items ? (doc.items[String(id)] ?? null) : null);
-      known += 1;
+      const doc = await get(`/api/copilot/summary?ids=${asked.join(",")}`);
+      summaries.take(asked, doc && doc.items);
     } catch (error) {
       console.warn(`copilot summaries: ${(error as Error).message}`);
     }
   }
 
   $effect(() => {
-    const unknown = jobs.rows.map((row) => row.id).filter((id) => !summaries.has(id));
+    // Also after a start, which forgets what was missing (the stamp).
+    void summaries.stamp;
+    const unknown = summaries.unknown(jobs.rows.map((row) => row.id));
     if (unknown.length) fetchSummaries(unknown);
   });
 
@@ -143,8 +143,7 @@
     setStatus(t("copilot.loading"), "info");
     try {
       const result = await post("/api/copilot/load", {entry: entry.value, code: text});
-      for (const [id, summary] of Object.entries(result.items || {})) summaries.set(Number(id), summary);
-      known += 1;
+      summaries.put(result.items);
       const before = jobRows(options).rows;
       const {rows: next, error} = addRows(type, before, result.jobs || []);
       if (error) {
@@ -241,7 +240,7 @@
   <p class={["copilot-status", status && status.level === "error" ? "error-text" : "muted"]} hidden={!status} aria-live="polite">{status ? status.message : ""}</p>
   <ol class="plan-list copilot-list" aria-label={t("copilot.list")} hidden={!jobs.rows.length} bind:this={list} {@attach sortable({item: ".copilot-row", handle: ".grip", onMove: (from, to, how) => move(from, to, how.keyboard)})}>
     {#each jobs.rows as row, index}
-      {const summary = $derived(summaryOf(row.id, known))}
+      {const summary = $derived(summaryOf(row.id, summaries.stamp))}
       {const title = $derived(summary && summary.title ? summary.title : summary === null ? t("copilot.no_file_short") : "")}
       {const several = $derived(jobs.rows.length > 1)}
       {const key = $derived(`${index}:${row.id}`)}

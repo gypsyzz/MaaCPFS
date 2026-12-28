@@ -2,6 +2,7 @@
   // Run-state badge in the top bar: state and elapsed time, like the user selector without the names of the tasks.
   // A paused run is still `running` on the server (DESIGN 9.8); the badge says 已暂停.
   import {t} from "../lib/i18n.svelte";
+  import {zonedTime} from "../lib/log";
   import {runState} from "../state/store.svelte";
 
   let now = $state(Date.now());
@@ -24,7 +25,7 @@
   const title = $derived.by(() => {
     const lines = [t(`state.${shown}`)];
     if (idle && run.ended_at && run.exit_code !== null && run.exit_code !== undefined) lines.push(t("badge.last_exit", {code: run.exit_code}));
-    if (runState.nextTimer) lines.push(t("badge.next_timer", {time: new Date(runState.nextTimer).toLocaleString([], {hour12: false})}));
+    if (runState.nextTimer) lines.push(t("badge.next_timer", {time: zonedTime(runState.nextTimer)}));
     return lines.join("\n");
   });
 

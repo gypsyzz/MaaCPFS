@@ -25,6 +25,10 @@
 //   - every craft seen through at any depth changes the stock: the item + n, each ingredient - n * its amount;
 //   - an item that completes, or whose ingredients run short, is followed by the next; no workshop operator with full
 //     morale ends the plan as planned; a page that is not recognised (twice in a row) ends it as failed; Stop ends it;
+//   - with bonus_only an item is crafted only while its page shows a byproduct bonus for the stationed operator
+//     (Craft.cpp). When it shows none with MaaCore's choice for the item either, the item ends, and the other items of
+//     its group (gold and purple, which are all 精英材料, or 技巧概要) are not tried in this run: the skills apply to a
+//     whole group, but for the few that apply to one material alone;
 //   - after the workshop's items (any end but Stop; not when none was below its target, not in dry mode) the operator
 //     is taken out of the workshop whatever their morale (vacate_workshop): the game's 干员休整, which the base shift
 //     presses, moves only operators who are not in a work facility. It never changes the plan's result;
@@ -397,6 +401,9 @@ asst::maacpfs::CraftPlugin::PlanEnd
 {
     int failures = 0;
     bool from_scratch = false;
+    // bonus_only: the groups for which no operator with a byproduct bonus is left (技巧概要; gold and purple).
+    bool skill_spent = false;
+    bool elite_spent = false;
     for (const Want& want : m_settings.wants) {
         const PlanItem& item = *plan_item(want.id);
         const long need = need_of(want, stock);
@@ -404,6 +411,10 @@ asst::maacpfs::CraftPlugin::PlanEnd
             continue;
         }
         ++below;
+        const bool skill_group = item.kind == "skill";
+        if (skill_group ? skill_spent : elite_spent) {
+            continue;
+        }
         if (need_exit()) {
             return PlanEnd::Cancelled;
         }
@@ -424,7 +435,7 @@ asst::maacpfs::CraftPlugin::PlanEnd
             continue;
         }
         m_stock = &stock;
-        const Result result = craft_opened(static_cast<int>(need), item.id);
+        const Result result = craft_opened(static_cast<int>(need), item.id, m_settings.bonus_only);
         m_stock = nullptr;
         const int crafted = m_craft.crafted;
         const std::string reason = end_reason(result);
@@ -432,6 +443,19 @@ asst::maacpfs::CraftPlugin::PlanEnd
             say_stop_detail();
         }
         const std::string made = "crafted " + std::to_string(crafted) + " of " + std::to_string(need);
+        if (result == Result::InsufficientResources && m_craft.stop == Stop::NoBonus) {
+            // As planned, like the end for lack of operators, but for this group alone.
+            failures = 0;
+            from_scratch = false;
+            (skill_group ? skill_spent : elite_spent) = true;
+            if (skill_group) {
+                say("INFO", label + ": " + made + "; " + reason + "; the other 技巧概要 items are not tried");
+            }
+            else {
+                say("INFO", label + ": " + made + "; " + reason + "; the other gold and purple items are not tried");
+            }
+            continue;
+        }
         switch (result) {
         case Result::Completed:
             ++reached;
@@ -485,7 +509,11 @@ void asst::maacpfs::CraftPlugin::dry_workshop()
         }
         if (outcome == Open::Done) {
             ++opened;
-            say("INFO", "dry run: " + label + ": found, opened and recognised");
+            // With bonus_only also what the page shows for whoever is stationed; no operator is chosen in dry mode.
+            const std::string bonus = !m_settings.bonus_only ? ""
+                                      : bonus_shown()        ? "; the page shows a byproduct bonus"
+                                                             : "; the page shows no byproduct bonus";
+            say("INFO", "dry run: " + label + ": found, opened and recognised" + bonus);
         }
         else {
             say("WARN", "dry run: " + label + ": " + why);

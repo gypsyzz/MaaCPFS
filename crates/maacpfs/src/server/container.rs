@@ -216,7 +216,7 @@ pub fn name_of(app: &App, profile: &Profile, config: &Value) -> String {
     if !OFFERED {
         return String::new();
     }
-    effective_name(config, app.settings.containers.get(&profile.slug).map(String::as_str))
+    effective_name(config, app.default_container(&profile.slug))
 }
 
 /// An emulator of this machine, on Windows or a Mac (SPEC 5.3).

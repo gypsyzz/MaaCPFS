@@ -144,8 +144,8 @@ pub fn selector(app: &App, query: &BTreeMap<String, String>, headers: &HeaderMap
     let texts = app.catalog.i18n[lang].as_object().cloned().unwrap_or_default();
     let strings: Map<String, Value> = texts.into_iter().filter(|(key, _)| key.starts_with("selector.") || key.starts_with("timers.") || key == "msg.network_error").collect();
     let title = strings.get("selector.title").and_then(Value::as_str).map(|title| format!("{title} · MaaCPFS")).unwrap_or_else(|| "MaaCPFS".into());
-    let main = app.settings.main.clone();
-    let instances: Vec<Value> = app.listed().iter().map(|profile| json!({"slug": profile.slug, "name": profile.name(), "main": main.as_deref() == Some(profile.slug.as_str())})).collect();
+    let main = app.main_slug();
+    let instances: Vec<Value> = app.listed().iter().map(|profile| json!({"slug": profile.slug, "name": profile.name(), "main": main == Some(profile.slug.as_str())})).collect();
     html(fill(
         &String::from_utf8_lossy(&shell),
         &[("HTML_LANG", html_lang(lang)), ("THEME", theme.into()), ("COLOR_SCHEME", color_scheme(theme)), ("TITLE", title), ("LANG", lang.into()), ("INSTANCES", Value::Array(instances).to_string()), ("STRINGS", Value::Object(strings).to_string()), ("CAN_ADD", "true".into())],

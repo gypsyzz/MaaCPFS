@@ -91,7 +91,8 @@ export function tableDrops(doc, value) {
   return ids.filter((id) => typeof id === "string").map((id) => itemOf(doc, id)).filter((item) => item.name);
 }
 
-// The stock numbers as the GUI writes them: "12" for one item, "12&3 / 4&-- / 0&1" for groups ("--" not known);
+// The stock numbers as the GUI writes them: "12" for one item, "12&3" for a group (a chip stage's two classes),
+// "12&3 / 4&--" for several groups ("--" not known);
 // "" when no number is known, so that no bracket is shown at all.
 export function stockText(groups) {
   if (!groups.some((group) => group.some((item) => item.count !== null))) return "";
@@ -153,7 +154,8 @@ export function dropParts(doc, value) {
 }
 
 // The line under the stage field, the GUI's stage tip: "UR-8: 扭转醇 (库存 12)" for a stage with one item, the
-// catalog's tip for the others, "PR-A-1/2: 奶&盾芯片 (库存 12&3 / 4&5 / 0&1)". Without a drop item from MAA's data:
+// catalog's tip for the others, "PR-A-1: 奶&盾芯片 (库存 12&3)": a chip stage has the stock of what it drops, chips or
+// chip packs, not all three tiers as in MAA's GUI (the user's choice, 2026-12-28). Without a drop item from MAA's data:
 // the stage table's items, each with its count, and the event stage's text, in the bracket of what 玉 is made from when
 // it is about 玉 ("UR-5: 固源岩 (库存 540，每理智0.7玉) / 糖 (库存 2885)"), else at the end ("XX-1: 糖 (库存 2885) · 代理");
 // else no number: the text ("UR-5: 每理智0.7玉") or the tip alone ("CE-6: 龙门币"). Null for 当前/上次 (empty) and for

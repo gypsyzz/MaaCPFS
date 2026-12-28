@@ -25,6 +25,9 @@
 //   - the look for 超负荷加工 before choosing an operator takes 2 looks; the last one before 加工 takes 2 only when the
 //     page read morale left >= the cost of the unit, else 6;
 //   - never a unit with the operator slot empty or overloaded;
+//   - 库存合成 with bonus_only: never a unit while the page shows no byproduct bonus for the stationed operator
+//     (bonus_shown). The operator kept from the recipe before is then replaced once by MaaCore's choice for this
+//     recipe; with still no bonus the item ends (Stop::NoBonus);
 //   - each batch of the opened material refills the operation budget, so a long run is not cut off while a loop
 //     without progress still ends.
 
@@ -42,6 +45,18 @@ constexpr int IngredientCraftsMax = 9;
 // Looks for the screens after 开始加工 (获得物资, then the workshop page): MaaCore's own 4 were not always enough (2 of
 // 56 crafts needed the last one on a device), so about 30 s, as maa-webui's longer waits.
 constexpr int ObtainRetries = 40;
+// 副产品产出概率 on a recipe page, at 1280x720: "0%" with the slot empty, "10%" with an operator whose skill does not
+// apply to the recipe, and "10% +8%" with one whose skill does: the bonus is green (142, 193, 34), 230 to 270 such
+// pixels on a device, none without a bonus. Only the part of the box where the bonus stands is looked at.
+constexpr int BonusLeft = 848;
+constexpr int BonusTop = 232;
+constexpr int BonusWidth = 98;
+constexpr int BonusHeight = 52;
+constexpr int BonusPixelsMin = 40;
+// Looks before the page counts as showing no bonus, and the wait between them: the number follows a change of operator
+// or recipe a moment later.
+constexpr int BonusLooks = 3;
+constexpr unsigned BonusLookDelay = 400;
 
 const std::string Prefix = "MiniGame@MaterialSynthesis@";
 const std::string TaskWorkshop = Prefix + "Workshop";
@@ -97,11 +112,13 @@ std::string depth_text(int depth)
 }
 }
 
-asst::maacpfs::CraftPlugin::Result asst::maacpfs::CraftPlugin::craft_opened(int target, const std::string& expected)
+asst::maacpfs::CraftPlugin::Result
+    asst::maacpfs::CraftPlugin::craft_opened(int target, const std::string& expected, bool bonus_only)
 {
     m_craft = Craft {};
     m_craft.target = target;
     m_craft.expected = expected;
+    m_craft.bonus_only = bonus_only;
     m_craft.budget = MaxMaterialOperations;
     m_craft.budget_full = MaxMaterialOperations;
     CraftScope scope;
@@ -191,16 +208,43 @@ asst::maacpfs::CraftPlugin::Result asst::maacpfs::CraftPlugin::synthesize_frame(
         // The operator: MaaCore's own steps. Its look for an empty slot taps it, which opens the operator list.
         const bool operator_missing = run_task(TaskNoOperator, 0);
         const bool mood_insufficient = !operator_missing && run_task(TaskLowMood, 1);
+        bool chosen = false;
         if (!m_operator_initialized || operator_missing || mood_insufficient) {
             result = select_operator(material_id, *material_rarity, operator_missing);
             if (result != Result::Completed) {
                 break;
             }
             m_operator_initialized = true;
+            chosen = true;
         }
         if (need_exit()) {
             result = Result::Cancelled;
             break;
+        }
+
+        // 仅在有对应加成干员时加工: the page says whether the stationed operator's skill applies to this recipe. One kept
+        // from the recipe before is replaced once, by MaaCore's choice for this one; with still no bonus nothing is
+        // crafted here.
+        if (m_craft.bonus_only && !bonus_shown()) {
+            bool fits = false;
+            if (!chosen && !need_exit()) {
+                say("INFO", "the stationed operator gives no byproduct bonus for [" + material_id +
+                                "]; another one is chosen");
+                result = select_operator(material_id, *material_rarity, false);
+                if (result != Result::Completed) {
+                    break;
+                }
+                fits = bonus_shown();
+            }
+            if (need_exit()) {
+                result = Result::Cancelled;
+                break;
+            }
+            if (!fits) {
+                stop_run(Stop::NoBonus, Result::InsufficientResources, depth, frame.position);
+                result = Result::InsufficientResources;
+                break;
+            }
         }
 
         // The last look for 超负荷加工 before 加工, for one unit, taken after any change of operator.
@@ -403,6 +447,36 @@ asst::maacpfs::CraftPlugin::Result asst::maacpfs::CraftPlugin::select_operator(
         return Result::NavigationFailed;
     }
     return operator_missing ? Result::OperatorUnavailable : Result::Completed;
+}
+
+// Whether the recipe page shows a byproduct bonus for the stationed operator: enough pixels of the bonus's green where
+// it stands. The game decides it, so no list of skills is needed, and a skill MaaCore does not know counts too.
+bool asst::maacpfs::CraftPlugin::bonus_shown()
+{
+    for (int look = 0; look < BonusLooks && !need_exit(); ++look) {
+        if (look > 0 && !sleep(BonusLookDelay)) {
+            return false;
+        }
+        const cv::Mat image = ctrler()->get_image();
+        const cv::Rect box = cv::Rect(BonusLeft, BonusTop, BonusWidth, BonusHeight) & cv::Rect(0, 0, image.cols, image.rows);
+        int green = 0;
+        if (image.type() == CV_8UC3) {
+            for (int y = box.y; y < box.y + box.height; ++y) {
+                const cv::Vec3b* row = image.ptr<cv::Vec3b>(y);
+                for (int x = box.x; x < box.x + box.width; ++x) {
+                    const int blue = row[x][0];
+                    const int high = row[x][1];
+                    const int red = row[x][2];
+                    green += high > 150 && high - red > 40 && high - blue > 60 ? 1 : 0;
+                }
+            }
+        }
+        Log.info("MaaCPFS | byproduct bonus pixels", green, "look", look);
+        if (green >= BonusPixelsMin) {
+            return true;
+        }
+    }
+    return false;
 }
 
 bool asst::maacpfs::CraftPlugin::return_to_workshop()
@@ -613,6 +687,7 @@ void asst::maacpfs::CraftPlugin::say_stop_detail()
     case Stop::None:
     case Stop::Result:
     case Stop::Refused:
+    case Stop::NoBonus:
         break;
     }
 }
@@ -634,6 +709,8 @@ std::string asst::maacpfs::CraftPlugin::end_reason(Result result) const
         return "no workshop operator with full morale is left (overloaded)";
     case Stop::Refused:
         return "refused a step that would craft more than asked";
+    case Stop::NoBonus:
+        return "no workshop operator with a byproduct bonus for it has full morale";
     case Stop::None:
     case Stop::Result:
         break;

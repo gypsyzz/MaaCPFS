@@ -285,8 +285,12 @@ async fn a_worker_that_does_not_stop_is_ended() {
     seen.follow(&mut events, |seen| seen.ticks() > 0).await;
     run.stop();
     seen.follow(&mut events, |_| false).await;
-    assert!(seen.ended.unwrap().stopped);
+    let ended = seen.ended.unwrap();
+    assert!(ended.stopped);
     assert!(seen.has(Level::Warn, "ending it by force"), "{:?}", seen.lines);
+    // No exit code on any system: Windows gives a process that is ended this way the code 1, which is "a task had an
+    // error", and with a code 完成后 would follow a list that never ended by itself.
+    assert_eq!(ended.code, None);
 }
 
 #[tokio::test]

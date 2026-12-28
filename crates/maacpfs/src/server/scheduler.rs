@@ -1,7 +1,8 @@
 //! The timers (maa-webui's `scheduler.py`, DESIGN 4 and 12.4): eight times a day per profile, each start once per day
 //! and time (`fired` in `state.json`), the timer switch, `timers.force` (stop what runs, close the game first), and a
 //! timer that falls into an update waits for it, at most 30 minutes. A notice some minutes before (`timers.notify`), for
-//! the page and the app. One task serves every profile.
+//! the page and the app. Every profile is looked at on its own (the user's choice, 2026-12-27): a look that takes long
+//! or fails holds up no other profile's timers.
 
 use std::{sync::Arc, time::Duration};
 
@@ -135,12 +136,35 @@ fn tick_notice(profile: &Profile, config: &Value, now: &ZonedDateTime) {
     *shown = Some(notice);
 }
 
-/// One step for every profile: a deferred timer, then the notice of a later one, then the current slot.
-pub async fn tick(app: &Arc<App>, now: &ZonedDateTime) {
+/// One look at one profile: a deferred timer, then the notice of a later one and the current slot, then the automatic
+/// update.
+async fn look(app: &Arc<App>, profile: &Arc<Profile>, now: &ZonedDateTime) {
+    tick_deferred(app, profile, now).await;
+    tick_timer(app, profile, now).await;
+    tick_update(app, profile, now).await;
+}
+
+/// Starts a look at every profile, each as a task of its own with the same reading of the clock. A look can take long (a
+/// forced timer waits up to a minute for its run to end, a list's start asks for the open stages) and one may fail: no
+/// other profile waits for it or ends with it. A profile whose look before is still going on is left out of this one.
+fn start_looks(app: &Arc<App>, now: &ZonedDateTime) -> Vec<tokio::task::JoinHandle<()>> {
+    let mut looks = Vec::new();
     for profile in app.listed() {
-        tick_deferred(app, &profile, now).await;
-        tick_timer(app, &profile, now).await;
-        tick_update(app, &profile, now).await;
+        let Ok(turn) = profile.looking.clone().try_lock_owned() else { continue };
+        let (app, now) = (app.clone(), now.clone());
+        looks.push(tokio::spawn(async move {
+            // Given back when the look has ended, also when it has failed.
+            let _turn = turn;
+            look(&app, &profile, &now).await;
+        }));
+    }
+    looks
+}
+
+/// One look at every profile, until each has ended; one that failed has said so on the error output.
+pub async fn tick(app: &Arc<App>, now: &ZonedDateTime) {
+    for look in start_looks(app, now) {
+        let _ = look.await;
     }
 }
 
@@ -257,10 +281,11 @@ async fn tick_deferred(app: &Arc<App>, profile: &Arc<Profile>, now: &ZonedDateTi
     }
 }
 
-/// The scheduler, until the server ends.
+/// The scheduler, until the server ends. It waits for no look: the next ones start `INTERVAL` later whatever the ones
+/// before are doing.
 pub async fn run(app: Arc<App>) {
     loop {
-        tick(&app, &ZonedDateTime::now()).await;
+        start_looks(&app, &ZonedDateTime::now());
         tokio::time::sleep(INTERVAL).await;
     }
 }

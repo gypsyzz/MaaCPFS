@@ -179,6 +179,28 @@ mod tests {
         assert_eq!(json!(catalog.stages), expected["stages"]);
     }
 
+    /// The user's choice of 2026-12-28, unlike MAA's GUI: PR-X-1 drops chips only and PR-X-2 chip packs only, so each
+    /// shows the stock of its own tier for its two classes and nothing else (no dual chips: no stage drops them).
+    #[test]
+    fn a_chip_stage_shows_only_the_stock_of_what_it_drops() {
+        let catalog = Catalog::get();
+        let chip_stages: Vec<&Value> = catalog.stages.iter().filter(|stage| stage["value"].as_str().is_some_and(|value| value.starts_with("PR-"))).collect();
+        assert_eq!(chip_stages.len(), 8);
+        for stage in chip_stages {
+            let value = stage["value"].as_str().unwrap();
+            let tier = value.chars().last().unwrap();
+            let groups = stage["drops"].as_array().unwrap();
+            assert_eq!(groups.len(), 1, "{value}");
+            let items: Vec<&str> = groups[0].as_array().unwrap().iter().map(|item| item.as_str().unwrap()).collect();
+            assert_eq!(items.len(), 2, "{value}");
+            // Chips are 32x1, chip packs 32x2, with x the class.
+            assert!(items.iter().all(|item| item.len() == 4 && item.starts_with("32") && item.ends_with(tier)), "{value}: {items:?}");
+            for lang in ["zh", "en"] {
+                assert!(stage["tip"][lang].as_str().unwrap().starts_with(&format!("{value}: ")), "{value} {lang}");
+            }
+        }
+    }
+
     #[test]
     fn the_add_user_texts_are_there() {
         let catalog = Catalog::get();

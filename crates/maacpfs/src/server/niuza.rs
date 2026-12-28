@@ -247,11 +247,17 @@ pub fn has_task(name: &str, names: &HashSet<String>) -> bool {
     names.contains(name) || (name.matches('@').count() >= 2 && name.split_once('@').is_some_and(|(_, base)| names.contains(base)))
 }
 
-pub fn annotate(entries: &mut [Value], names: &HashSet<String>) {
+/// Marks each entry usable or not, with the reason. `core`: the installed MaaCore's version; an entry of an event that
+/// asks for a later one (`minimum_required`) is not usable, as a stage of such an event is not (`stage_options`).
+pub fn annotate(entries: &mut [Value], names: &HashSet<String>, core: &str) {
+    let installed = super::options::parse_version(core);
     for entry in entries {
         let check = entry["check_task"].as_str().filter(|check| !check.is_empty());
         let kind = entry["task_type"].as_str().unwrap_or_default();
+        let minimum = entry["minimum_required"].as_str().unwrap_or_default();
+        let wanted = super::options::parse_version(minimum);
         let reason = match check {
+            _ if installed.is_some() && wanted.is_some() && installed < wanted => format!("MaaCore {minimum} or later is needed; {core} is installed"),
             Some(_) if names.is_empty() => "no MAA resource found".to_owned(),
             Some(check) if !has_task(check, names) => format!("task '{check}' is not in the installed resource"),
             _ if matches!(entry["build"].as_str(), Some("task" | "copilot")) && !TASK_TYPES.contains(&kind) => format!("this MaaCore does not know task type '{kind}'"),
@@ -263,9 +269,9 @@ pub fn annotate(entries: &mut [Value], names: &HashSet<String>) {
 }
 
 /// `GET /api/niuza`: the entries for this client, with where the activity list came from.
-pub fn listing(catalog: &Catalog, activity: &Activity, client_type: &str, names: &HashSet<String>) -> Value {
+pub fn listing(catalog: &Catalog, activity: &Activity, client_type: &str, names: &HashSet<String>, core: &str) -> Value {
     let mut entries = merge(catalog, open_entries(activity.data.as_ref(), client_type, Timestamp::now()));
-    annotate(&mut entries, names);
+    annotate(&mut entries, names, core);
     let mut result = json!({"entries": entries, "fetched_at": activity.fetched_at.map(utc_iso), "source": activity.source});
     if !activity.error.is_empty() {
         result["error"] = json!(activity.error);
@@ -395,10 +401,28 @@ mod tests {
         let names: HashSet<String> = ["SS@Store@Begin".to_owned(), "MaterialSynthesis@Begin".to_owned()].into();
         assert!(has_task("MiniGame@MaterialSynthesis@Begin", &names));
         let mut entries = vec![json!({"check_task": "GreenTicket@Store@Begin"}), json!({"check_task": "SS@Store@Begin"}), json!({"build": "task", "task_type": "Nope"})];
-        annotate(&mut entries, &names);
+        annotate(&mut entries, &names, "v6.23.5");
         assert_eq!(entries[0]["reason"], "task 'GreenTicket@Store@Begin' is not in the installed resource");
         assert_eq!(entries[1]["usable"], true);
         assert_eq!(entries[2]["reason"], "this MaaCore does not know task type 'Nope'");
+    }
+
+    /// An event's entry names the lowest MaaCore that can run it (最低需求): with an older one installed it is not usable,
+    /// whatever the resource holds, as a stage of such an event is not.
+    #[test]
+    fn usable_by_the_installed_maacore() {
+        let names: HashSet<String> = ["SS@Store@Begin".to_owned()].into();
+        let entry = |minimum: &str| json!({"check_task": "SS@Store@Begin", "minimum_required": minimum});
+        let mut entries = vec![entry("v6.24.0"), entry("v6.23.5"), entry("v6.1.0"), entry(""), entry("soon"), json!({"check_task": "SS@Store@Begin"})];
+        annotate(&mut entries, &names, "v6.23.5");
+        assert_eq!((entries[0]["usable"].clone(), entries[0]["reason"].clone()), (json!(false), json!("MaaCore v6.24.0 or later is needed; v6.23.5 is installed")));
+        for entry in &entries[1..] {
+            assert_eq!(entry["usable"], true, "{entry}");
+        }
+        // The installed version is not known (nothing installed, a version of another form): the resource decides alone.
+        let mut unknown = vec![entry("v6.24.0")];
+        annotate(&mut unknown, &names, "");
+        assert_eq!(unknown[0]["usable"], true);
     }
 
     #[test]

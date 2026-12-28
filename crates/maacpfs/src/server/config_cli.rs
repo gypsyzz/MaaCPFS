@@ -67,7 +67,7 @@ pub fn set(data: &Path, key: &str, value: Value) -> Result<String> {
     }
     local::check(key, &value, &profiles_on_disk(data)).map_err(|error| anyhow::anyhow!(error.message))?;
     let path = data.join("server.json");
-    let mut stored = doc::read_json(&path).ok().filter(Value::is_object).unwrap_or_else(|| json!({}));
+    let mut stored = local::settings_to_change(&path);
     if value.is_null() {
         stored.as_object_mut().expect("an object").remove(key);
     } else {
@@ -93,7 +93,7 @@ pub fn password(data: &Path, remove: bool) -> Result<String> {
         return Ok(if remove { "password removed; the page is open to whoever reaches it".into() } else { "password set; every browser logs in again".into() });
     }
     let path = data.join("server.json");
-    let mut stored = doc::read_json(&path).ok().filter(Value::is_object).unwrap_or_else(|| json!({}));
+    let mut stored = local::settings_to_change(&path);
     match password {
         Some(password) => stored["password"] = json!(auth::hash(&password).map_err(|message| anyhow::anyhow!(message))?),
         None => {

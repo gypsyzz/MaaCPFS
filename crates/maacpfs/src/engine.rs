@@ -193,7 +193,7 @@ pub async fn start(plan: Plan, options: Options) -> io::Result<(Run, mpsc::Unbou
     let (events, receiver) = mpsc::unbounded_channel();
     let (control, controls) = mpsc::unbounded_channel();
     let (status, watcher) = watch::channel(Status { phase: Phase::Starting, paused: None });
-    let supervisor = Supervisor { options, tree, tasks, events, status, reader: Reader::default(), stopped: false, end_by: None, pictures: Vec::new() };
+    let supervisor = Supervisor { options, tree, tasks, events, status, reader: Reader::default(), stopped: false, killed: false, end_by: None, pictures: Vec::new() };
     tokio::spawn(async move {
         supervisor.run(child, listener, token, controls).await;
         // The worker removes it once it is read; one that never got that far leaves it.
@@ -210,6 +210,8 @@ struct Supervisor {
     status: watch::Sender<Status>,
     reader: Reader,
     stopped: bool,
+    /// The worker was ended by force: it has no exit code then, on any system.
+    killed: bool,
     /// When the worker is ended by force.
     end_by: Option<Instant>,
     /// Who waits for a picture, in the order of the questions.
@@ -245,12 +247,14 @@ impl Supervisor {
                 status = child.wait() => break status,
                 () = sleep_until(start_by), if starting => {
                     self.line(Line::error(format!("the worker did not answer within {} s", self.options.start_limit.as_secs_f32())));
+                    self.killed = true;
                     self.tree.kill();
                     self.set_phase(Phase::Stopping);
                 }
                 () = sleep_until(pause_end.unwrap_or(start_by)), if pause_end.is_some() => self.resume(true),
                 () = sleep_until(self.end_by.unwrap_or(start_by)), if self.end_by.is_some() => {
                     self.line(Line::warn(format!("the worker did not end within {} s; ending it by force", self.options.stop_limit.as_secs_f32())));
+                    self.killed = true;
                     self.tree.kill();
                     self.end_by = None;
                 }
@@ -275,7 +279,9 @@ impl Supervisor {
         for line in self.reader.summary() {
             self.line(line);
         }
-        let code = exited.ok().and_then(|status| status.code());
+        // Ended by force: no code. A signal leaves none anyway; Windows gives the process the code that the job was ended
+        // with, which would read as a task's error, and with a code 完成后 follows a list that never ended by itself.
+        let code = if self.killed { None } else { exited.ok().and_then(|status| status.code()) };
         self.line(how_it_ended(code, self.stopped));
         self.set_phase(Phase::Ended);
         let _ = self.events.send(Event::Ended(Ended { code, stopped: self.stopped }));

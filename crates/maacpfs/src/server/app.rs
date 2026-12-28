@@ -73,6 +73,8 @@ pub struct ServerSettings {
     /// 睡眠 and 关机 of 完成后: a program in place of the system's own, and how long they can be cancelled (`power`).
     pub power_program: Option<String>,
     pub power_wait: Duration,
+    /// How long a minute of 限制单次运行时长 lasts: a minute; shorter only in tests.
+    pub limit_minute: Duration,
     /// The users' order as set in 设置 → 用户, by slug; empty: none was set (`App::listed`).
     pub order: Vec<String>,
     /// The argon2id hash of the page's password (SPEC 7); none: no password.
@@ -96,6 +98,7 @@ impl Default for ServerSettings {
             containers: BTreeMap::new(),
             power_program: None,
             power_wait: power::WAIT,
+            limit_minute: Duration::from_secs(60),
             order: Vec::new(),
             password: None,
         }
@@ -161,6 +164,9 @@ pub struct App {
     pub password: std::sync::RwLock<Option<String>>,
     /// The users' order, changed at once by the local settings.
     pub order: std::sync::RwLock<Vec<String>>,
+    /// The address names of users removed since the server started: what `settings` holds under them (the user listed
+    /// first, a default container) was the removed user's, and is not for a user who is added under that name later.
+    pub forgotten: std::sync::RwLock<std::collections::BTreeSet<String>>,
     pub sessions: auth::Sessions,
     /// The token of the local settings (`local-token`).
     pub local_token: String,
@@ -168,6 +174,8 @@ pub struct App {
     pub quit: tokio::sync::Notify,
     /// After the program's own update: the server ends and the new program takes its place.
     pub restart: std::sync::atomic::AtomicBool,
+    /// The program's own update is at work, from the request on (its file says so only once the work has begun).
+    pub updating: std::sync::atomic::AtomicBool,
     pub settings: ServerSettings,
     pub catalog: &'static Catalog,
     pub profiles: RwLock<BTreeMap<String, Arc<Profile>>>,
@@ -222,10 +230,12 @@ impl App {
             shutdown: tokio::sync::watch::Sender::new(false),
             password: std::sync::RwLock::new(settings.password.clone()),
             order: std::sync::RwLock::new(settings.order.clone()),
+            forgotten: std::sync::RwLock::default(),
             sessions: auth::Sessions::open(data),
             local_token: local::token(data),
             quit: tokio::sync::Notify::new(),
             restart: std::sync::atomic::AtomicBool::new(false),
+            updating: std::sync::atomic::AtomicBool::new(false),
             settings,
             catalog,
             profiles: RwLock::new(profiles),
@@ -245,13 +255,24 @@ impl App {
         self.profiles.read().expect("profiles lock").get(slug).cloned().ok_or_else(|| ApiError::not_found("no such profile"))
     }
 
+    /// The user listed first (server.json's `main`), unless that user has been removed since the server started.
+    pub fn main_slug(&self) -> Option<&str> {
+        self.settings.main.as_deref().filter(|slug| !self.forgotten.read().expect("forgotten lock").contains(*slug))
+    }
+
+    /// A user's default container (server.json's `containers`), unless a user of that address name has been removed
+    /// since the server started.
+    pub fn default_container(&self, slug: &str) -> Option<&str> {
+        self.settings.containers.get(slug).map(String::as_str).filter(|_| !self.forgotten.read().expect("forgotten lock").contains(slug))
+    }
+
     /// The profiles in the selector's order: the one set in 设置 → 用户, where a profile added since comes last. Without
     /// one, the main profile first, then in the order they were added.
     pub fn listed(&self) -> Vec<Arc<Profile>> {
         let mut list: Vec<Arc<Profile>> = self.profiles.read().expect("profiles lock").values().cloned().collect();
         let order = self.order.read().expect("order lock");
-        let main = self.settings.main.as_ref().filter(|_| order.is_empty());
-        list.sort_by_cached_key(|profile| (order.iter().position(|slug| *slug == profile.slug).unwrap_or(usize::MAX), Some(&profile.slug) != main, profile.added.clone(), profile.slug.clone()));
+        let main = self.main_slug().filter(|_| order.is_empty());
+        list.sort_by_cached_key(|profile| (order.iter().position(|slug| *slug == profile.slug).unwrap_or(usize::MAX), Some(profile.slug.as_str()) != main, profile.added.clone(), profile.slug.clone()));
         list
     }
 
@@ -411,7 +432,7 @@ async fn instances(State(app): State<Arc<App>>) -> Response {
         let next_timer = scheduler::next_of(&profile).await;
         let enabled = profile.state.lock().expect("state lock").timers_enabled();
         list.push(json!({
-            "slug": profile.slug, "name": profile.name(), "main": app.settings.main.as_deref() == Some(profile.slug.as_str()),
+            "slug": profile.slug, "name": profile.name(), "main": app.main_slug() == Some(profile.slug.as_str()),
             "state": state, "label": label, "next_timer": next_timer, "enabled": enabled,
             // A timer that starts in a few minutes, for the app's notification.
             "notice": profile.notice.lock().expect("notice lock").as_ref().map(scheduler::Notice::to_json),
@@ -498,7 +519,7 @@ async fn log(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, Query(
     Ok(axum::Json(json!({"boot": app.boot, "lines": log.after(after), "last_seq": log.last_seq()})).into_response())
 }
 
-async fn log_stream(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, Query(query): Query<BTreeMap<String, String>>, headers: HeaderMap) -> ApiResult<Response> {
+async fn log_stream(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, Query(query): Query<BTreeMap<String, String>>, peer: Option<axum::Extension<axum::extract::ConnectInfo<std::net::SocketAddr>>>, headers: HeaderMap) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     let last_event = headers.get("last-event-id").and_then(|value| value.to_str().ok()).map(str::to_owned);
     let after = effective_after(&app, last_event.as_deref().or(query.get("after").map(String::as_str)), query.get("boot").map(String::as_str))?;
@@ -531,7 +552,14 @@ async fn log_stream(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>,
         .map(Some);
     // The stream ends when the server shuts down; a page's EventSource would otherwise hold the shutdown up for good.
     let down = tokio_stream::wrappers::WatchStream::new(app.shutdown.subscribe()).filter(|down| *down).map(|_| None);
-    let live = live.merge(down).take_while(Option::is_some).filter_map(|event| event).map(Ok::<_, Infallible>);
+    // And when the login that let it in has ended (退出登录, a new or removed password): whenever one ends, the stream
+    // looks again whether its request would still be let in. The computer itself needs no login.
+    let local = auth::is_local(peer.map(|peer| peer.0.0), &headers);
+    let token = headers.get(header::COOKIE).and_then(|value| value.to_str().ok()).and_then(auth::cookie_token).map(str::to_owned);
+    let guard = app.clone();
+    let let_in = move || local || guard.password.read().expect("password lock").is_none() || token.as_deref().is_some_and(|token| guard.sessions.valid(token));
+    let out = tokio_stream::wrappers::WatchStream::new(app.sessions.changes()).filter(move |_| !let_in()).map(|_| None);
+    let live = live.merge(down).merge(out).take_while(Option::is_some).filter_map(|event| event).map(Ok::<_, Infallible>);
     let stream: std::pin::Pin<Box<dyn Stream<Item = Result<SseEvent, Infallible>> + Send>> = Box::pin(tokio_stream::iter(first.into_iter().map(Ok)).chain(live));
     // An event, not a comment: the page notices by it when a stream has gone silent without an error.
     let mut response = Sse::new(stream).keep_alive(KeepAlive::new().interval(Duration::from_secs(15)).event(SseEvent::default().event("ping").data(""))).into_response();
@@ -730,6 +758,11 @@ pub async fn start_queue_with(app: &Arc<App>, profile: &Arc<Profile>, restart_ga
     }
     let mut empty = Vec::new();
     let entries = render::queue_tasks(&config, &tasks, app.catalog, restart_game, device_stops, &mut empty, &mut crafting);
+    // Nor when nothing of the list itself is left for MaaCore, which for a 库存合成 whose items the resource does not name
+    // is known only now: what the program puts around the list (the closing of the game) is no run by itself.
+    if !entries.iter().any(|entry| tasks.iter().any(|task| task["id"] == entry.id.as_str())) {
+        return Err(ApiError::new(400, format!("nothing left to run: {}", warnings.iter().chain(&empty).cloned().collect::<Vec<_>>().join("; "))));
+    }
     let label = tasks.iter().filter(|task| render::nothing_to_do(task).is_none()).map(render::task_label).collect::<Vec<_>>().join(", ");
     let mut lines: Vec<(Level, String)> = warnings.into_iter().chain(empty).map(|text| (Level::Warn, text)).collect();
     lines.extend(adjusted.lines.into_iter().chain(plan.skipped_line()).map(|text| (Level::Info, text)));
@@ -784,8 +817,8 @@ async fn niuza_listing(app: &Arc<App>, profile: &Profile, force: bool) -> Value 
     let catalog = app.catalog;
     tokio::task::spawn_blocking(move || {
         let fetched = activity.get(force);
-        let names = install::installed(&data).map(|installed| niuza::task_names(&installed.installation)).unwrap_or_default();
-        niuza::listing(catalog, &fetched, &client_type, &names)
+        let (names, core) = install::installed(&data).map(|installed| (niuza::task_names(&installed.installation), installed.version)).unwrap_or_default();
+        niuza::listing(catalog, &fetched, &client_type, &names, &core)
     })
     .await
     .unwrap_or_else(|_| json!({"entries": [], "fetched_at": null, "source": "none"}))
@@ -1013,10 +1046,18 @@ async fn webui_update(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String
     if !running.is_empty() && body["stop_runs"] != true {
         return Err(ApiError::conflict(format!("a run is active ({}); the update would stop it", running.join(", "))).code("runs_active").extra("names", json!(running)));
     }
+    // One at a time, from this moment: two clicks in the same instant, from two pages, would both find no update at work.
+    if app.updating.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        return Err(ApiError::conflict("an update of MaaCPFS is under way"));
+    }
     let (worker, sources) = (app.clone(), app.settings.update_sources.clone());
     tokio::spawn(async move {
         let data = worker.data.clone();
         let done = tokio::task::spawn_blocking(move || selfupdate::install(&data, &sources, &version, &kind)).await;
+        if !matches!(done, Ok(Ok(()))) {
+            // It failed: another one may be tried. After one that went well the program restarts.
+            worker.updating.store(false, std::sync::atomic::Ordering::SeqCst);
+        }
         for profile in worker.listed() {
             profile.emit("webui", json!({}));
         }

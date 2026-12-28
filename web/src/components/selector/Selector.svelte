@@ -13,8 +13,9 @@
   // Without any user (the first run) a short welcome takes the boxes' place, with the form of 添加用户 in it.
   import {onMount} from "svelte";
   import {errorText, get, post} from "../../lib/api";
-  import {formatTime, t} from "../../lib/i18n.svelte";
+  import {t} from "../../lib/i18n.svelte";
   import {boxHref, boxName, rowsFor, sameInstances, statusLine, switchFor, withLang} from "../../lib/instances";
+  import {zonedTime} from "../../lib/log";
   import {initShellStrings, shellJson} from "../../lib/shell";
   import Icon from "../Icon.svelte";
   import LogoutButton from "../LogoutButton.svelte";
@@ -60,7 +61,7 @@
   const boxes = $derived(
     entries.map((entry) => {
       const label = boxName(entry, t);
-      return {entry, label, line: statusLine(entry, t, formatTime), view: switchFor(entry), name: t("timers.label_for", {name: label})};
+      return {entry, label, line: statusLine(entry, t, zonedTime), view: switchFor(entry), name: t("timers.label_for", {name: label})};
     }),
   );
 

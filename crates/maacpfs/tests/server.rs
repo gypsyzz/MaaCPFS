@@ -313,6 +313,12 @@ fn the_log_and_its_stream() {
 }
 
 impl Server {
+    /// A POST to the local settings, with the program's token, as the app sends it.
+    fn local_post(&self, path: &str, body: Option<Value>) -> Answer {
+        let request = ureq::http::Request::builder().method("POST").uri(format!("{}{path}", self.base)).header("Authorization", format!("Bearer {}", self.app.local_token)).header("X-MAA-WebUI", "1").header("Content-Type", "application/json");
+        Server::answer(self.agent.run(request.body(body.map(|body| body.to_string()).unwrap_or_default()).unwrap()).unwrap())
+    }
+
     /// The stand-in MaaCore as the installed version.
     fn install_fake(&self) {
         let core = self.data.path().join("core/v0");
@@ -579,6 +585,49 @@ fn scripts_and_a_device_that_answers_late() {
     assert_eq!((bad.status, bad.body["field"].clone()), (400, json!("run.limit_minutes")));
 }
 
+/// 限制单次运行时长 is for the list's tasks. Once they have ended there is nothing left for it to stop: the script after the
+/// run and 完成后 follow as after any list that ended by itself, however long they take.
+#[cfg(unix)]
+#[test]
+fn the_time_limit_is_for_the_tasks() {
+    // A minute of the limit lasts 1.5 s here.
+    let server = start_custom("http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| settings.limit_minute = Duration::from_millis(1500));
+    let slug = server.add("张三");
+    server.install_fake();
+    let calls = || std::fs::read_to_string(server.data.path().join(format!("profiles/{slug}/state/calls.log"))).unwrap_or_default();
+    let queue = |config: Value, list: Value| {
+        let _ = std::fs::remove_file(server.data.path().join(format!("profiles/{slug}/state/calls.log")));
+        server.set_list(&slug, list);
+        let saved = server.set_config(&slug, config);
+        assert_eq!(saved.status, 200, "{}", saved.body);
+        // The lines of this run alone.
+        let before = server.get(&format!("/{slug}/api/log")).body["last_seq"].as_u64().unwrap_or(0);
+        let started = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"}));
+        assert_eq!(started.status, 200, "{}", started.body);
+        let run = server.wait_for(&slug, "idle");
+        let lines = server.get(&format!("/{slug}/api/log?after={before}")).body["lines"].clone();
+        let texts: Vec<String> = lines.as_array().unwrap().iter().map(|line| format!("{} {}", line["level"].as_str().unwrap(), line["text"].as_str().unwrap())).collect();
+        (run, texts)
+    };
+    let limit_line = "warn the run has reached its time limit (1 min), stopping".to_owned();
+    let home_line = "info 完成后: back to the home screen".to_owned();
+
+    // The list ends at once and its script takes twice the limit; 停止后执行「完成后」中的动作 is not ticked.
+    let (run, texts) = queue(json!({"post_action": "back_home", "run": {"limit": true, "limit_minutes": 1, "limit_post_action": false, "script_after": "sleep 3"}}), json!([{"type": "Award", "params": {}}]));
+    assert!(!texts.contains(&limit_line), "the limit is over with the tasks: {texts:?}");
+    assert_eq!(run["exit_code"], 0, "{texts:?}");
+    assert!(texts.contains(&home_line) && calls().contains("back_to_home"), "完成后 as after any list: {texts:?} {}", calls());
+
+    // A list that is still going at its limit is ended by it: without 完成后 while that is not ticked, with it when it is.
+    let long = json!([{"type": "Award", "params": {"sleep_ms": 30000}}]);
+    let (_, texts) = queue(json!({"run": {"script_after": ""}}), long.clone());
+    assert!(texts.contains(&limit_line), "{texts:?}");
+    assert!(!texts.contains(&home_line) && !calls().contains("back_to_home"), "{texts:?} {}", calls());
+    let (_, texts) = queue(json!({"run": {"limit_post_action": true}}), long);
+    assert!(texts.contains(&limit_line), "{texts:?}");
+    assert!(texts.contains(&home_line) && calls().contains("back_to_home"), "{texts:?} {}", calls());
+}
+
 /// 使用源石 counts for one run, unless 允许使用源石保存状态 is ticked.
 #[test]
 fn originite_for_one_run() {
@@ -701,6 +750,30 @@ fn what_cannot_start() {
     assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).body["error"], "no task is enabled");
 }
 
+/// 单次运行 is asked for by hand, so it takes its task on any day: the task's 周计划 and its tick are for list runs only.
+#[test]
+fn a_single_run_takes_its_task_on_any_day() {
+    let server = start();
+    let slug = server.add("张三");
+    server.install_fake();
+    let today = render::game_day(jiff::Timestamp::now(), "Official").weekday().to_monday_one_offset();
+    let other = if today == 7 { 1 } else { today + 1 };
+    let calls = || std::fs::read_to_string(server.data.path().join(format!("profiles/{slug}/state/calls.log"))).unwrap_or_default();
+    // The types with a 周计划 that need the stand-in alone (库存合成 takes the same way: stock_crafting_needs_the_patch),
+    // each planned for another day, then for no day at all, and not ticked.
+    for kind in ["Fight", "Infrast", "Depot", "OperBox"] {
+        for days in [json!([other]), json!([])] {
+            let list = server.set_list(&slug, json!([{"type": kind, "enabled": false, "weekdays": days}]));
+            assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 400, "{kind} {days}: nothing in the list for today");
+            let _ = std::fs::remove_file(server.data.path().join(format!("profiles/{slug}/state/calls.log")));
+            let started = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": list["tasks"][0]["id"]}));
+            assert_eq!((started.status, started.body["kind"].clone()), (200, json!("task")), "{kind} {days}: {}", started.body);
+            assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0, "{kind} {days}: {:?}", server.log_texts(&slug));
+            assert!(calls().lines().any(|line| line.starts_with(&format!("task {kind}"))), "{kind} {days}: {}", calls());
+        }
+    }
+}
+
 #[test]
 fn stock_crafting_needs_the_patch() {
     let server = start();
@@ -738,6 +811,16 @@ fn stock_crafting_needs_the_patch() {
     assert!(appended.contains(r#""wants":[{"id":"3303","target":7}]"#), "{appended}");
     assert!(appended.contains(r#""3301":{"kind":"other"}"#), "{appended}");
     assert_eq!(server.get(&format!("/{slug}/api/state")).body["capabilities"]["core_patch"], 7, "the stand-in's number");
+    // 仅在有对应加成干员时加工: asked for by a task stored without it, as this one from before the box, and not when it is
+    // stored as off. The stand-in's number is one that knows the key, so nothing is said about it.
+    assert!(appended.contains(r#""bonus_only":true"#), "{appended}");
+    assert!(!server.log_texts(&slug).iter().any(|text| text.contains("byproduct bonus")), "{:?}", server.log_texts(&slug));
+    let off = server.set_list(&slug, json!([{"type": "StockCraft", "params": {"skill3": true, "skill3_target": 7, "bonus_only": false}}]));
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": off["tasks"][0]["id"]})).status, 200);
+    assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0, "{:?}", server.log_texts(&slug));
+    let calls = std::fs::read_to_string(server.data.path().join(format!("profiles/{slug}/state/calls.log"))).unwrap();
+    let appended = calls.lines().rev().find(|line| line.contains("MiniGame@MaterialSynthesis@Begin")).unwrap();
+    assert!(appended.contains(r#""bonus_only":false"#), "{appended}");
     let unticked = server.set_list(&slug, json!([{"type": "StockCraft", "params": {}}]));
     let none = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": unticked["tasks"][0]["id"]}));
     assert_eq!((none.status, none.body["field"].clone()), (400, json!("params.gold")));
@@ -994,6 +1077,74 @@ fn timers_start_the_list() {
     server.tick(&minute(6));
     assert_eq!(lines(&format!("info timer {}: the update has ended; starting the task queue", hhmm(&sixth))), 1, "{:?}", server.log_texts(&slug));
     assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0);
+}
+
+impl Server {
+    /// Two users with the same timer, due at the time that is returned with their slugs: a short list each.
+    fn two_with_a_timer(&self) -> (String, String, jiff::ZonedDateTime) {
+        let (first, second) = (self.add("张三"), self.add("李四"));
+        self.install_fake();
+        let now = jiff::ZonedDateTime::now();
+        for slug in [&first, &second] {
+            self.set_list(slug, json!([{"type": "Custom", "name": "定时", "params": {"task_names": ["Wait"], "sleep_ms": 100}}]));
+            self.set_timers(slug, &[now.strftime("%H:%M").to_string()], false);
+        }
+        (first, second, now)
+    }
+
+    /// How often a timer has started this user's list.
+    fn timed_starts(&self, slug: &str) -> usize {
+        self.log_texts(slug).iter().filter(|line| line.starts_with("info timer ") && line.ends_with(": starting the task queue")).count()
+    }
+}
+
+/// Every user's timers on their own (the user's choice, 2026-12-27): a user whose look takes long holds up nobody.
+#[test]
+fn a_slow_look_at_one_user_holds_up_no_other() {
+    let server = start();
+    let (slow, quick, now) = server.two_with_a_timer();
+    // 张三, who comes first, takes long: the settings stay held, as anything in a look may take its time (a forced timer
+    // waits up to a minute for its run to end).
+    let first = server.app.profile(&slow).unwrap();
+    let held = server.handle.block_on(first.store.lock());
+    let look = {
+        let (app, handle, now) = (server.app.clone(), server.handle.clone(), now.clone());
+        std::thread::spawn(move || handle.block_on(scheduler::tick(&app, &now)))
+    };
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while server.timed_starts(&quick) == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!((server.timed_starts(&quick), server.timed_starts(&slow)), (1, 0), "李四's timer does not wait for 张三's look");
+    // A look that comes meanwhile leaves 张三 out and ends without them.
+    server.tick(&now);
+    drop(held);
+    look.join().unwrap();
+    assert_eq!((server.timed_starts(&quick), server.timed_starts(&slow)), (1, 1), "and 张三's own timer starts late, once");
+    for slug in [&slow, &quick] {
+        assert_eq!(server.wait_for(slug, "idle")["exit_code"], 0);
+    }
+}
+
+/// And a look that fails takes nobody else's timer with it, nor the looks that follow.
+#[test]
+fn a_failed_look_at_one_user_takes_no_other_with_it() {
+    let server = start();
+    let (broken, sound, now) = server.two_with_a_timer();
+    let first = server.app.profile(&broken).unwrap();
+    let failed = std::thread::spawn(move || {
+        let _state = first.state.lock().unwrap();
+        panic!("on purpose: 张三's state is left unusable");
+    });
+    assert!(failed.join().is_err());
+    server.tick(&now);
+    assert_eq!(server.timed_starts(&sound), 1, "{:?}", server.log_texts(&sound));
+    assert_eq!(server.wait_for(&sound, "idle")["exit_code"], 0);
+    let next = now.checked_add(jiff::SignedDuration::from_mins(1)).unwrap();
+    server.set_timers(&sound, &[next.strftime("%H:%M").to_string()], false);
+    server.tick(&next);
+    assert_eq!(server.timed_starts(&sound), 2, "the scheduler goes on");
+    assert_eq!(server.wait_for(&sound, "idle")["exit_code"], 0);
 }
 
 /// A stand-in for adb: a device at any address, a 1280x720 picture, input written to `input.log` beside it.
@@ -2011,6 +2162,141 @@ fn the_password_and_the_local_settings() {
     assert_eq!(server.get("/api/instances").body, json!([]));
 }
 
+/// A list of which nothing is left for MaaCore starts no run: also when the last of it is a 库存合成 whose items the
+/// installed resource does not name. 完成后 would otherwise close the game, or stop the device, after a run of nothing.
+#[test]
+fn a_list_with_nothing_left_starts_no_run() {
+    let server = start();
+    let slug = server.add("张三");
+    server.install_fake();
+    // Our library, and a resource without an item table.
+    std::fs::copy(common::fake_core(), server.data.path().join("core/v0").join(maacpfs::server::install::patched_file())).unwrap();
+    server.set_list(&slug, json!([{"type": "StockCraft", "params": {"skill3": true}}]));
+    for post_action in ["none", "exit_game"] {
+        assert_eq!(server.set_config(&slug, json!({"post_action": post_action})).status, 200);
+        let refused = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"}));
+        assert_eq!(refused.status, 400, "{post_action}: {}", refused.body);
+        assert_eq!(refused.body["error"], "nothing left to run: 库存合成 (库存合成): the resource names none of the ticked items; left out of this run", "{post_action}");
+        assert_eq!(server.get(&format!("/{slug}/api/state")).body["run"]["state"], "idle");
+    }
+    assert!(!server.data.path().join(format!("profiles/{slug}/state/calls.log")).exists(), "MaaCore was never started");
+    // With another task beside it the list runs, and says what it left out.
+    server.set_list(&slug, json!([{"type": "StockCraft", "params": {"skill3": true}}, {"type": "Award"}]));
+    assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);
+    assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0);
+    let texts = server.log_texts(&slug);
+    assert!(texts.contains(&"warn 库存合成 (库存合成): the resource names none of the ticked items; left out of this run".to_owned()), "{texts:?}");
+}
+
+/// A `server.json` that cannot be read is never written over: it is set aside first, and the change is made to a new
+/// file. What it held (the port, the password, the users' order) can be taken from the copy.
+#[test]
+fn local_settings_that_cannot_be_read_are_set_aside() {
+    let server = start();
+    let path = server.data.path().join("server.json");
+    let aside = || -> Vec<String> { std::fs::read_dir(server.data.path()).unwrap().flatten().map(|entry| entry.path()).filter(|file| file.file_name().unwrap().to_string_lossy().starts_with("server.json.invalid-")).map(|file| std::fs::read_to_string(file).unwrap()).collect() };
+    for (broken, path_of, body) in [("{\"port\": 6001, \"order\": [", "/local/api/settings", json!({"lang": "en"})), ("[\"no settings\"]", "/local/api/password", json!({"password": null}))] {
+        std::fs::write(&path, broken).unwrap();
+        let answer = server.local_post(path_of, Some(body));
+        assert_eq!(answer.status, 200, "{}", answer.body);
+        assert!(aside().contains(&broken.to_owned()), "{broken}: kept aside as it was");
+        assert!(maacpfs::server::doc::read_json(&path).unwrap().is_object(), "and a new file in its place");
+    }
+    assert_eq!(maacpfs::server::doc::read_json(&path).unwrap(), json!({}), "a removed password leaves nothing");
+}
+
+/// The log's stream of a browser that was let in by its login ends when that login does: at 退出登录, and when the
+/// password is changed or removed (which ends every login). The computer itself needs no login, and its streams go on.
+#[test]
+fn a_log_stream_ends_with_its_login() {
+    use std::io::{Read, Write};
+    let server = start_custom("http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| {
+        let port = settings.port;
+        settings.allowed_hosts.push(format!("maa.example:{port}"));
+    });
+    let port: u16 = server.base.rsplit(':').next().unwrap().parse().unwrap();
+    let slug = server.add("张三");
+    assert_eq!(server.local_post("/local/api/password", Some(json!({"password": "secret"}))).status, 200);
+    let login = || {
+        let (status, head, _) = from_another_device(port, "POST", "/api/login", None, Some(r#"{"password": "secret"}"#));
+        assert_eq!(status, 200);
+        head.lines().find(|line| line.to_lowercase().starts_with("set-cookie:")).unwrap().split_once(':').unwrap().1.trim().split(';').next().unwrap().to_owned()
+    };
+    // The stream as another device opens it, read until its first lines have come.
+    let open = |host: &str, cookie: Option<&str>| {
+        let mut stream = std::net::TcpStream::connect(("127.0.0.1", port)).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+        let cookie = cookie.map(|cookie| format!("Cookie: {cookie}\r\n")).unwrap_or_default();
+        stream.write_all(format!("GET /{slug}/api/log/stream HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n{cookie}\r\n").as_bytes()).unwrap();
+        let mut seen = String::new();
+        let mut buffer = [0u8; 4096];
+        while !seen.contains("event: hello") {
+            let count = stream.read(&mut buffer).unwrap();
+            assert!(count > 0, "{seen}");
+            seen.push_str(&String::from_utf8_lossy(&buffer[..count]));
+        }
+        assert!(seen.starts_with("HTTP/1.1 200"), "{seen}");
+        stream
+    };
+    // Whether the server has ended the stream: its end comes, where an open one only runs into the read's time limit.
+    let ended = |stream: &mut std::net::TcpStream| {
+        let mut buffer = [0u8; 4096];
+        loop {
+            match stream.read(&mut buffer) {
+                Ok(0) => return true,
+                Ok(_) => {}
+                Err(_) => return false,
+            }
+        }
+    };
+
+    let (first, second) = (login(), login());
+    let (mut one, mut two, mut own) = (open("maa.example", Some(&first)), open("maa.example", Some(&second)), open("127.0.0.1", None));
+    assert_eq!(from_another_device(port, "POST", "/api/logout", Some(&first), Some("{}")).0, 200);
+    assert!(ended(&mut one), "退出登录 ends that browser's stream");
+    assert!(!ended(&mut two), "another browser's login goes on");
+    assert_eq!(server.local_post("/local/api/password", Some(json!({"password": "another"}))).status, 200);
+    assert!(ended(&mut two), "a new password ends every login");
+    assert!(!ended(&mut own), "the computer itself needs none");
+}
+
+/// A user who is removed takes along what server.json holds under their address name: the place in the order, the
+/// place of the user listed first, and the default container. A user added later who gets the same address name starts
+/// with none of it, also before the server is started again.
+#[test]
+fn a_removed_user_leaves_nothing_to_the_next_of_that_name() {
+    // As a server that was started with 甲 listed first and with default containers.
+    let server = start_custom("http://127.0.0.1:9/activity.json", "http://127.0.0.1:9", |settings| {
+        settings.main = Some("jia".into());
+        settings.containers.insert("jia".into(), "android-1".into());
+        settings.containers.insert("yi".into(), "android-2".into());
+    });
+    let local = |path: &str, body: Option<Value>| server.local_post(path, body);
+    let stored = || maacpfs::server::doc::read_json(&server.data.path().join("server.json")).unwrap();
+    let instance = |slug: &str| server.get("/api/instances").body.as_array().unwrap().iter().find(|item| item["slug"] == slug).cloned().unwrap();
+    let has_device = |slug: &str| server.get(&format!("/{slug}/api/state")).body["capabilities"]["device_power"].clone();
+    assert_eq!((server.add("甲"), server.add("乙")), ("jia".to_owned(), "yi".to_owned()));
+    let saved = local("/local/api/settings", Some(json!({"order": ["yi", "jia"], "main": "jia", "containers": {"jia": "android-1", "yi": "android-2"}})));
+    assert_eq!(saved.status, 200, "{}", saved.body);
+    assert_eq!(instance("jia")["main"], true);
+    if cfg!(target_os = "linux") {
+        assert_eq!(has_device("jia"), true, "the default container");
+    }
+
+    assert_eq!(local("/local/api/profiles/jia/remove", None).status, 200);
+    let left = stored();
+    assert_eq!((left["order"].clone(), left.get("main").cloned().unwrap_or(Value::Null), left["containers"].clone()), (json!(["yi"]), Value::Null, json!({"yi": "android-2"})), "{left}");
+
+    assert_eq!(server.add("甲"), "jia", "the same address name again");
+    assert_eq!(instance("jia")["main"], false);
+    assert_eq!(has_device("jia"), false, "no container of the user before");
+    assert_eq!(has_device("yi"), cfg!(target_os = "linux"), "the others keep theirs");
+    assert_eq!(server.get("/api/instances").body.as_array().unwrap().iter().map(|item| item["slug"].clone()).collect::<Vec<_>>(), [json!("yi"), json!("jia")], "new: last in the order");
+    // And after a restart.
+    let again = ServerSettings::load(&server.data.path().join("server.json"));
+    assert_eq!((again.main, again.containers.get("jia").cloned(), again.order), (None, None, vec!["yi".to_owned()]));
+}
+
 /// The program's own update of a `tar.gz` install: the new program from the release, the old one kept, and the new one
 /// started in its place with the same arguments.
 #[cfg(unix)]
@@ -2093,6 +2379,10 @@ fn the_program_updates_itself() {
     assert_eq!((status, asked["code"].clone(), asked["names"].clone()), (409, json!("runs_active"), json!(["张三"])), "{asked}");
     let (status, started) = post(&format!("/{slug}/api/webui/update"), json!({"version": "99.0.0", "stop_runs": true}));
     assert_eq!(status, 202, "{started}");
+    // A second click in the same moment, from this page or another: one update at a time, also before the first has
+    // written down that it is at work.
+    let (status, second) = post(&format!("/{slug}/api/webui/update"), json!({"version": "99.0.0", "stop_runs": true}));
+    assert_eq!((status, second["error"].clone()), (409, json!("an update of MaaCPFS is under way")), "{second}");
     let deadline = Instant::now() + Duration::from_secs(20);
     while !mark.is_file() {
         assert!(Instant::now() < deadline, "the new program was not started: {}", std::fs::read_to_string(data.join("cache/webui_update.log")).unwrap_or_default());

@@ -28,6 +28,8 @@ uint32_t ASSTAPI AsstMaaCPFSPatch()
 //                                   item too; a dualchip's recipe is its 芯片组 and 芯片助剂 (32001)
 //       "wants": [{"id": "<id>", "target": <1 to 9999>}, ...],
 //                                   in the order to craft; gold, purple, skill or dualchip, each once
+//       "bonus_only": false,        optional: a unit is crafted only while the recipe page shows a byproduct bonus
+//                                   for the stationed operator (since patch 4; a library before it refuses the key)
 //       "dry": false,               optional, for checks on a device: opened and recognised, nothing crafted
 //       "factory_waits": [<ms a unit>, <ms more>]
 //                                   optional, for tests: the wait for dual chips instead of 1000 and 3000
@@ -86,7 +88,7 @@ std::optional<asst::maacpfs::CraftSettings> read_stock(const json::value& value,
         return std::nullopt;
     }
     const json::object& stock = value.as_object();
-    if (!only_keys(stock, { "items", "wants", "dry", "factory_waits" }, problem, "stock")) {
+    if (!only_keys(stock, { "items", "wants", "bonus_only", "dry", "factory_waits" }, problem, "stock")) {
         return std::nullopt;
     }
     if (!stock.contains("items") || !stock.at("items").is_object()) {
@@ -172,6 +174,13 @@ std::optional<asst::maacpfs::CraftSettings> read_stock(const json::value& value,
             return std::nullopt;
         }
         settings.wants.push_back({ id, *target });
+    }
+    if (stock.contains("bonus_only")) {
+        if (!stock.at("bonus_only").is_boolean()) {
+            problem = "stock.bonus_only is not true or false";
+            return std::nullopt;
+        }
+        settings.bonus_only = stock.at("bonus_only").as_boolean();
     }
     if (stock.contains("dry")) {
         if (!stock.at("dry").is_boolean()) {

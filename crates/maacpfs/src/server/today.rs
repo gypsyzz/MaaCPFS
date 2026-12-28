@@ -47,15 +47,16 @@ fn is_event_code(code: &str) -> bool {
 }
 
 /// Whether `stage` can be fought now, by the page's stage list (`options::stage_options`): the rules of its note under
-/// the field (`stageNote`). A code the list does not know is open, except two letters and a number (`AD-7`), which is a
-/// stage of an event that has ended; without MAA's activity data nobody can tell, so it counts as open.
+/// the field (`stageNote`). A code the list does not know is open, except two letters and a number (`AD-7`) and an
+/// `SSReopen-XX`, which are of an event or a rerun that has ended (as `is_over` has it); without MAA's activity data
+/// nobody can tell, so it counts as open.
 fn is_open(stage: &str, stages: &Value) -> bool {
     let code = options::stage_code(stage);
     let listed = || stages["options"].as_array().into_iter().flatten();
     let series = || listed().find(|entry| entry["kind"] == "permanent" && entry["value"].as_str().is_some_and(|value| is_event_code(value) && value[..3] == code[..3]));
     match listed().find(|entry| entry["value"] == stage || entry["value"] == code).or_else(|| if is_event_code(code) { series() } else { None }) {
         Some(entry) => entry["open"] == true && entry["usable"] != false,
-        None => !is_event_code(code) || stages["activity"] != true,
+        None => !(is_event_code(code) || stage.starts_with("SSReopen-")) || stages["activity"] != true,
     }
 }
 
@@ -263,9 +264,16 @@ mod tests {
         assert_eq!(run("", json!(["UR-5"])).0, "", "当前/上次 is always open");
         assert_eq!(run("CE-6", json!(["AD-7"])).1, Err("作战: none of its stages is open today (CE-6, AD-7)".into()));
         assert_eq!(run("CE-6", json!([])), ("CE-6".into(), Ok(vec![])), "a stage alone goes to MaaCore as before");
+        // A rerun's SSReopen-XX that MAA's data lists no more has ended, as is_over says of it: the candidates have
+        // their turn. One that is listed as open is fought.
+        assert_eq!(run("SSReopen-AD", json!(["CE-6", "1-7"])), ("1-7".into(), Ok(vec!["作战: SSReopen-AD is not open today; 1-7 instead".into()])));
+        assert_eq!(run("SSReopen-AD", json!(["CE-6"])).1, Err("作战: none of its stages is open today (SSReopen-AD, CE-6)".into()));
+        let mut rerun = stages(3);
+        rerun["options"].as_array_mut().unwrap().push(json!({"value": "SSReopen-AD", "kind": "event", "open": true, "usable": true}));
+        assert!(is_open("SSReopen-AD", &rerun) && !is_open("SSReopen-AD", &stages(3)));
         let mut unknown = stages(3);
         unknown["activity"] = json!(false);
-        assert!(is_open("AD-7", &unknown) && !is_open("CE-6", &unknown), "without MAA's data nobody can tell");
+        assert!(is_open("AD-7", &unknown) && is_open("SSReopen-AD", &unknown) && !is_open("CE-6", &unknown), "without MAA's data nobody can tell");
     }
 
     #[test]

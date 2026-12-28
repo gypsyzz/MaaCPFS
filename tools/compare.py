@@ -231,6 +231,8 @@ INTENDED = [
     (r"^POST /api/update: .*target must be one of hot-update, core, all", "the target cli is gone with maa-cli (SPEC 4.4)"),
     (r"^/api/webui\.enabled:", "MaaCPFS checks its own releases; this copy of maa-webui has no release address"),
     (r"^  only maa-webui: task Depot \{\}$", "库存合成 scans the depot inside the patched task (SPEC 9.5)"),
+    (r"^/api/catalog\.tasks\.StockCraft\.(fields: 10 items in maa-webui, 11 in MaaCPFS$|defaults\.bonus_only: only MaaCPFS has it)", "库存合成's box 仅在有对应加成干员时加工 is MaaCPFS's (SPEC 8)"),
+    (r"^/api/options/stages\.options\[\d+\]\.(drops: 3 items in maa-webui, 1 in MaaCPFS$|tip\.(zh|en): maa-webui \"PR-[A-D]-1/2: )", "a chip stage shows the stock of what it drops only (SPEC 8)"),
 ]
 
 

@@ -167,6 +167,18 @@ export function timeOf(ts: unknown): string {
   return match ? match[1] : "";
 }
 
+// "2026-12-28T04:02:00+08:00" -> "2026-12-28 04:02 UTC+8": a timer's start as the program's computer has it, with that
+// clock's zone. The timers go by that clock, and the page may be open in another zone. A no-break space keeps the zone
+// on the line of its time.
+export function zonedTime(ts: unknown): string {
+  const match = typeof ts === "string" ? ts.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}:\d{2})(?::\d{2}(?:\.\d+)?)?(Z|[+-]\d{2}:\d{2})$/) : null;
+  if (!match) return typeof ts === "string" ? ts : "";
+  const [, date, time, zone] = match;
+  const [hours, minutes] = zone === "Z" ? ["+00", "00"] : zone.split(":");
+  const whole = `${hours[0]}${Number(hours.slice(1))}`;
+  return `${date} ${time}\u00a0UTC${minutes === "00" ? whole : `${whole}:${minutes}`}`;
+}
+
 export function levelOf(line: LogLine): "info" | "warn" | "error" | "debug" {
   return line.level === "warn" || line.level === "error" || line.level === "debug" ? line.level : "info";
 }

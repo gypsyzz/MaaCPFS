@@ -515,9 +515,16 @@ pub struct Store {
     queue_path: PathBuf,
     config: Value,
     tasks: Vec<Value>,
+    /// The list's file could not be used when this was loaded: it is set aside, and the list is the default one.
+    list_set_aside: bool,
 }
 
 impl Store {
+    /// Whether the list's file was set aside at this load, so that the list is the default one and not the user's.
+    pub fn list_set_aside(&self) -> bool {
+        self.list_set_aside
+    }
+
     /// Loads (or creates) both files. An invalid file is renamed aside and replaced by the defaults; the warnings say so.
     /// `defaults` gives a task type's catalog defaults, for the seeded list.
     pub fn load(folder: &Path, defaults: &dyn Fn(&str) -> Value) -> (Self, Vec<String>) {
@@ -549,7 +556,7 @@ impl Store {
         if !config_path.exists() {
             let _ = doc::write_json(&config_path, &config);
         }
-        let mut store = Self { config_path, queue_path, config, tasks: Vec::new() };
+        let mut store = Self { config_path, queue_path, config, tasks: Vec::new(), list_set_aside: false };
         let raw_tasks = match doc::read_json(&store.queue_path) {
             Ok(document) => match doc::object(&document, "", Some(&["version", "tasks"]), &["tasks"]).and_then(|map| validate_tasks(&map["tasks"], "tasks").map(|tasks| (tasks, map["tasks"].clone()))) {
                 Ok((tasks, raw)) => {
@@ -558,12 +565,14 @@ impl Store {
                 }
                 Err(error) => {
                     warnings.push(set_aside(&store.queue_path, &error.to_string()));
+                    store.list_set_aside = true;
                     None
                 }
             },
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => None,
             Err(error) => {
                 warnings.push(set_aside(&store.queue_path, &error.to_string()));
+                store.list_set_aside = true;
                 None
             }
         };
@@ -686,7 +695,7 @@ fn seed_tasks(defaults: &dyn Fn(&str) -> Value) -> Vec<Value> {
 }
 
 /// Renames an invalid file aside (`<name>.invalid-<stamp>`) and says so.
-fn set_aside(path: &Path, detail: &str) -> String {
+pub(super) fn set_aside(path: &Path, detail: &str) -> String {
     let stamp = jiff::ZonedDateTime::now().strftime("%Y%m%d-%H%M%S").to_string();
     let name = path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default();
     let target = path.with_file_name(format!("{name}.invalid-{stamp}"));

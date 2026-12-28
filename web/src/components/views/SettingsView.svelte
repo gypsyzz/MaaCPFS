@@ -12,7 +12,7 @@
   import {formatTime, lang, setLang, t} from "../../lib/i18n.svelte";
   import {chinese} from "../../lib/logtext";
   import {nextId} from "../../lib/ids";
-  import type {LogStore} from "../../lib/log";
+  import {zonedTime, type LogStore} from "../../lib/log";
   import {getPath} from "../../lib/paths";
   import {configPatch} from "../../lib/schema";
   import {blockedText, hasMaaCli, linkUrl, maaUpdateTargets, noteBlocks, runsActive, stepList, topNotice, updateOutcome, whenParts} from "../../lib/webui";
@@ -186,7 +186,7 @@
   }
 
   // The timer switch in the top bar (DESIGN 12.4): off, the times below are kept but nothing starts at them.
-  const nextTimerText = $derived(runState.enabled === false ? t("settings.schedule.timers_off") : runState.nextTimer ? t("settings.schedule.next", {time: formatTime(runState.nextTimer)}) : t("settings.schedule.next_none"));
+  const nextTimerText = $derived(runState.enabled === false ? t("settings.schedule.timers_off") : runState.nextTimer ? t("settings.schedule.next", {time: zonedTime(runState.nextTimer)}) : t("settings.schedule.next_none"));
 
   // 性能设置 ------------------------------------------------------------------------------------------------------------
 

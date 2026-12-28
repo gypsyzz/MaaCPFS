@@ -18,7 +18,7 @@ namespace asst::maacpfs
 {
 // The number of this patch, which the exported AsstMaaCPFSPatch gives. MaaCore as MAA publishes it has no such
 // function, which tells the MaaCPFS worker that the crafting functions are not there.
-inline constexpr uint32_t PatchNumber = 3;
+inline constexpr uint32_t PatchNumber = 4;
 
 // A Custom task's entry that our crafting takes: MiniGame@MaterialSynthesis@Begin with params.maacpfs.
 bool claims_crafting(const std::string& task_name, const json::value& params);

@@ -44,7 +44,8 @@ pub fn depot_items(details: &Value) -> Option<BTreeMap<String, i64>> {
     (!items.is_empty()).then_some(items)
 }
 
-/// The stock: from `depot.json`, replaced by a finished scan, raised by drops, changed by crafts.
+/// The stock: from `depot.json`, replaced by a finished scan (仓库识别's, or the one 库存合成 begins with), raised by drops,
+/// changed by crafts.
 pub struct Depot {
     path: PathBuf,
     pub items: BTreeMap<String, i64>,
@@ -86,7 +87,8 @@ impl Depot {
             return (false, None);
         }
         let changed = match details["what"].as_str() {
-            Some("DepotInfo") if details["taskchain"] == "Depot" && details["details"]["done"] == true => self.scanned(&details["details"]),
+            // 仓库识别, and the scan that 库存合成 makes itself inside its Custom task (only our crafting scans there).
+            Some("DepotInfo") if matches!(details["taskchain"].as_str(), Some("Depot" | "Custom")) && details["details"]["done"] == true => self.scanned(&details["details"]),
             Some("StageDrops") => self.dropped(&details["details"]["drops"]),
             Some("MaaCPFSLine") => self.crafted(&details["details"]["crafted"], table),
             _ => false,
@@ -378,6 +380,37 @@ mod tests {
         assert_eq!(again.items, depot.items);
         std::fs::write(folder.path().join("depot.json"), "{\"version\": 2}").unwrap();
         assert_eq!(Depot::load(folder.path().join("depot.json")).1.unwrap(), "depot.json is not valid; no depot stock until the next Depot scan");
+    }
+
+    /// 库存合成 scans the depot itself, inside its Custom task: a finished scan of it is the stock from then on, as one of
+    /// 仓库识别 is (the user's choice, 2026-12-28).
+    #[test]
+    fn the_scan_of_stock_crafting_is_stored_too() {
+        let folder = tempfile::tempdir().unwrap();
+        let (mut depot, _) = Depot::load(folder.path().join("depot.json"));
+        let mut table = table;
+        let earlier = extra("DepotInfo", "Depot", json!({"done": true, "data": "{\"30012\": 10, \"3302\": 7}"}));
+        assert!(depot.message(20003, &earlier, &mut table).0);
+        let at = depot.synced_at.clone();
+        // A page of the crafting's scan is no result yet; the finished scan replaces the stock whole.
+        let page = extra("DepotInfo", "Custom", json!({"done": false, "data": "{\"30012\": 4}"}));
+        assert!(!depot.message(20003, &page, &mut table).0);
+        assert_eq!(json!(depot.items), json!({"30012": 10, "3302": 7}));
+        let own = extra("DepotInfo", "Custom", json!({"done": true, "data": "{\"30012\": 4, \"3302\": 9, \"3303\": 2}"}));
+        assert!(depot.message(20003, &own, &mut table).0);
+        assert_eq!(json!(depot.items), json!({"30012": 4, "3302": 9, "3303": 2}));
+        assert!(depot.synced_at.is_some() && depot.synced_at >= at);
+        // The crafts that follow it move the stock it gave.
+        let craft = extra("MaaCPFSLine", "Custom", json!({"level": "INFO", "text": "…", "crafted": {"item": "3303", "units": 1, "depth": 0}}));
+        assert!(depot.message(20003, &craft, &mut table).0);
+        assert_eq!(json!(depot.items), json!({"30012": 4, "3302": 6, "3303": 3}));
+        let (again, _) = Depot::load(folder.path().join("depot.json"));
+        assert_eq!(again.items, depot.items);
+        // An empty one is a failed scan, and a scan of any other task is not taken.
+        for (chain, data) in [("Custom", "{}"), ("OperProgress", "{\"30012\": 1}")] {
+            assert!(!depot.message(20003, &extra("DepotInfo", chain, json!({"done": true, "data": data})), &mut table).0, "{chain}");
+        }
+        assert_eq!(depot.items["30012"], 4);
     }
 
     #[test]

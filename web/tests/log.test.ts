@@ -4,7 +4,7 @@
 import assert from "./assert";
 import {test} from "vitest";
 
-import {LogStore, MAX_LINES, SILENT_MS, levelOf, timeOf, type LogLine} from "../src/lib/log";
+import {LogStore, MAX_LINES, SILENT_MS, levelOf, timeOf, zonedTime, type LogLine} from "../src/lib/log";
 import {VIEWS, VIEW_PATHS, hasSideColumn, isView, viewHref, viewOfPath} from "../src/lib/router";
 
 function fakeView() {
@@ -110,6 +110,19 @@ test("a view's name: the four views and nothing else", () => {
   assert.deepEqual(VIEWS, ["farm", "battle", "niuza", "settings"]);
   for (const view of VIEWS) assert.equal(isView(view), true, view);
   for (const other of ["", "Farm", "toString", "constructor", "__proto__", null, undefined, 3]) assert.equal(isView(other), false, String(other));
+});
+
+test("a timer's start with the zone of the computer's clock", () => {
+  const shown = (ts: unknown) => zonedTime(ts).replace("\u00a0", "_");
+  assert.equal(shown("2026-12-28T04:02:00+08:00"), "2026-12-28 04:02_UTC+8", "the zone stays on the line of its time");
+  assert.equal(shown("2026-12-28T04:02:00-07:00"), "2026-12-28 04:02_UTC-7", "never moved into the browser's zone");
+  assert.equal(shown("2026-12-28T04:02:00+05:30"), "2026-12-28 04:02_UTC+5:30");
+  assert.equal(shown("2026-12-28T04:02:00-03:30"), "2026-12-28 04:02_UTC-3:30");
+  assert.equal(shown("2026-12-28T04:02:00+00:00"), "2026-12-28 04:02_UTC+0");
+  assert.equal(shown("2026-12-28T04:02:00.5Z"), "2026-12-28 04:02_UTC+0");
+  assert.equal(shown("2026-12-28T04:02+10:00"), "2026-12-28 04:02_UTC+10");
+  assert.equal(shown("2026-12-28 04:02"), "2026-12-28 04:02", "no zone in it: as it came");
+  for (const odd of [null, undefined, 5]) assert.equal(zonedTime(odd), "", String(odd));
 });
 
 test("a line's time and level as the panel shows them", () => {

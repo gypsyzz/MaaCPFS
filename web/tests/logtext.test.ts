@@ -91,6 +91,9 @@ test("库存合成", () => {
     "stopped: 1 of 2 items below their target reached it; no workshop operator with full morale is left": "材料合成停止: 2 种未达到目标的材料中，已达到 1 种；没有可用的满心情加工站干员",
     "stopped: 0 of 2 items below their target reached it; the workshop's pages were not recognised twice in a row": "材料合成停止: 2 种未达到目标的材料中，已达到 0 种；连续两次无法识别加工站页面",
     "nothing to craft: all 5 items are at or above their target": "无需合成: 全部 5 种材料均已达到目标",
+    "the stationed operator gives no byproduct bonus for [3303]; another one is chosen": "进驻干员对 [3303] 没有副产品加成，更换干员",
+    "技巧概要·卷3 [3303]: crafted 0 of 5; no workshop operator with a byproduct bonus for it has full morale; the other 技巧概要 items are not tried": "技巧概要·卷3 [3303]: 已合成 0 / 5；没有对它有副产品加成的满心情加工站干员，其余技巧概要本次不再尝试",
+    "D32钢 [30135]: crafted 2 of 5; no workshop operator with a byproduct bonus for it has full morale; the other gold and purple items are not tried": "D32钢 [30135]: 已合成 2 / 5；没有对它有副产品加成的满心情加工站干员，其余金色和紫色材料本次不再尝试",
     "先锋双芯片 [3213]: 0 of 2, making 2": "先锋双芯片 [3213]: 现有 0 / 2，制造 2 个",
     "近卫双芯片 [3223]: 1 of 4; not made: fewer than 2 近卫芯片组 [3222] (1)": "近卫双芯片 [3223]: 现有 1 / 4，没有制造: 近卫芯片组 [3222] 不足 2 个（现有 1）",
     "近卫双芯片 [3223]: 1 of 4; not made: the number of 近卫芯片组 [3222] in the depot could not be read": "近卫双芯片 [3223]: 现有 1 / 4，没有制造: 无法识别仓库中 近卫芯片组 [3222] 的数量",
@@ -118,6 +121,26 @@ test("the summary at the end", () => {
     "----------------------------------------": "----------------------------------------",
   };
   for (const [line, text] of Object.entries(log)) assert.equal(zh(line), text, line);
+});
+
+test("a library of ours from before the byproduct check is named", () => {
+  // The server's line as run.rs writes it (bonus_not_checked), with the numbers of a real case.
+  assert.equal(
+    zh("MaaCore's patch 3 cannot look for the byproduct bonus (patch 4 can): 库存合成 crafts with any operator who has full morale; update MaaCore"),
+    "MaaCore 的补丁 3 不能检查副产品加成（补丁 4 起支持）：库存合成会用任意满心情的干员加工；请更新 MaaCore",
+  );
+});
+
+test("a scan of operators that found fewer than the record", () => {
+  // The server's line as toolbox.rs writes it (OperBox::message).
+  assert.equal(zh("干员识别 found 12 operators, fewer than the 441 on record, so it has missed some; the record stays as it is"), "干员识别只识别到 12 名干员，少于已记录的 441 名，说明有遗漏；保留原有结果");
+});
+
+test("the timer switch that the program switched off", () => {
+  // As profile.rs writes them (Profile::open, ProfileState::load).
+  assert.equal(zh("the list was replaced by the default one, so the timer switch is off until it is switched on again"), "任务列表无法使用，已换成默认列表，因此定时已关闭，需要手动重新开启");
+  const state = zh("state.json was invalid (expected value at line 1 column 1); moved to state.json.invalid-20261228-150000; using defaults; the timer switch is off until it is switched on again");
+  assert.ok(state.endsWith("；定时已关闭，需要手动重新开启"), state);
 });
 
 test("what no rule knows stays as it is", () => {

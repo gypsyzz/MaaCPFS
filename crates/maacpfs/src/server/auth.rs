@@ -83,17 +83,24 @@ pub struct Sessions {
     /// SHA-256 of each token -> when it was made.
     known: Mutex<HashMap<String, String>>,
     failures: Mutex<HashMap<IpAddr, (Instant, usize)>>,
+    /// Counts the logins that ended: what was let in by one looks again whether it still holds (`changes`).
+    ended: tokio::sync::watch::Sender<u64>,
 }
 
 impl Sessions {
     pub fn open(data: &Path) -> Self {
         let path = data.join("sessions.json");
         let known = doc::read_json(&path).ok().and_then(|stored| stored["sessions"].as_object().cloned()).unwrap_or_default().into_iter().filter_map(|(hash, made)| made.as_str().map(|made| (hash, made.to_owned()))).collect();
-        Self { path, known: Mutex::new(known), failures: Mutex::new(HashMap::new()) }
+        Self { path, known: Mutex::new(known), failures: Mutex::new(HashMap::new()), ended: tokio::sync::watch::Sender::new(0) }
     }
 
     fn save(&self, known: &HashMap<String, String>) {
         let _ = doc::write_json(&self.path, &json!({"version": 1, "sessions": known}));
+    }
+
+    /// Changes whenever a login has ended (退出登录, a new or removed password).
+    pub fn changes(&self) -> tokio::sync::watch::Receiver<u64> {
+        self.ended.subscribe()
     }
 
     pub fn valid(&self, token: &str) -> bool {
@@ -133,6 +140,8 @@ impl Sessions {
         let mut known = self.known.lock().expect("sessions lock");
         if known.remove(&digest(token)).is_some() {
             self.save(&known);
+            drop(known);
+            self.ended.send_modify(|count| *count += 1);
         }
     }
 
@@ -141,6 +150,8 @@ impl Sessions {
         let mut known = self.known.lock().expect("sessions lock");
         known.clear();
         self.save(&known);
+        drop(known);
+        self.ended.send_modify(|count| *count += 1);
     }
 }
 

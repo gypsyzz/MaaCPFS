@@ -65,8 +65,8 @@ impl OperBox {
         (Self { path, doc }, warning)
     }
 
-    /// A callback: whether a scan has finished, and a warning when it could not be written. An empty result is a failed
-    /// scan, after which the operators stay.
+    /// A callback: whether a finished scan was taken, and a warning when it was not, or could not be written. An empty
+    /// result is a failed scan, after which the operators stay; so they do after one that found fewer than are on record.
     pub fn message(&mut self, code: i32, details: &Value) -> (bool, Option<String>) {
         let found = &details["details"];
         if code != SUB_TASK_EXTRA_INFO || details["what"] != "OperBoxInfo" || found["done"] != true {
@@ -89,6 +89,12 @@ impl OperBox {
             .collect();
         if own.is_empty() {
             return (false, None);
+        }
+        // The game takes no operator away, so a later scan finds as many or more. One with fewer has missed some (a scan
+        // right after another begins at the end of the game's list), and the record stays (the user's choice, 2026-12-28).
+        let before = self.doc["own"].as_array().map_or(0, Vec::len);
+        if own.len() < before {
+            return (false, Some(format!("干员识别 found {} operators, fewer than the {before} on record, so it has missed some; the record stays as it is", own.len())));
         }
         // An operator with a second form has two entries of one name, and the scan names only the present one.
         let owned = |operator: &Value| own.iter().any(|mine| mine["id"] == operator["id"] || mine["name"] == operator["name"]);
@@ -143,6 +149,23 @@ mod tests {
         assert!(!box_.message(20003, &scan(false, own.clone())).0, "not finished");
         assert_eq!(box_.message(20003, &scan(true, own)), (true, None));
         assert!(!box_.message(20003, &scan(true, json!([]))).0, "an empty scan keeps the operators");
+        // The game takes no operator away: a finished scan with fewer than the record has missed some, and the record
+        // stays. With as many, or more, it is the new record.
+        let amiya = json!({"id": "char_1", "name": "阿米娅", "own": true, "rarity": 5, "elite": 2, "level": 60, "potential": 6});
+        let blaze = |level: i64| json!({"id": "char_2", "name": "煌", "own": true, "rarity": 6, "elite": 2, "level": level, "potential": 1});
+        assert_eq!(box_.message(20003, &scan(true, json!([amiya, blaze(30)]))), (true, None), "more than before");
+        let at = box_.doc["scanned_at"].clone();
+        let (taken, warning) = box_.message(20003, &scan(true, json!([blaze(90)])));
+        assert!(!taken);
+        assert_eq!(warning.unwrap(), "干员识别 found 1 operators, fewer than the 2 on record, so it has missed some; the record stays as it is");
+        assert_eq!((box_.doc["own"].as_array().unwrap().len(), box_.doc["own"][1]["level"].clone(), box_.doc["scanned_at"].clone()), (2, json!(30), at));
+        assert_eq!(doc::read_json(&path).unwrap()["own"].as_array().unwrap().len(), 2, "the file too");
+        assert_eq!(box_.message(20003, &scan(true, json!([amiya, blaze(90)]))), (true, None), "as many as before");
+        assert_eq!(box_.doc["own"][1]["level"], 90);
+        // Back to the one operator the rest of this test reads.
+        let _ = std::fs::remove_file(&path);
+        let (mut box_, _) = OperBox::load(path.clone());
+        assert_eq!(box_.message(20003, &scan(true, json!([amiya]))), (true, None));
         let (again, warning) = OperBox::load(path.clone());
         assert!(warning.is_none());
         assert_eq!((again.doc["own"].clone(), again.doc["missing"].clone()), (json!([{"id": "char_1", "name": "阿米娅", "name_en": "Amiya", "rarity": 5, "elite": 2, "level": 60, "potential": 6}]), json!([{"id": "char_2", "name": "煌", "rarity": 6}])));

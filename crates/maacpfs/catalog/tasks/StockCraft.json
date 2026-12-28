@@ -20,7 +20,8 @@
     "skill2": false,
     "skill2_target": 10,
     "dual_chip": false,
-    "dual_chip_target": 4
+    "dual_chip_target": 4,
+    "bonus_only": true
   },
   "fields": [
     {
@@ -182,6 +183,20 @@
         "eq": true
       },
       "beside": "dual_chip"
+    },
+    {
+      "key": "bonus_only",
+      "kind": "bool",
+      "label": {
+        "zh": "仅在有对应加成干员时加工",
+        "en": "Craft only with an operator whose bonus applies"
+      },
+      "help": {
+        "zh": "加工站页面对当前材料没有显示绿色的副产品加成（进驻干员的技能对它无效）时，换一名干员；仍然没有加成，就跳过这种材料，同类的其余材料（金色和紫色，或技巧概要）本次也不再尝试。关闭后，只要有满心情的干员就加工。双芯片在制造站制作，不受影响。",
+        "en": "When the workshop page shows no green byproduct bonus for an item (the stationed operator's skill does not apply to it), another operator is chosen once. With still no bonus the item is skipped, and the other items of its group (gold and purple, or Skill Summaries) are not tried in this run. Off: crafts with any operator who has full morale. Dual chips are made in a factory and are not affected."
+      },
+      "tab": "general",
+      "default": true
     }
   ]
 }

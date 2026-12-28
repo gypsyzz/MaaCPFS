@@ -12,6 +12,9 @@ pub const TASK_TYPE: &str = "StockCraft";
 pub const LABEL: &str = "库存合成";
 pub const ENTRY: &str = "MiniGame@MaterialSynthesis@Begin";
 pub const TARGET_RANGE: (i64, i64) = (1, 9999);
+/// 仅在有对应加成干员时加工: the task's key and the key of `params.maacpfs.stock`. On unless it is stored as off, for the
+/// tasks from before it too (the user's choice, 2026-12-28).
+pub const BONUS_ONLY: &str = "bonus_only";
 
 /// The boxes in crafting order: key, its target's key, label, the target's default (the form's). Gold first, since gold
 /// uses up purple; 卷3 before 卷2 for the same reason; the dual chips last, in a factory, after the workshop.
@@ -52,6 +55,20 @@ pub fn selection(params: &Value) -> (Vec<(&'static str, i64)>, Vec<String>) {
         }
     }
     (groups, notes)
+}
+
+/// 仅在有对应加成干员时加工, and a note when what is stored is neither true nor false (taken as on then).
+pub fn bonus_only(params: &Value) -> (bool, Option<String>) {
+    match params.get(BONUS_ONLY) {
+        None | Some(Value::Bool(true)) => (true, None),
+        Some(Value::Bool(false)) => (false, None),
+        Some(_) => (true, Some(format!("{BONUS_ONLY} is not true or false; taken as on"))),
+    }
+}
+
+/// Whether a task for MaaCore is a 库存合成 that asks for the byproduct bonus.
+pub fn asks_bonus(task: &Task) -> bool {
+    task.params.get("maacpfs").is_some_and(|ours| ours["stock"][BONUS_ONLY] == true)
 }
 
 /// Why a single run of the task cannot start (message, field), or None.
@@ -165,9 +182,13 @@ pub fn render(task: &Value, table: &ItemTable, notes: &mut Vec<String>) -> Optio
         notes.push(format!("{LABEL} ({name}): the resource names none of the ticked items; left out of this run"));
         return None;
     }
+    let (bonus, problem) = bonus_only(&task["params"]);
+    notes.extend(problem.map(|problem| format!("{LABEL} ({name}): {problem}")));
+    let mut stock = stock_params(&planned, table);
+    stock[BONUS_ONLY] = json!(bonus);
     let mut params = Map::new();
     params.insert("task_names".into(), json!([ENTRY]));
-    params.insert("maacpfs".into(), json!({"stock": stock_params(&planned, table)}));
+    params.insert("maacpfs".into(), json!({"stock": stock}));
     Some(Task { id: task["id"].as_str().unwrap_or_default().to_owned(), kind: "Custom".into(), name, params })
 }
 
@@ -234,5 +255,26 @@ mod tests {
         assert_eq!(task.params["maacpfs"]["stock"]["items"].as_object().unwrap().len(), 3);
         assert!(render(&json!({"id": "k2", "type": "StockCraft", "name": "空", "params": {}}), &table, &mut notes).is_none());
         assert_eq!(notes, ["库存合成 (空): no box with a usable target is ticked; left out of this run"]);
+    }
+
+    #[test]
+    fn the_byproduct_bonus_is_asked_for_unless_it_is_switched_off() {
+        let table = table();
+        let stock = |params: Value, notes: &mut Vec<String>| render(&json!({"id": "k1", "type": "StockCraft", "name": "", "params": params}), &table, notes).unwrap();
+        let mut notes = Vec::new();
+        // A task from before the box was there has no key: on, as a new one.
+        let before = stock(json!({"skill3": true}), &mut notes);
+        assert_eq!(before.params["maacpfs"]["stock"][BONUS_ONLY], true);
+        assert!(asks_bonus(&before));
+        let on = stock(json!({"skill3": true, "bonus_only": true}), &mut notes);
+        assert!(asks_bonus(&on));
+        let off = stock(json!({"skill3": true, "bonus_only": false}), &mut notes);
+        assert_eq!(off.params["maacpfs"]["stock"][BONUS_ONLY], false);
+        assert!(!asks_bonus(&off));
+        assert_eq!(notes, Vec::<String>::new());
+        assert!(asks_bonus(&stock(json!({"skill3": true, "bonus_only": "no"}), &mut notes)));
+        assert_eq!(notes, ["库存合成 (库存合成): bonus_only is not true or false; taken as on"]);
+        let other = Task { id: "c".into(), kind: "Custom".into(), name: String::new(), params: json!({"task_names": ["X"]}).as_object().unwrap().clone() };
+        assert!(!asks_bonus(&other));
     }
 }

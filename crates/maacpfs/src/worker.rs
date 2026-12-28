@@ -207,7 +207,8 @@ fn work(plan: &Plan, shared: &Arc<Shared>, out: &Out) -> Result<i32, Failure> {
         return Ok(exit::STOPPED);
     }
     let library = load(plan)?;
-    out.send(FromWorker::Ready { core: library.version(), patch: library.patch() });
+    let patch = library.patch();
+    out.send(FromWorker::Ready { core: library.version(), patch });
     // A task of our crafting code goes to MaaCore only when it has our patch (9.2 of the spec).
     if library.patch() == 0
         && let Some(task) = plan.tasks.iter().find(|task| needs_patch(task))
@@ -228,6 +229,7 @@ fn work(plan: &Plan, shared: &Arc<Shared>, out: &Out) -> Result<i32, Failure> {
     shared.set_assistant(Some(Arc::clone(&assistant)));
 
     let append = |task: &Task| {
+        let task = &for_patch(task, patch);
         let params = Value::Object(task.params.clone()).to_string();
         let name = if task.name.is_empty() { &task.kind } else { &task.name };
         let task_id = assistant.append_task(&task.kind, &params).map_err(|_| Failure { code: exit::NOT_LOADED, why: format!("MaaCore refused the task {name} with the params {params}") })?;
@@ -311,6 +313,23 @@ fn work(plan: &Plan, shared: &Arc<Shared>, out: &Out) -> Result<i32, Failure> {
 /// `maacpfs` for its own crafting, which crafts what the game says is missing, so it is refused instead.
 fn needs_patch(task: &Task) -> bool {
     task.kind == "Custom" && task.params.contains_key("maacpfs")
+}
+
+/// The first number of our patch that knows `bonus_only` of 库存合成 (仅在有对应加成干员时加工).
+pub const BONUS_ONLY_SINCE: u32 = 4;
+
+/// The task as the loaded library takes it: a library of our patch from before `bonus_only` refuses a task with that
+/// key, and with it the whole run, so the key is left out for it and 库存合成 crafts as it did (the server's log says
+/// so). Everything else goes as it is.
+fn for_patch(task: &Task, patch: u32) -> Task {
+    let mut task = task.clone();
+    if patch < BONUS_ONLY_SINCE
+        && needs_patch(&task)
+        && let Some(stock) = task.params.get_mut("maacpfs").and_then(|ours| ours.get_mut("stock")).and_then(Value::as_object_mut)
+    {
+        stock.remove("bonus_only");
+    }
+    task
 }
 
 fn load(plan: &Plan) -> Result<Arc<Library>, Failure> {
@@ -401,6 +420,24 @@ mod tests {
 
     fn task(kind: &str, params: Value) -> Task {
         Task { id: "a".into(), kind: kind.into(), name: String::new(), params: params.as_object().cloned().unwrap_or_default() }
+    }
+
+    #[test]
+    fn a_library_from_before_the_byproduct_check_gets_no_key_it_would_refuse() {
+        let stock = task("Custom", json!({"task_names": ["MiniGame@MaterialSynthesis@Begin"], "maacpfs": {"stock": {"items": {}, "wants": [], "bonus_only": true}}}));
+        let without = json!({"items": {}, "wants": []});
+        for patch in [1, 3] {
+            assert_eq!(for_patch(&stock, patch).params["maacpfs"]["stock"], without, "patch {patch}");
+        }
+        for patch in [BONUS_ONLY_SINCE, 9] {
+            assert_eq!(for_patch(&stock, patch).params, stock.params, "patch {patch}");
+        }
+        // Nothing else is touched: 合成数量, and a task of MAA's own with a key of that name.
+        let count = task("Custom", json!({"task_names": ["MiniGame@MaterialSynthesis@Begin"], "maacpfs": {"count": 5}}));
+        let own = task("Fight", json!({"stage": "1-7", "bonus_only": true}));
+        for other in [&count, &own] {
+            assert_eq!(for_patch(other, 3).params, other.params);
+        }
     }
 
     #[cfg(unix)]

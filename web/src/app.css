@@ -3282,11 +3282,15 @@ pre.webui-log {
   gap: 6px;
 }
 
-.instance-box-text,
-.instance-box-timer {
+.instance-box-text {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The next timer with its zone is wider than a narrow box: it goes on with a second line, never cut. */
+.instance-box-timer {
+  overflow-wrap: anywhere;
 }
 
 .instance-box-mark {

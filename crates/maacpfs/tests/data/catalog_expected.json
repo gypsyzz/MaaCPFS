@@ -5637,7 +5637,8 @@
      "skill2": false,
      "skill2_target": 10,
      "dual_chip": false,
-     "dual_chip_target": 4
+     "dual_chip_target": 4,
+     "bonus_only": true
     },
     "fields": [
      {
@@ -5799,6 +5800,20 @@
        "eq": true
       },
       "beside": "dual_chip"
+     },
+     {
+      "key": "bonus_only",
+      "kind": "bool",
+      "label": {
+       "zh": "仅在有对应加成干员时加工",
+       "en": "Craft only with an operator whose bonus applies"
+      },
+      "help": {
+       "zh": "加工站页面对当前材料没有显示绿色的副产品加成（进驻干员的技能对它无效）时，换一名干员；仍然没有加成，就跳过这种材料，同类的其余材料（金色和紫色，或技巧概要）本次也不再尝试。关闭后，只要有满心情的干员就加工。双芯片在制造站制作，不受影响。",
+       "en": "When the workshop page shows no green byproduct bonus for an item (the stationed operator's skill does not apply to it), another operator is chosen once. With still no bonus the item is skipped, and the other items of its group (gold and purple, or Skill Summaries) are not tried in this run. Off: crafts with any operator who has full morale. Dual chips are made in a factory and are not affected."
+      },
+      "tab": "general",
+      "default": true
      }
     ]
    },
@@ -7442,7 +7457,7 @@
     "toolbox.operbox": "干员识别",
     "toolbox.depot": "仓库识别",
     "toolbox.recruit_tip": "请先手动打开游戏的公招 Tags 界面，再开始识别。\n只识别并选择 Tags，不会确认招募；与「一键长草」的自动公招是两个独立的功能。",
-    "toolbox.operbox_tip": "识别已拥有的干员及其精英化、等级和潜能。\n请不要连续识别两次：再次识别前，先让游戏回到主界面，否则会从列表末尾开始，只识别到最后几位干员。\n特别关注会影响识别准确率，如有特别关注的干员识别错误请自行判断。",
+    "toolbox.operbox_tip": "识别已拥有的干员及其精英化、等级和潜能。\n请不要连续识别两次：再次识别前，先让游戏回到主界面，否则会从列表末尾开始，只识别到最后几位干员。识别到的干员比已有结果少时，保留已有结果。\n特别关注会影响识别准确率，如有特别关注的干员识别错误请自行判断。",
     "toolbox.depot_tip": "识别仓库中的材料数量。「理智作战」关卡旁显示的库存使用这份数据，之后按掉落和合成更新。",
     "toolbox.not_on_pc": "PC 端的界面与模拟器不同，MAA 目前无法在 PC 端识别干员和仓库，「库存合成」也因此无法使用。请用模拟器识别。",
     "toolbox.start": "开始识别",
@@ -8191,7 +8206,7 @@
     "toolbox.operbox": "Operator Recognition",
     "toolbox.depot": "Depot Recognition",
     "toolbox.recruit_tip": "Open the Tags of a recruitment slot in the game first.\nIt recognises and selects the tags but never confirms the recruitment; it has nothing to do with the Auto Recruit task.",
-    "toolbox.operbox_tip": "Recognises the operators you own with their elite phase, level and potential.\nDo not scan twice in a row: take the game back to its main screen before the next scan, or it starts at the end of the list and finds only the last few operators.\nOperators marked as Special Focus may be recognised wrongly.",
+    "toolbox.operbox_tip": "Recognises the operators you own with their elite phase, level and potential.\nDo not scan twice in a row: take the game back to its main screen before the next scan, or it starts at the end of the list and finds only the last few operators. A scan that finds fewer operators than the result on record is not taken.\nOperators marked as Special Focus may be recognised wrongly.",
     "toolbox.depot_tip": "Recognises how many materials the depot has. The stock shown beside the stages of Combat comes from here; drops and crafts change it afterwards.",
     "toolbox.not_on_pc": "The PC client's pages differ from the mobile game's: MAA cannot recognise operators and the depot there yet, which 库存合成 (Stock Crafting) needs as well. Use an emulator for it.",
     "toolbox.start": "Start",
@@ -8462,7 +8477,8 @@
    "skill2": false,
    "skill2_target": 10,
    "dual_chip": false,
-   "dual_chip_target": 4
+   "dual_chip_target": 4,
+   "bonus_only": true
   },
   "StrongholdProtocol": {
    "mode": "badge",
@@ -8615,8 +8631,8 @@
     "en": "Med/Def Ⅰ"
    },
    "tip": {
-    "zh": "PR-A-1/2: 奶&盾芯片",
-    "en": "PR-A-1/2: Med&Def Chip"
+    "zh": "PR-A-1: 奶&盾芯片",
+    "en": "PR-A-1: Med&Def Chip"
    },
    "days": [
     1,
@@ -8628,14 +8644,6 @@
     [
      "3261",
      "3231"
-    ],
-    [
-     "3262",
-     "3232"
-    ],
-    [
-     "3263",
-     "3233"
     ]
    ],
    "hidden": false
@@ -8647,8 +8655,8 @@
     "en": "Med/Def Ⅱ"
    },
    "tip": {
-    "zh": "PR-A-1/2: 奶&盾芯片",
-    "en": "PR-A-1/2: Med&Def Chip"
+    "zh": "PR-A-2: 奶&盾芯片组",
+    "en": "PR-A-2: Med&Def Chip Pack"
    },
    "days": [
     1,
@@ -8658,16 +8666,8 @@
    ],
    "drops": [
     [
-     "3261",
-     "3231"
-    ],
-    [
      "3262",
      "3232"
-    ],
-    [
-     "3263",
-     "3233"
     ]
    ],
    "hidden": false
@@ -8679,8 +8679,8 @@
     "en": "Cst/Sni Ⅰ"
    },
    "tip": {
-    "zh": "PR-B-1/2: 术&狙芯片",
-    "en": "PR-B-1/2: Cst&Sni Chip"
+    "zh": "PR-B-1: 术&狙芯片",
+    "en": "PR-B-1: Cst&Sni Chip"
    },
    "days": [
     1,
@@ -8692,14 +8692,6 @@
     [
      "3251",
      "3241"
-    ],
-    [
-     "3252",
-     "3242"
-    ],
-    [
-     "3253",
-     "3243"
     ]
    ],
    "hidden": false
@@ -8711,8 +8703,8 @@
     "en": "Cst/Sni Ⅱ"
    },
    "tip": {
-    "zh": "PR-B-1/2: 术&狙芯片",
-    "en": "PR-B-1/2: Cst&Sni Chip"
+    "zh": "PR-B-2: 术&狙芯片组",
+    "en": "PR-B-2: Cst&Sni Chip Pack"
    },
    "days": [
     1,
@@ -8722,16 +8714,8 @@
    ],
    "drops": [
     [
-     "3251",
-     "3241"
-    ],
-    [
      "3252",
      "3242"
-    ],
-    [
-     "3253",
-     "3243"
     ]
    ],
    "hidden": false
@@ -8743,8 +8727,8 @@
     "en": "Pio/Sup Ⅰ"
    },
    "tip": {
-    "zh": "PR-C-1/2: 先&辅芯片",
-    "en": "PR-C-1/2: Pio&Sup Chip"
+    "zh": "PR-C-1: 先&辅芯片",
+    "en": "PR-C-1: Pio&Sup Chip"
    },
    "days": [
     3,
@@ -8756,14 +8740,6 @@
     [
      "3211",
      "3271"
-    ],
-    [
-     "3212",
-     "3272"
-    ],
-    [
-     "3213",
-     "3273"
     ]
    ],
    "hidden": false
@@ -8775,8 +8751,8 @@
     "en": "Pio/Sup Ⅱ"
    },
    "tip": {
-    "zh": "PR-C-1/2: 先&辅芯片",
-    "en": "PR-C-1/2: Pio&Sup Chip"
+    "zh": "PR-C-2: 先&辅芯片组",
+    "en": "PR-C-2: Pio&Sup Chip Pack"
    },
    "days": [
     3,
@@ -8786,16 +8762,8 @@
    ],
    "drops": [
     [
-     "3211",
-     "3271"
-    ],
-    [
      "3212",
      "3272"
-    ],
-    [
-     "3213",
-     "3273"
     ]
    ],
    "hidden": false
@@ -8807,8 +8775,8 @@
     "en": "Grd/Spc Ⅰ"
    },
    "tip": {
-    "zh": "PR-D-1/2: 近&特芯片",
-    "en": "PR-D-1/2: Grd&Spc Chip"
+    "zh": "PR-D-1: 近&特芯片",
+    "en": "PR-D-1: Grd&Spc Chip"
    },
    "days": [
     2,
@@ -8820,14 +8788,6 @@
     [
      "3221",
      "3281"
-    ],
-    [
-     "3222",
-     "3282"
-    ],
-    [
-     "3223",
-     "3283"
     ]
    ],
    "hidden": false
@@ -8839,8 +8799,8 @@
     "en": "Grd/Spc Ⅱ"
    },
    "tip": {
-    "zh": "PR-D-1/2: 近&特芯片",
-    "en": "PR-D-1/2: Grd&Spc Chip"
+    "zh": "PR-D-2: 近&特芯片组",
+    "en": "PR-D-2: Grd&Spc Chip Pack"
    },
    "days": [
     2,
@@ -8850,16 +8810,8 @@
    ],
    "drops": [
     [
-     "3221",
-     "3281"
-    ],
-    [
      "3222",
      "3282"
-    ],
-    [
-     "3223",
-     "3283"
     ]
    ],
    "hidden": false

@@ -111,11 +111,11 @@ fn settings_doc(app: &App) -> Value {
         ("host", json!(settings.host)),
         ("port", json!(settings.port)),
         ("allowed_hosts", json!(settings.allowed_hosts)),
-        ("main", json!(settings.main)),
+        ("main", json!(app.main_slug())),
         ("docker", json!(settings.docker)),
         ("waydroid", json!(settings.waydroid)),
         ("systemd_run", json!(settings.systemd_run)),
-        ("containers", json!(settings.containers)),
+        ("containers", json!(settings.containers.iter().filter(|(slug, _)| app.default_container(slug).is_some()).collect::<std::collections::BTreeMap<_, _>>())),
     ] {
         object.entry(key).or_insert(value);
     }
@@ -140,12 +140,28 @@ async fn get_settings(State(app): State<Arc<App>>) -> Response {
     axum::Json(settings_doc(&app)).into_response()
 }
 
+/// `server.json` to make a change in: an empty one when there is none. One that cannot be read, or holds no object, is
+/// set aside under another name first (`server.json.invalid-<time>`), so that a save never writes over settings it
+/// could not read: the port, the password and the users' order are still in the copy.
+pub fn settings_to_change(path: &Path) -> Value {
+    let broken = |detail: &str| {
+        eprintln!("{}", super::store::set_aside(path, detail));
+        json!({})
+    };
+    match doc::read_json(path) {
+        Ok(stored) if stored.is_object() => stored,
+        Ok(_) => broken("not an object"),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => json!({}),
+        Err(error) => broken(&error.to_string()),
+    }
+}
+
 /// `POST /local/api/settings`: the keys given, checked, into `server.json`. The server takes them at its next start
 /// (`restart` says whether anything changed).
 async fn save_settings(State(app): State<Arc<App>>, bytes: Bytes) -> ApiResult<Response> {
     let changes = body(&bytes)?;
     let path = app.data.join("server.json");
-    let mut stored = doc::read_json(&path).ok().filter(Value::is_object).unwrap_or_else(|| json!({}));
+    let mut stored = settings_to_change(&path);
     let before = stored.clone();
     for (key, value) in changes.as_object().expect("an object") {
         check(key, value, &|slug| app.profile(slug).is_ok())?;
@@ -271,7 +287,7 @@ async fn set_password(State(app): State<Arc<App>>, bytes: Bytes) -> ApiResult<Re
         _ => return Err(ApiError::invalid("password must be text or null", "password")),
     };
     let path = app.data.join("server.json");
-    let mut stored = doc::read_json(&path).ok().filter(Value::is_object).unwrap_or_else(|| json!({}));
+    let mut stored = settings_to_change(&path);
     match &hashed {
         Some(hash) => stored["password"] = json!(hash),
         None => {
@@ -312,7 +328,39 @@ async fn remove(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> 
         app.profiles.write().expect("profiles lock").insert(slug.clone(), profile);
         return Err(ApiError::new(500, format!("cannot move the profile aside: {error}")));
     }
+    // What server.json holds under the address name goes with the user, here and in the file.
+    app.forgotten.write().expect("forgotten lock").insert(slug.clone());
+    app.order.write().expect("order lock").retain(|listed| *listed != slug);
+    if let Err(problem) = forget(&app.data.join("server.json"), &slug) {
+        eprintln!("{problem}");
+    }
     Ok(axum::Json(json!({"removed": slug, "kept_in": target})).into_response())
+}
+
+/// Takes a removed user out of `server.json`: the place in the order, the place of the user listed first, and the
+/// default container. A user who is added later and gets the same address name starts with none of them. A file that
+/// cannot be read is left as it is.
+fn forget(path: &Path, slug: &str) -> Result<(), String> {
+    let mut stored = match doc::read_json(path) {
+        Ok(stored) if stored.is_object() => stored,
+        Ok(_) => return Err(format!("server.json is no object; what it holds for {slug} stays")),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+        Err(error) => return Err(format!("server.json cannot be read ({error}); what it holds for {slug} stays")),
+    };
+    let before = stored.clone();
+    if let Some(order) = stored.get_mut("order").and_then(Value::as_array_mut) {
+        order.retain(|listed| listed != slug);
+    }
+    if stored["main"] == slug {
+        stored.as_object_mut().expect("an object").remove("main");
+    }
+    if let Some(containers) = stored.get_mut("containers").and_then(Value::as_object_mut) {
+        containers.remove(slug);
+    }
+    if stored == before {
+        return Ok(());
+    }
+    doc::write_json(path, &stored).map_err(|error| format!("cannot write server.json: {error}"))
 }
 
 /// `POST /local/api/quit`: the server ends (the app or systemd starts it again when wanted).

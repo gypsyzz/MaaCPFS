@@ -44,6 +44,8 @@ struct CraftSettings
     std::vector<PlanItem> items;
     std::vector<Want> wants; // in the order to craft
     bool dry = false;        // checks on a device: everything opened and recognised, nothing crafted or changed
+    // 库存合成: a unit is crafted only while the recipe page shows a byproduct bonus for the stationed operator
+    bool bonus_only = false;
     int factory_unit_ms = 1000;
     int factory_margin_ms = 3000;
 };
@@ -86,6 +88,7 @@ private:
         EmptySlot,  // the workshop operator slot was empty right before 加工
         Unreadable, // after + the number on the page could not be read back, nor confirmed back at one
         Overload,   // 超负荷加工 still showed with one unit selected right before 加工
+        NoBonus,    // bonus_only: the page shows no byproduct bonus, also with the operator MaaCore chose for the recipe
     };
 
     // The page read at a number of 1, before the last overload look of a unit: valid for that unit only.
@@ -124,6 +127,7 @@ private:
         int reading_failures = 0;
         std::unordered_set<std::string> stack;
         std::string expected; // 库存合成: the item the opened recipe must be
+        bool bonus_only = false; // 库存合成: no unit while the page shows no byproduct bonus
     };
 
     // 库存合成: the stock as the depot scan found it, followed while crafting.
@@ -181,13 +185,14 @@ private:
     bool run_count();
 
     // Count logic (Craft.cpp)
-    Result craft_opened(int target, const std::string& expected);
+    Result craft_opened(int target, const std::string& expected, bool bonus_only = false);
     Result synthesize(int depth, int position);
     Result synthesize_frame(Frame& frame);
     bool prepare_ingredients(Frame& frame);
     bool start_craft(Frame& frame);
     Result select_operator(const std::string& material_id, int material_rarity, bool operator_missing);
     bool return_to_workshop();
+    bool bonus_shown();
     void read_unit(Frame& frame);
     void reading_failed();
     bool read_value(const std::string& task_name, int& value);

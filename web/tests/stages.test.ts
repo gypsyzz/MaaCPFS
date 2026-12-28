@@ -90,8 +90,9 @@ const withDrops = {
     permanent("1-7", [], true, {drops: [["30012"]]}),
     permanent("CE-6", [2, 4, 6, 7], true, {tip: name("CE-6: 龙门币", "CE-6: LMD"), drops: []}),
     permanent("CA-5", [2, 3, 5, 7], true, {tip: name("CA-5: 技能", "CA-5: Skill Summary"), drops: [["3301", "3302", "3303"]]}),
-    permanent("PR-A-1", [1, 4, 5, 7], true, {tip: name("PR-A-1/2: 奶&盾芯片", "PR-A-1/2: Med&Def Chip"), drops: [["3261", "3231"], ["3262", "3232"], ["3263", "3233"]]}),
-    permanent("PR-B-1", [1, 2, 5, 6], true, {tip: name("PR-B-1/2: 术&狙芯片", "PR-B-1/2: Cst&Sni Chip"), drops: [["3251", "3241"], ["3252", "3242"], ["3253", "3243"]]}),
+    permanent("PR-A-1", [1, 4, 5, 7], true, {tip: name("PR-A-1: 奶&盾芯片", "PR-A-1: Med&Def Chip"), drops: [["3261", "3231"]]}),
+    permanent("PR-A-2", [1, 4, 5, 7], true, {tip: name("PR-A-2: 奶&盾芯片组", "PR-A-2: Med&Def Chip Pack"), drops: [["3262", "3232"]]}),
+    permanent("PR-B-1", [1, 2, 5, 6], true, {tip: name("PR-B-1: 术&狙芯片", "PR-B-1: Cst&Sni Chip"), drops: [["3251", "3241"]]}),
   ],
   activity: true,
   main_drops: {"1-7": "30012", "4-10": "30063", "12-17": "31053"},
@@ -129,13 +130,16 @@ test("drop line: one item as the GUI's event tip, in the page's language, no bra
   initI18n(strings, "zh");
 });
 
-test("drop line: the catalog's tip with the groups, -- for a count not known, no bracket when none is", () => {
+test("drop line: the catalog's tip with the group, -- for a count not known, no bracket when none is", () => {
   initI18n(strings, "zh");
-  assert.equal(dropLine(withDrops, "PR-A-1"), "PR-A-1/2: 奶&盾芯片 (库存 5&-- / 2&7 / --&1)");
+  // A chip stage has the stock of what it drops and no other tier's: chips for -1, chip packs for -2, no dual chips.
+  assert.equal(dropLine(withDrops, "PR-A-1"), "PR-A-1: 奶&盾芯片 (库存 5&--)");
+  assert.equal(dropLine(withDrops, "PR-A-2"), "PR-A-2: 奶&盾芯片组 (库存 2&7)");
   assert.equal(dropLine(withDrops, "CA-5"), "CA-5: 技能 (库存 3&0&41)");
-  assert.equal(dropLine(withDrops, "PR-B-1"), "PR-B-1/2: 术&狙芯片");
+  assert.equal(dropLine(withDrops, "PR-B-1"), "PR-B-1: 术&狙芯片");
   initI18n(strings, "en");
-  assert.equal(dropLine(withDrops, "PR-A-1"), "PR-A-1/2: Med&Def Chip (Inv: 5&-- / 2&7 / --&1)");
+  assert.equal(dropLine(withDrops, "PR-A-1"), "PR-A-1: Med&Def Chip (Inv: 5&--)");
+  assert.equal(dropLine(withDrops, "PR-A-2"), "PR-A-2: Med&Def Chip Pack (Inv: 2&7)");
   initI18n(strings, "zh");
 });
 
@@ -171,8 +175,12 @@ test("drop line: a code typed by hand gets the resource's main drop, -HARD as it
 test("stock text of a dropdown row: the bracket's numbers, empty when none is known", () => {
   assert.equal(stockText(stageDrops(withDrops, "UR-8")), "12");
   assert.equal(stockText(stageDrops(withDrops, "UR-7")), "");
-  assert.equal(stockText(stageDrops(withDrops, "PR-A-1")), "5&-- / 2&7 / --&1");
+  assert.equal(stockText(stageDrops(withDrops, "PR-A-1")), "5&--");
+  assert.equal(stockText(stageDrops(withDrops, "PR-A-2")), "2&7");
   assert.equal(stockText(stageDrops(withDrops, "PR-B-1")), "");
+  // Several groups, should a stage have them: each joined by "&", the groups by " / ".
+  const count = (value) => ({id: "", name: null, count: value});
+  assert.equal(stockText([[count(5), count(null)], [count(2), count(7)]]), "5&-- / 2&7");
   assert.equal(stockText(stageDrops(withDrops, "CE-6")), "");
   assert.equal(stockText([]), "");
 });
@@ -181,7 +189,7 @@ test("dropdown filter: value and description, never the stock number", () => {
   const rows = [
     {value: "UR-8", text: "Event", end: "12"},
     {value: "1-7", text: "", end: "120"},
-    {value: "PR-A-1", text: "奶/盾芯片", end: "5&-- / 2&7 / --&1"},
+    {value: "PR-A-1", text: "奶/盾芯片", end: "5&--"},
   ];
   assert.deepEqual(matchRows(rows, "").map((row) => row.value), ["UR-8", "1-7", "PR-A-1"]);
   assert.deepEqual(matchRows(rows, "ur").map((row) => row.value), ["UR-8"]);
@@ -255,11 +263,11 @@ test("a text about 玉 goes with what 玉 is made from: those items first, the t
   assert.equal(dropLine(withTable, "UR-4"), "UR-4: 搓玉效率0.69");
 });
 
-test("MAA's data wins over the stage table; the chip groups stay as they are", () => {
+test("MAA's data wins over the stage table; a chip stage's group stays as it is", () => {
   initI18n(strings, "zh");
   assert.equal(dropLine(withTable, "UR-9"), "UR-9: 扭转醇 (库存 12)");
   assert.equal(dropLine(withTable, "4-10"), "4-10: 全新装置 (库存 1234)"); // a main drop of MAA's resource
-  assert.equal(dropLine(withTable, "PR-A-1"), "PR-A-1/2: 奶&盾芯片 (库存 5&-- / 2&7 / --&1)");
+  assert.equal(dropLine(withTable, "PR-A-1"), "PR-A-1: 奶&盾芯片 (库存 5&--)");
   assert.equal(dropLine(withTable, "CE-6"), "CE-6: 龙门币");
   assert.equal(dropLine(withTable, "UR-4"), "UR-4: 搓玉效率0.69");
   for (const value of ["", "XX-2", "ZZ-9", "__proto__", "constructor", "toString"]) assert.equal(dropLine(withTable, value), null, value);
@@ -276,7 +284,8 @@ test("row numbers: the line's bracket, or the stage table's counts joined like g
   assert.equal(dropStock(withTable, "UR-6"), "2885 / --");
   assert.equal(dropStock(withTable, "UR-2"), "");
   assert.equal(dropStock(withTable, "UR-9"), "12");
-  assert.equal(dropStock(withTable, "PR-A-1"), "5&-- / 2&7 / --&1");
+  assert.equal(dropStock(withTable, "PR-A-1"), "5&--");
+  assert.equal(dropStock(withTable, "PR-A-2"), "2&7");
   assert.equal(dropStock(withTable, "CE-6"), "");
   assert.equal(dropStock(withDrops, "UR-8"), "12");
 });
@@ -286,7 +295,7 @@ test("line parts: kept whole where a narrow screen wraps the line, joined they a
   assert.deepEqual(dropParts(withTable, "UR-5"), ["UR-5: Orirock Cube (Inv: 540, 每理智0.7玉) /", "Sugar (Inv: 2885)"]);
   assert.deepEqual(dropParts(withTable, "JD-4"), ["JD-4: Sugar (Inv: 2885) /", "酮凝集 (Inv: --) ·", "每理智0.7玉"]);
   assert.deepEqual(dropParts(withTable, "UR-3"), ["UR-3: Sugar (Inv: 2885) /", "酮凝集 (Inv: --)"]);
-  assert.deepEqual(dropParts(withTable, "PR-A-1"), ["PR-A-1/2: Med&Def Chip (Inv: 5&-- / 2&7 / --&1)"]);
+  assert.deepEqual(dropParts(withTable, "PR-A-1"), ["PR-A-1: Med&Def Chip (Inv: 5&--)"]);
   assert.deepEqual(dropParts(withTable, "UR-4"), ["UR-4: 搓玉效率0.69"]);
   assert.equal(dropParts(withTable, ""), null);
   for (const value of ["UR-5", "UR-6", "UR-3", "UR-9", "JD-2", "JD-4", "PR-A-1", "CE-6", "4-10", "ZZ-9"]) assert.equal(dropLine(withTable, value), dropParts(withTable, value)?.join(" ") ?? null, value);

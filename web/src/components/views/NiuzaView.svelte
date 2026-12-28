@@ -10,6 +10,7 @@
   import {clone, isObject} from "../../lib/paths";
   import {countOfType, sharedTask} from "../../lib/shared";
   import {fieldsOfTab} from "../../lib/schema";
+  import {summaries} from "../../lib/summaries.svelte";
   import {TOOLS, toolOf} from "../../lib/toolbox";
   import {catalog, config, queue, runState, taskSchema} from "../../state/store.svelte";
   import {taskLabel} from "../../state/tasks";
@@ -212,6 +213,8 @@
       await config.exclusive(async (saved) => {
         if (!saved) return;
         runState.fromResponse(await post("/api/run", {kind: "niuza", value: entry.value, options}));
+        // The start has fetched again the 作业 files the server had lost: their rows are no longer "missing".
+        if (entry.build === "copilot") summaries.forgetMissing();
       });
     } catch (error) {
       // A 抄作业 run refused for its 作业 (a file that could not be downloaded again, a 作业 of another kind) says so in

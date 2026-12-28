@@ -65,9 +65,18 @@ pub struct ProfileState {
 
 impl ProfileState {
     /// Reads `state.json`. `ran_before`: the profile has run (maa-webui decides a missing `setup_hint` this way once).
-    pub fn load(folder: &Path, ran_before: bool) -> Self {
+    /// A missing file is a new user's: timers on. A file that cannot be read, or holds no object, is set aside and said
+    /// so (the warning), as the settings and the list are; what the timer switch was is not known then, so it is off,
+    /// and no run that the user had switched off starts by itself.
+    pub fn load(folder: &Path, ran_before: bool) -> (Self, Option<String>) {
         let path = folder.join("state.json");
-        let stored = doc::read_json(&path).ok().filter(Value::is_object).unwrap_or_else(|| json!({}));
+        let broken = |detail: &str| (json!({"timers_enabled": false}), Some(format!("{}; the timer switch is off until it is switched on again", super::store::set_aside(&path, detail))));
+        let (stored, warning) = match doc::read_json(&path) {
+            Ok(stored) if stored.is_object() => (stored, None),
+            Ok(_) => broken("not an object"),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => (json!({}), None),
+            Err(error) => broken(&error.to_string()),
+        };
         let fired: Vec<Value> = stored["fired"].as_array().into_iter().flatten().filter(|slot| slot.is_string()).cloned().collect();
         let setup_hint = match stored.get("setup_hint") {
             Some(Value::Bool(hint)) => *hint,
@@ -88,7 +97,7 @@ impl ProfileState {
         if stored != state.doc {
             state.save();
         }
-        state
+        (state, warning)
     }
 
     pub fn save(&self) {
@@ -147,6 +156,8 @@ pub struct Profile {
     pub deferred: StdMutex<Option<(String, jiff::ZonedDateTime)>>,
     /// The notice before a timer (`timers.notify`), until its time.
     pub notice: StdMutex<Option<super::scheduler::Notice>>,
+    /// Held while the scheduler looks at this profile: its looks never overlap, and no other profile waits for one.
+    pub looking: Arc<Mutex<()>>,
     /// The last popup about the game's settings, and when (`fit.rs`).
     pub device_warning: StdMutex<Option<(std::time::Instant, Value)>>,
     /// The run while one is active (`run.rs`).
@@ -169,6 +180,13 @@ impl Profile {
         warnings.extend(permits_warning);
         let (operbox, operbox_warning) = super::toolbox::OperBox::load(folder.join("operbox.json"));
         warnings.extend(operbox_warning);
+        let (mut state, state_warning) = ProfileState::load(folder, ran_before);
+        warnings.extend(state_warning);
+        // The default list in place of one that was set aside is not the user's: no timer starts it.
+        if store.list_set_aside() && state.timers_enabled() {
+            state.set("timers_enabled", json!(false));
+            warnings.push("the list was replaced by the default one, so the timer switch is off until it is switched on again".to_owned());
+        }
         let (events, _) = broadcast::channel(1024);
         let profile = Arc::new(Profile {
             slug: slug.to_owned(),
@@ -177,7 +195,7 @@ impl Profile {
             added,
             store: Mutex::new(store),
             log: StdMutex::new(RunLog::new(folder.join("logs"))),
-            state: StdMutex::new(ProfileState::load(folder, ran_before)),
+            state: StdMutex::new(state),
             run: StdMutex::new(RunInfo::default()),
             depot: StdMutex::new(depot),
             operbox: StdMutex::new(operbox),
@@ -185,6 +203,7 @@ impl Profile {
             permits: StdMutex::new(permits),
             deferred: StdMutex::new(None),
             notice: StdMutex::new(None),
+            looking: Arc::default(),
             device_warning: StdMutex::new(None),
             shots: Mutex::new(super::device::Shots::default()),
             container_lock: Mutex::new(()),
@@ -244,16 +263,85 @@ mod tests {
     fn state_json_as_maa_webui_keeps_it() {
         let folder = tempfile::tempdir().unwrap();
         std::fs::write(folder.path().join("state.json"), r#"{"version": 1, "fired": ["2026-12-22 04:02", 3], "timers_enabled": false}"#).unwrap();
-        let mut state = ProfileState::load(folder.path(), true);
-        assert!(!state.timers_enabled());
+        let (mut state, warning) = ProfileState::load(folder.path(), true);
+        assert!(!state.timers_enabled() && warning.is_none());
         assert!(!state.setup_hint(), "a profile that ran before gets no hint");
         assert_eq!(state.get("fired"), &json!(["2026-12-22 04:02"]));
         state.set("setup_hint", json!(false));
         let written = doc::read_json(&folder.path().join("state.json")).unwrap();
         assert_eq!(written["timers_enabled"], false);
         assert_eq!(written["version"], 1);
-        let fresh = ProfileState::load(tempfile::tempdir().unwrap().path(), false);
-        assert!(fresh.timers_enabled() && fresh.setup_hint());
+        let (fresh, warning) = ProfileState::load(tempfile::tempdir().unwrap().path(), false);
+        assert!(fresh.timers_enabled() && fresh.setup_hint() && warning.is_none());
+    }
+
+    fn texts(profile: &Profile) -> Vec<String> {
+        profile.log.lock().unwrap().after(0).iter().map(|line| line["text"].as_str().unwrap_or_default().to_owned()).collect()
+    }
+
+    fn aside(folder: &Path, file: &str) -> Vec<PathBuf> {
+        std::fs::read_dir(folder).unwrap().flatten().map(|entry| entry.path()).filter(|path| path.file_name().unwrap().to_string_lossy().starts_with(&format!("{file}.invalid-"))).collect()
+    }
+
+    /// A state.json that cannot be read is set aside and said so, as the settings and the list are. What the timer
+    /// switch was is not known then, so it is off: no run that the user had switched off starts by itself.
+    #[test]
+    fn a_state_file_that_cannot_be_read_is_set_aside_with_the_timers_off() {
+        for broken in ["{\"timers_enabled\": tr", "[1, 2]", ""] {
+            let folder = tempfile::tempdir().unwrap();
+            let path = folder.path().join("lisi");
+            Profile::create(&path, "李四").unwrap();
+            assert!(Profile::open("lisi", &path, Catalog::get(), "").state.lock().unwrap().timers_enabled(), "a new user's timers are on");
+            std::fs::write(path.join("state.json"), broken).unwrap();
+            let profile = Profile::open("lisi", &path, Catalog::get(), "");
+            assert!(!profile.state.lock().unwrap().timers_enabled(), "{broken:?}");
+            let kept = aside(&path, "state.json");
+            assert_eq!(kept.len(), 1, "{broken:?}");
+            assert_eq!(std::fs::read_to_string(&kept[0]).unwrap(), broken);
+            let said = texts(&profile);
+            assert!(said.iter().any(|text| text.starts_with("state.json was invalid (") && text.ends_with("; the timer switch is off until it is switched on again")), "{broken:?}: {said:?}");
+            // The file written in its place is a good one: nothing more is set aside, and the switch is the user's again.
+            profile.state.lock().unwrap().set("timers_enabled", json!(true));
+            let again = Profile::open("lisi", &path, Catalog::get(), "");
+            assert!(again.state.lock().unwrap().timers_enabled());
+            assert_eq!(aside(&path, "state.json").len(), 1);
+        }
+        // A file of an older version without the switch is no broken one: timers on, nothing set aside.
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("lisi");
+        Profile::create(&path, "李四").unwrap();
+        std::fs::write(path.join("state.json"), r#"{"version": 1, "fired": []}"#).unwrap();
+        assert!(Profile::open("lisi", &path, Catalog::get(), "").state.lock().unwrap().timers_enabled());
+        assert!(aside(&path, "state.json").is_empty());
+    }
+
+    /// A list that this version cannot read is set aside and replaced by the default list. The timers would then start
+    /// that list, which the user never made: so the timer switch goes off with it. Settings that are set aside need no
+    /// such care: their defaults have no timer ticked.
+    #[test]
+    fn a_list_that_is_set_aside_switches_the_timers_off() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("lisi");
+        Profile::create(&path, "李四").unwrap();
+        assert!(Profile::open("lisi", &path, Catalog::get(), "").state.lock().unwrap().timers_enabled());
+        // As a newer version would have written it: a task of a type this one does not know.
+        std::fs::write(path.join("queue.json"), r#"{"version": 1, "tasks": [{"id": "a", "type": "FromALaterVersion", "name": "", "enabled": true, "weekdays": [1, 2, 3, 4, 5, 6, 7], "params": {}}]}"#).unwrap();
+        let profile = Profile::open("lisi", &path, Catalog::get(), "");
+        assert_eq!(aside(&path, "queue.json").len(), 1);
+        assert_eq!(profile.store.try_lock().unwrap().tasks()[1]["type"], "Fight", "the default list");
+        assert!(!profile.state.lock().unwrap().timers_enabled());
+        let said = texts(&profile);
+        assert!(said.iter().any(|text| text.starts_with("queue.json was invalid (")), "{said:?}");
+        assert!(said.contains(&"the list was replaced by the default one, so the timer switch is off until it is switched on again".to_owned()), "{said:?}");
+        // Opened again, the default list is a good file: the switch is the user's again and stays as they set it.
+        profile.state.lock().unwrap().set("timers_enabled", json!(true));
+        assert!(Profile::open("lisi", &path, Catalog::get(), "").state.lock().unwrap().timers_enabled());
+
+        // Settings that cannot be read leave the switch alone.
+        std::fs::write(path.join("config.json"), "{").unwrap();
+        let profile = Profile::open("lisi", &path, Catalog::get(), "");
+        assert_eq!(aside(&path, "config.json").len(), 1);
+        assert!(profile.state.lock().unwrap().timers_enabled());
     }
 
     #[test]

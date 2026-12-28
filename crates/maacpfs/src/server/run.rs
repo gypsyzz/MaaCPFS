@@ -2,7 +2,7 @@
 //! profile, the installation shared with the other profiles' runs, the engine's lines in the log, 停止 and 暂停, and
 //! what follows the end.
 
-use std::{collections::VecDeque, sync::Arc, time::Duration};
+use std::{collections::VecDeque, sync::Arc};
 
 use serde_json::{Value, json};
 use tokio::time::{Instant, sleep_until};
@@ -464,6 +464,13 @@ async fn message(profile: &Profile, context: &mut Context, code: i32, details: &
     }
 }
 
+/// The line for a 库存合成 that asks for the byproduct bonus when the loaded library is ours but from before it; MAA's own
+/// library (0) runs no 库存合成 at all.
+fn bonus_not_checked(asked: bool, patch: u32) -> Option<String> {
+    let since = crate::worker::BONUS_ONLY_SINCE;
+    (asked && (1..since).contains(&patch)).then(|| format!("MaaCore's patch {patch} cannot look for the byproduct bonus (patch {since} can): 库存合成 crafts with any operator who has full morale; update MaaCore"))
+}
+
 async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Plan, options: Options, mut context: Context, mut end: End, mut awake: Option<KeepAwake>) {
     let library = plan.library.clone();
     if let Err(error) = std::fs::create_dir_all(&plan.user_dir) {
@@ -497,6 +504,9 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
         Connection::Window { window, mouse, .. } if *mouse == emulator::ANCHORED_TOUCH => Some(Pointer::start(*window)),
         _ => None,
     };
+    // 库存合成 with 仅在有对应加成干员时加工: a library of our patch from before it crafts as it did (the worker leaves the
+    // key out for it), which the log says once the library has named its number.
+    let bonus_asked = plan.tasks.iter().any(super::stock::asks_bonus);
     let (run, mut events) = match engine::start(plan, options).await {
         Ok(started) => started,
         Err(error) => {
@@ -519,6 +529,9 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
     let mut watching = true;
     loop {
         tokio::select! {
+            // In this order: what the worker has said is taken in before the time limit is looked at, so a list that
+            // ends in the same moment as its limit has ended by itself.
+            biased;
             event = events.recv() => match event {
                 Some(Event::Line(line)) => profile.say(level(line.level), &line.text),
                 Some(Event::Ready { patch, .. }) => {
@@ -528,13 +541,16 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
                     {
                         install::note_patch(folder, patch);
                     }
+                    if let Some(line) = bonus_not_checked(bonus_asked, patch) {
+                        profile.say(Level::Warn, &line);
+                    }
                 }
                 Some(Event::Appended { id, task_id }) => {
                     context.facts.appended.insert(task_id, id);
                 }
                 Some(Event::Connected { .. }) => {
                     context.fit.tell(profile, &context.config);
-                    deadline = limit.map(|minutes| Instant::now() + Duration::from_secs(minutes * 60));
+                    deadline = limit.map(|minutes| Instant::now() + app.settings.limit_minute.saturating_mul(u32::try_from(minutes).unwrap_or(u32::MAX)));
                     if awake.as_mut().is_some_and(KeepAwake::failed) {
                         profile.say(Level::Warn, "this computer cannot be kept awake");
                     }
@@ -551,6 +567,8 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
                     });
                 }
                 Some(Event::TasksEnded) => {
+                    // The limit is for the tasks (see ALL_TASKS_COMPLETED below).
+                    deadline = None;
                     end.scripted = false;
                     let (config, profile, run) = (context.config.clone(), profile.clone(), run.clone());
                     tokio::spawn(async move {
@@ -559,6 +577,12 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
                     });
                 }
                 Some(Event::Message { code, details }) => {
+                    if code == msg::ALL_TASKS_COMPLETED {
+                        // 限制单次运行时长 is for the list's tasks. They have ended by themselves: the script after the
+                        // run and 完成后 follow as after any list, however long they take, and are not cut short as
+                        // if the limit had ended the list (which left 完成后 out, or took it past 任务出错时跳过).
+                        deadline = None;
+                    }
                     if code == msg::ALL_TASKS_COMPLETED || (code == msg::TASK_CHAIN_START && details["taskchain"] == "CloseDown") {
                         // The game has its sound back before a task or 完成后 closes it: Windows remembers the state.
                         mute.take();
@@ -734,6 +758,16 @@ pub async fn pause(profile: &Profile, paused: bool) -> ApiResult<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_older_library_of_ours_is_named_when_the_byproduct_bonus_is_asked_for() {
+        assert_eq!(bonus_not_checked(true, 3).unwrap(), "MaaCore's patch 3 cannot look for the byproduct bonus (patch 4 can): 库存合成 crafts with any operator who has full morale; update MaaCore");
+        assert!(bonus_not_checked(true, 1).is_some());
+        // Not for a library that has it, not for MAA's own (no 库存合成 there), not when nothing asks.
+        for (asked, patch) in [(true, 4), (true, 5), (true, 0), (false, 3), (false, 4)] {
+            assert_eq!(bonus_not_checked(asked, patch), None, "{asked} {patch}");
+        }
+    }
 
     #[test]
     fn levels_map_one_to_one() {
