@@ -21,6 +21,8 @@ uint32_t ASSTAPI AsstMaaCPFSPatch()
 // params.maacpfs of a Custom task with MiniGame@MaterialSynthesis@Begin, checked strictly: anything that does not fit
 // refuses the task, never guessed.
 //   {"count": N}                    合成数量: N units of the opened material, 1 to 999
+//   {"clear": true}                 the look before a task (since patch 5): on a page without a back arrow, the X of
+//                                   a popup left open is tapped; nothing else is done and nothing is crafted
 //   {"stock": {                     库存合成
 //       "items": {"<id>": {"kind": "gold" | "purple" | "elite" | "skill" | "dualchip" | "other",
 //                          "recipe": {"<ingredient id>": <amount>, ...}}, ...},
@@ -213,12 +215,21 @@ std::optional<asst::maacpfs::CraftSettings> read_settings(const json::value& val
         return std::nullopt;
     }
     const json::object& object = value.as_object();
-    if (!only_keys(object, { "count", "stock" }, problem, "params.maacpfs")) {
+    if (!only_keys(object, { "count", "stock", "clear" }, problem, "params.maacpfs")) {
         return std::nullopt;
     }
-    if (object.contains("count") == object.contains("stock")) {
-        problem = "needs either count or stock";
+    if (object.size() != 1) {
+        problem = "needs one of count, stock and clear";
         return std::nullopt;
+    }
+    if (object.contains("clear")) {
+        if (!object.at("clear").is_boolean() || !object.at("clear").as_boolean()) {
+            problem = "clear is not true";
+            return std::nullopt;
+        }
+        asst::maacpfs::CraftSettings settings;
+        settings.clear = true;
+        return settings;
     }
     if (object.contains("count")) {
         const auto count = whole(object.at("count"), 1, 999);
@@ -260,7 +271,7 @@ asst::maacpfs::CraftPlugin::CraftPlugin(
     CraftSettings settings) :
     AbstractTaskPlugin(callback, inst, task_chain),
     m_settings(std::move(settings)),
-    m_prefix(m_settings.count > 0 ? "synthesis count" : "stock crafting")
+    m_prefix(m_settings.clear ? "before the task" : m_settings.count > 0 ? "synthesis count" : "stock crafting")
 {
 }
 
@@ -287,8 +298,13 @@ bool asst::maacpfs::CraftPlugin::_run()
         }
     }
     if (!add_tasks(finds)) {
-        say("ERROR", "MaaCore refused MaaCPFS's tasks (see its log); nothing is crafted");
+        if (!m_settings.clear) {
+            say("ERROR", "MaaCore refused MaaCPFS's tasks (see its log); nothing is crafted");
+        }
         return false;
+    }
+    if (m_settings.clear) {
+        return run_clear();
     }
     InfrastProcessingTask processing(m_callback, m_inst, m_task_chain);
     processing.set_task_id(m_task_id);

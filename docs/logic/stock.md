@@ -82,11 +82,13 @@ Words: **our library** is the patched MaaCore (the U sheet); the crafting of thi
   11 times, and when the way does not end on the depot's page it is gone again, up to three times in all, with a
   warning in the log each time. That covers a page that is slow to show, and MAA's second tap on the depot's entry,
   which on a slow device hits the depot's 保险库 button instead and opens that page: going the way again leaves it by
-  its back button. After three tries the scan runs on what is shown, and K8 decides. (`scan_depot`)
+  its back button. A popup that lies open is not closed here: in a run of the list the look before the task has done
+  that (R41); in a single run the way in fails on it, and K8 decides. After three tries the scan runs on what is
+  shown, and K8 decides. (`scan_depot`)
 - **K8.** The scan swipes on until three looks in a row show nothing further. MAA's own scan ends at the first such
   look, which a swipe that the game did not take also produces. A scan that read nothing was not looking at the
-  depot's list: the game goes back to the main screen, the way in is gone again (K7) and the depot is scanned once
-  more. When that scan does not complete either, nothing is crafted and the task has failed.
+  depot's list: the game goes back to the main screen by its back arrow, up to four times, the way in is gone again
+  (K7) and the depot is scanned once more. When that scan does not complete either, nothing is crafted, and the log has an error line (K22).
   (`DepotScan`, `scan_depot`)
 - **K9.** An item that the scan did not find counts as 0: the game's depot does not list what the account has none of.
   An item that was found, but whose number could not be read, counts as not known: as a wanted item it is skipped with a
@@ -191,11 +193,13 @@ Words: **our library** is the patched MaaCore (the U sheet); the crafting of thi
 
 ## 库存合成: result, log and stock
 
-- **K22.** The task counts as completed when everything was at its target, when items stayed short of ingredients, when
-  the workshop part ended for lack of an operator, when a group was closed for lack of a byproduct bonus (K36), and
-  when chip classes were skipped. It counts as failed when the scan
-  did not complete (K8), when the workshop part failed (K16), when no factory was reached or its pages were lost, or
-  when the line was not set back (K21). A failed task does not stop the list (R39).
+- **K22.** For the run the task always counts as completed: the summary says 完成 and the run ends without an error,
+  whatever happened. MaaCore takes no result from the part of the task that is ours, so nothing we find can make the
+  task fail in its eyes, and 完成后 follows as after any task (seen on a device, 2026-12-28: a scan that did not
+  complete, and 完成 in the summary). How it went is in its lines alone. Planned ends are information or a warning:
+  everything at its target, items short of ingredients, no operator left, a group closed for lack of a byproduct
+  bonus (K36), chip classes skipped. Failed ends are an error line: the scan did not complete (K8), the workshop
+  part failed (K16), no factory was reached or its pages were lost, the line was not set back (K21).
 - **K23.** Every step is a line of the run log that begins with 库存合成 (stock crafting, in English): the scan, the items
   below their target, each item with what there is and what is crafted, each batch, and the reason of every end.
 - **K24.** The stored stock (S1; the page shows it under 仓库识别) follows each craft as its line arrives: the item up by

@@ -58,6 +58,8 @@ constexpr int BonusPixelsMin = 40;
 constexpr int BonusLooks = 3;
 // Looks at the recipe on the page before it counts as not recognised, or as another item than the expected one.
 constexpr int RecipeLooks = 3;
+// Popups closed in a row by close_popups: one can lie on another; more than these is not a popup left open.
+constexpr int PopupCloses = 3;
 constexpr unsigned BonusLookDelay = 400;
 
 const std::string Prefix = "MiniGame@MaterialSynthesis@";
@@ -780,6 +782,41 @@ bool asst::maacpfs::CraftPlugin::run_task(const std::string& task_name, int retr
     ProcessTask task(*this, { task_name });
     task.set_retry_times(retry_times);
     return task.run();
+}
+
+int asst::maacpfs::CraftPlugin::close_popups()
+{
+    static const std::string Back = "MaaCPFSClearBack";
+    static const std::string Nothing = "MaaCPFSClearNothing";
+    int closed = 0;
+    while (closed < PopupCloses && !need_exit()) {
+        // One picture, the first that fits: the last one always does, so the look itself never fails.
+        ProcessTask look(
+            *this,
+            { Back, "MaaCPFSClearClose", "MaaCPFSClearCloseTexas", "MaaCPFSClearCloseSpecialAccess", Nothing });
+        look.set_retry_times(0);
+        if (!look.run()) {
+            break;
+        }
+        const std::string& found = look.get_last_task_name();
+        if (found == Back || found == Nothing) {
+            break;
+        }
+        ++closed;
+    }
+    if (closed == 1) {
+        say("INFO", "closed a popup that was left open");
+    }
+    else if (closed > 1) {
+        say("INFO", "closed " + std::to_string(closed) + " popups that were left open");
+    }
+    return closed;
+}
+
+bool asst::maacpfs::CraftPlugin::run_clear()
+{
+    close_popups();
+    return true;
 }
 
 bool asst::maacpfs::CraftPlugin::detect_task(const std::string& task_name)

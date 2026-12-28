@@ -411,7 +411,9 @@ fn the_list_of_the_day() {
         assert_eq!(started.status, 200, "{}", started.body);
         server.wait_for(&slug, "idle")
     };
-    let visited = json!([[20002, {"taskchain": "Mall", "taskid": 2, "subtask": "ProcessTask", "details": {"task": "VisitNextBlack"}}], [20002, {"taskchain": "Mall", "taskid": 2, "subtask": "ProcessTask", "details": {"task": "Mall@StageDrops-Stars-3"}}]]);
+    // MaaCore's numbers: in a run of the list the look for a popup goes before each of these tasks (1, 3, 5), so
+    // 信用收支 is its fourth task.
+    let visited = json!([[20002, {"taskchain": "Mall", "taskid": 4, "subtask": "ProcessTask", "details": {"task": "VisitNextBlack"}}], [20002, {"taskchain": "Mall", "taskid": 4, "subtask": "ProcessTask", "details": {"task": "Mall@StageDrops-Stars-3"}}]]);
     server.set_list(
         &slug,
         json!([
@@ -426,6 +428,7 @@ fn the_list_of_the_day() {
     assert!(first.contains(r#""blacklist":["讯使","嘉维尔","坚雷"]"#), "operators are never bought: {first}");
     assert!(first.contains(r#""visit_friends":true"#) && first.contains(r#""credit_fight":true"#) && first.contains(r#""force_refresh":false"#), "{first}");
     assert_eq!(first.matches("back_to_home").count(), 1, "{first}");
+    assert_eq!(first.matches(r#"task Custom {"task_names":["MiniGame@MaterialSynthesis@Begin"],"maacpfs":{"clear":true}}"#).count(), 3, "the look for a popup, before each task of the list: {first}");
     let state: Value = serde_json::from_str(&std::fs::read_to_string(server.data.path().join(format!("profiles/{slug}/state.json"))).unwrap()).unwrap();
     assert_eq!(state["mall_done"].as_object().unwrap().values().next().unwrap().as_object().unwrap().len(), 2, "{state}");
     run(json!({}));
@@ -796,7 +799,7 @@ fn stock_crafting_needs_the_patch() {
     assert_eq!(run["exit_code"], 0);
     let texts = server.log_texts(&slug);
     assert!(texts.contains(&"warn 库存合成 is not available (MaaCore v0 has no MaaCPFS patch (its crafting functions)); left out of this run: 库存合成".to_owned()), "{texts:?}");
-    assert!(!calls().contains("maacpfs"));
+    assert!(!calls().contains(r#""stock""#), "库存合成 never reaches MaaCore: {}", calls());
     let refused = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": stock_id}));
     assert_eq!((refused.status, refused.body["field"].clone()), (400, json!("type")), "{}", refused.body);
 
@@ -946,6 +949,9 @@ fn reached_goals_leave_the_list() {
     let id = list["tasks"][0]["id"].clone();
     assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "task", "id": id})).status, 200);
     assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0, "{:?}", server.log_texts(&slug));
+    // A single run is started by hand: no look for a popup before its task, which is MaaCore's first.
+    let calls = std::fs::read_to_string(server.data.path().join(format!("profiles/{slug}/state/calls.log"))).unwrap();
+    assert!(calls.contains("task OperProgress ") && !calls.contains("clear"), "{calls}");
     let queue = server.get(&format!("/{slug}/api/queue")).body;
     assert_eq!(queue["tasks"][0]["params"]["plans"], json!([{"role": "Warrior", "name": "陈", "skill_level": 7}]));
     let texts = server.log_texts(&slug);
@@ -973,8 +979,8 @@ fn our_task_files_and_the_permits() {
     assert_eq!(server.get(&format!("/{slug}/api/info/permits")).body, json!({"count": null, "at": null}));
     assert_eq!(server.get(&format!("/{slug}/api/info/other")).status, 404);
     let messages = json!([
-        [20001, {"taskchain": "Recruit", "taskid": 1, "subtask": "ProcessTask", "details": {"task": "MaaCPFSPermitsCount", "result": {"text": "1630", "score": 0.95}}}],
-        [20001, {"taskchain": "Recruit", "taskid": 1, "subtask": "ProcessTask", "details": {"task": "RecruitConfirm"}}],
+        [20001, {"taskchain": "Recruit", "taskid": 2, "subtask": "ProcessTask", "details": {"task": "MaaCPFSPermitsCount", "result": {"text": "1630", "score": 0.95}}}],
+        [20001, {"taskchain": "Recruit", "taskid": 2, "subtask": "ProcessTask", "details": {"task": "RecruitConfirm"}}],
     ]);
     server.set_list(&slug, json!([{"type": "Recruit", "params": {"messages": messages}}]));
     assert_eq!(server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "queue"})).status, 200);

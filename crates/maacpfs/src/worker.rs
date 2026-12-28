@@ -1,6 +1,7 @@
 //! The worker: a short-lived process that loads MaaCore, runs one list of tasks and reports every callback (SPEC 3).
 
 use std::{
+    collections::HashSet,
     io::{BufRead, BufReader, Write},
     net::{Shutdown, TcpStream},
     path::Path,
@@ -60,6 +61,8 @@ struct Shared {
     go_on: AtomicBool,
     finish: Mutex<Option<Finish>>,
     assistant: Mutex<Option<Arc<Assistant>>>,
+    /// MaaCore's numbers of the looks before a task (`clears_before`), which are no tasks of the list.
+    looks: Mutex<HashSet<i64>>,
 }
 
 impl Shared {
@@ -238,6 +241,15 @@ fn work(plan: &Plan, shared: &Arc<Shared>, out: &Out) -> Result<i32, Failure> {
     };
     // Before the connection, as maa-cli does: a task MaaCore refuses ends the run before the device is touched.
     for task in &plan.tasks {
+        // The look is a help, never a reason for a run not to start.
+        if plan.looks
+            && patch >= CLEAR_SINCE
+            && plan.mode == Mode::Run
+            && clears_before(task)
+            && let Ok(look) = assistant.append_task("Custom", CLEAR_PARAMS)
+        {
+            shared.looks.lock().unwrap_or_else(PoisonError::into_inner).insert(i64::from(look));
+        }
         append(task)?;
     }
     if stopped() {
@@ -322,6 +334,28 @@ pub const BONUS_ONLY_SINCE: u32 = 4;
 /// 自定义材料 asks for).
 pub const ELITE_KIND_SINCE: u32 = 4;
 
+/// The first number of our patch that has the look before a task (`maacpfs.clear`).
+pub const CLEAR_SINCE: u32 = 5;
+
+/// The look before a task, as a task of its own for MaaCore: our code in the library looks at the screen once and, on
+/// a page without a back arrow, taps the X of a popup that was left open (an event's rewards after 领取奖励, an
+/// announcement). It starts nothing, logs in nowhere and leaves a page with a back arrow as it is.
+const CLEAR_PARAMS: &str = r#"{"task_names":["MiniGame@MaterialSynthesis@Begin"],"maacpfs":{"clear":true}}"#;
+
+/// Whether the look goes before this task of a list run (`Plan::looks`; a run started by hand for one thing has none).
+/// It does before the daily tasks, which find their own way from the main screen, where a popup stops them: MaaCore's
+/// way in knows the back arrow, not a popup. It goes before nothing else (the user's choice, 2026-12-28): not before
+/// 开始唤醒, which closes popups itself, 关闭游戏, the three that go on with a game of their own (自动肉鸽, 生息演算,
+/// 卫戍协议), and the tasks that start on a page the user opened, where an X may belong to that page (自动战斗 in its
+/// three kinds, 自定任务 and 合成数量 from a list of before they had their own pages).
+fn clears_before(task: &Task) -> bool {
+    match task.kind.as_str() {
+        "Fight" | "Infrast" | "Recruit" | "Mall" | "Award" | "Depot" | "OperBox" | "OperProgress" => true,
+        "Custom" => task.params.get("maacpfs").is_some_and(|ours| ours.get("stock").is_some()),
+        _ => false,
+    }
+}
+
 /// The task as the loaded library takes it. A library of our patch from before `bonus_only` refuses a task with that
 /// key, and with it the whole run, so the key is left out for it and 库存合成 crafts as it did (the server's log says
 /// so). One from before the kind `elite` refuses that name; it knows the items of the workshop's 精英材料 list as `gold`
@@ -370,6 +404,10 @@ fn new_assistant(library: Arc<Library>, shared: &Arc<Shared>, out: &Out) -> maac
     Assistant::new(library, move |code, details| {
         let details = serde_json::from_str(details).unwrap_or_else(|_| Value::String(details.to_owned()));
         if let Some(shared) = shared.upgrade() {
+            // A look before a task shows in the log only by what its own line says it did.
+            if (msg::TASK_CHAIN_ERROR..msg::REPORT_REQUEST).contains(&code) && code != msg::SUB_TASK_EXTRA_INFO && details["taskid"].as_i64().is_some_and(|number| shared.looks.lock().unwrap_or_else(PoisonError::into_inner).contains(&number)) {
+                return;
+            }
             match code {
                 msg::TASK_CHAIN_ERROR => shared.task_error.store(true, Ordering::SeqCst),
                 msg::CONNECTION_INFO if details["what"] == "UnsupportedResolution" => shared.refused.store(true, Ordering::SeqCst),
@@ -489,6 +527,29 @@ mod tests {
         for address in ["127.0.0.1:5555 x", "a;b", "$(x)", "a|b", "a&b", "a>b", "a`b`", "a\nb", "a'b", "a\"b"] {
             assert!(!adb_address(address), "{address}");
         }
+    }
+
+    #[test]
+    fn the_look_for_a_popup_goes_before_the_tasks_that_find_their_own_way_in() {
+        let stock = task("Custom", json!({"task_names": ["MiniGame@MaterialSynthesis@Begin"], "maacpfs": {"stock": {"items": {}, "wants": []}}}));
+        for kind in ["Fight", "Infrast", "Recruit", "Mall", "Award", "Depot", "OperBox", "OperProgress"] {
+            assert!(clears_before(&task(kind, json!({}))), "{kind}");
+        }
+        assert!(clears_before(&stock), "库存合成");
+        // 开始唤醒 closes popups itself; 自动肉鸽, 生息演算 and 卫戍协议 go on with a game of their own; the others start on
+        // a page the user opened, which may have an X of its own.
+        let count = task("Custom", json!({"task_names": ["MiniGame@MaterialSynthesis@Begin"], "maacpfs": {"count": 5}}));
+        let niuza = task("Custom", json!({"task_names": ["MiniGame@SecretFront@Begin"]}));
+        for other in [&count, &niuza] {
+            assert!(!clears_before(other));
+        }
+        for kind in ["StartUp", "CloseDown", "Roguelike", "Reclamation", "StrongholdProtocol", "Copilot", "SSSCopilot", "ParadoxCopilot", "SingleStep", "VideoRecognition", "SwitchTheme"] {
+            assert!(!clears_before(&task(kind, json!({}))), "{kind}");
+        }
+        // What MaaCore gets for it is what the library reads.
+        let sent: Value = serde_json::from_str(CLEAR_PARAMS).unwrap();
+        assert_eq!(sent, json!({"task_names": ["MiniGame@MaterialSynthesis@Begin"], "maacpfs": {"clear": true}}));
+        assert!(needs_patch(&task("Custom", sent)), "MAA's own MaaCore would craft with it");
     }
 
     #[test]

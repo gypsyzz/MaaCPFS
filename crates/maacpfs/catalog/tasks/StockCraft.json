@@ -7,8 +7,8 @@
   "addable": true,
   "weekly_schedule": true,
   "help": {
-    "zh": "先识别仓库，再在加工站合成；缺少的下级材料顺带合成。金色先做（会用掉紫色），卷3先于卷2，自定义材料最后。没有满心情的加工站干员时停止。",
-    "en": "Scans the depot first, then crafts in the workshop; missing ingredients are crafted on the way. Gold goes first (it uses up purple), Skill Summary 3 before 2, custom items last. Stops when no workshop operator with full morale is left."
+    "zh": "先识别仓库，再在加工站合成；缺少的下级材料顺带合成。金色先做，卷3先于卷2，自定义材料最后。没有满心情的加工站干员时停止。",
+    "en": "Scans the depot first, then crafts in the workshop; missing ingredients are crafted on the way. Gold goes first, Skill Summary 3 before 2, custom items last. Stops when no workshop operator with full morale is left."
   },
   "defaults": {
     "gold": false,
@@ -226,8 +226,8 @@
         "en": "Craft only with an operator whose bonus applies"
       },
       "help": {
-        "zh": "加工站页面对当前材料没有显示绿色的副产品加成（进驻干员的技能对它无效）时，换一名干员；仍然没有加成，就跳过这种材料，同类的其余材料（精英材料，或技巧概要）本次也不再尝试。关闭后，只要有满心情的干员就加工。双芯片在制造站制作，不受影响。",
-        "en": "When the workshop page shows no green byproduct bonus for an item (the stationed operator's skill does not apply to it), another operator is chosen once. With still no bonus the item is skipped, and the other items of its group (elite materials, or Skill Summaries) are not tried in this run. Off: crafts with any operator who has full morale. Dual chips are made in a factory and are not affected."
+        "zh": "没有可用且提供技能加成的干员时，跳过合成。关闭后，只要有满心情的干员就加工。双芯片在制造站制作，不受影响。",
+        "en": "When no available operator has a skill that adds a bonus, crafting is skipped. Off: crafts with any operator who has full morale. Dual chips are made in a factory and are not affected."
       },
       "tab": "general",
       "default": true

@@ -62,4 +62,9 @@ ones that say something else now, or are new.
 - A 牛杂 entry of an event that asks for a later MaaCore than the installed one is not usable (K31).
 - A log that a logged-in browser follows ends with its login (A15).
 - A 作业 row that was missing shows the 作业 again after a start has fetched its file (B7).
-- Reworded only, the program is as it was: K5, K15 (who crafts in the workshop), D15.
+- In a run of the list, before a daily task, a popup left open is closed: one look, and the X is tapped when the page
+  has no back arrow (R41, new, with K7). Nothing is started or logged in for it, and a run started by hand has no
+  such look.
+- Reworded only, the program is as it was: K5, K15 (who crafts in the workshop), D15. Corrected, the program is as it
+  was: K22 said that a 库存合成 whose scan or crafting failed counts as a failed task; MaaCore takes no result from
+  our part of it, so it ends as 完成 and only its error line tells.

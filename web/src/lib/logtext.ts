@@ -335,6 +335,10 @@ export const RULES: [string, string][] = [
   // 库存合成 and the crafting (core-patch/), each line with one of these beginnings.
   ["stock crafting: {rest:line}", "库存合成: {rest}"],
   ["synthesis count: {rest:line}", "合成数量: {rest}"],
+  // The look before a task, which says something only when it closed a popup.
+  ["before the task: {rest:line}", "任务开始前: {rest}"],
+  ["closed a popup that was left open", "关闭了一个没有关掉的弹窗"],
+  ["closed {n} popups that were left open", "关闭了 {n} 个没有关掉的弹窗"],
   ["MaaCore refused MaaCPFS's tasks (see its log); nothing is crafted", "MaaCore 不接受 MaaCPFS 的任务（见 MaaCore 的日志），没有合成"],
   ["scanning the depot", "正在识别仓库"],
   ["the depot's page did not show; trying again", "没有进入仓库页面，重试"],

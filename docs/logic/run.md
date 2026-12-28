@@ -62,6 +62,22 @@ how a task's settings become what MaaCore gets is on the P sheet.
   shows as 正在运行中…… from then on, which is before MaaCore has a connection.
 - **R17.** The worker must answer within 15 seconds of its start; otherwise it is ended, and the run with it. MaaCore
   gets all tasks before it connects: if it refuses one, the run ends with code 3 before the device is touched.
+- **R41.** In a run of the list (Link Start! or a timer), before a daily task, MaaCore takes one look at the screen
+  for us. With a back arrow on it nothing is done: such a page is one the task leaves by itself, or the one it is
+  meant to start on (当前/上次). Without one, the X of a popup that was left open is tapped (an announcement, an
+  event's rewards after 领取奖励) and the look repeated, three taps at most. MAA's way into a task knows the back
+  arrow, not a popup, and a task that began on one did nothing (seen on a PC, 2026-12-28). The look starts no game,
+  logs in nowhere and confirms no notice: after the game has lost its connection the rest of the list is left alone,
+  as MAA's own tasks leave it since MAA took the reconnecting out of them; only 开始唤醒 logs in again.
+  It goes before 理智作战, 基建换班, 公开招募, 信用收支, 领取奖励, 仓库识别, 干员识别, 干员培养 and 库存合成, and before
+  nothing else: not before 开始唤醒, which closes popups itself, 关闭游戏, 自动肉鸽, 生息演算 and 卫戍协议, which go on
+  with a game of their own, and a 自定任务 or 自动战斗 of an older list.
+  A run started by hand for one thing has no look at all: 单次运行 of a task, the 自动战斗 page, the 牛杂 page and the
+  tools. There the user has the screen in front of them, and an X may belong to the page they opened. Nothing else
+  closes a popup either, 库存合成's own way into the depot included (K7).
+  The look is no task of the list: nothing of it is in the log or the summary, but one line when it closed something.
+  It needs our library from patch 5 on; with an older one, or with MAA's own, there is no look.
+  (`clears_before` in `worker.rs`, `close_popups` in the library) **(chosen)**
 - **R18.** The connection is tried once. Each try that fails is followed by one step, and that by one more try, in this
   order and only where it applies: for an address of the form host:port, `adb disconnect` and a new connection; with
   连接失败后尝试重启 ADB Server ticked, the adb server is restarted; with 连接失败后尝试关闭并重启 ADB 进程 ticked, adb is

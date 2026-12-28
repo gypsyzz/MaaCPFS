@@ -41,6 +41,8 @@ struct Want
 struct CraftSettings
 {
     int count = 0; // 合成数量: units of the opened material, 1 to 999; 0 for 库存合成
+    // The look before a task and nothing else: a popup left open is closed (close_popups)
+    bool clear = false;
     std::vector<PlanItem> items;
     std::vector<Want> wants; // in the order to craft
     bool dry = false;        // checks on a device: everything opened and recognised, nothing crafted or changed
@@ -184,6 +186,7 @@ private:
 
     // 合成数量 (MaaCPFS.cpp)
     bool run_count();
+    bool run_clear();
 
     // Count logic (Craft.cpp)
     Result craft_opened(int target, const std::string& expected, bool bonus_only = false);
@@ -210,6 +213,9 @@ private:
 
     // MaaCore's plugin helpers, as there
     bool run_task(const std::string& task_name, int retry_times = 3);
+    // The look before a task: one look at the screen, and again after each tap, PopupCloses times at most. With a back
+    // arrow nothing is done; without one the X of a popup is tapped. Says so when it closed one. The popups closed.
+    int close_popups();
     bool detect_task(const std::string& task_name);
     std::optional<int> read_number(const std::string& task_name);
     std::optional<std::string> recognize_material(const std::string& expected = {});

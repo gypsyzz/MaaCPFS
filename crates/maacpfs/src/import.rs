@@ -111,6 +111,7 @@ pub fn plan(config: &Path, installation: &Installation, user_dir: PathBuf, only:
         after: None,
         hold: false,
         reconnects: 0,
+        looks: false,
     })
 }
 

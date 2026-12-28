@@ -397,6 +397,7 @@ pub fn plan(config: &Value, library: PathBuf, installation: &Installation, folde
         after: after.map(|after| After { close: after.close.map(complete), ..after }),
         hold: false,
         reconnects: 0,
+        looks: false,
     }
 }
 

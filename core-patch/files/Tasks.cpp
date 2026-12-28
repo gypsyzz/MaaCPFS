@@ -41,6 +41,12 @@
 //   MaaCPFSStockCategory*       the list's first tab, 精英材料 (gold and purple) and 技巧概要
 //   MaaCPFSStockListSwipe       the list up, 350 px in 200 ms, then MaaCore's extra swipe to the left, which stops the
 //                               fling: 290 to 330 px a swipe on the device, less than the names' region
+// The look before a task (close_popups), with MaaCore's own templates and regions:
+//   MaaCPFSClearBack            the back arrow as MaaCore's ReturnButton knows it, without a tap: such a page is one
+//                               the task leaves by itself, or the one it is meant to start on
+//   MaaCPFSClearClose*          the X of an announcement or an event's popup, as MaaCore's CloseAnno, CloseAnnoTexas and
+//                               CloseAnnoSpecialAccess, which 开始唤醒 closes on the main screen: tapped
+//   MaaCPFSClearNothing         neither: nothing is done
 // 双芯片:
 //   MaaCPFSStockBaseSwipeLeft   the base view to its left side, where the factories are
 //   MaaCPFSStockMfgTile(Mini)   a factory's tile by its colour stripe (MaaCore's InfrastMfg, InfrastMfgMini); the tap goes
@@ -73,6 +79,11 @@ constexpr std::string_view OurTasks = R"json({
 "MaaCPFSStock@InfrastEnteredFlag": {"template": "InfrastOverview.png", "templThreshold": 0.95, "roi": [0, 100, 300, 150], "action": "DoNothing", "postDelay": 3000, "next": []},
 "MaaCPFSStockBaseView": {"template": "InfrastOverview.png", "templThreshold": 0.95, "roi": [0, 100, 300, 150]},
 "MaaCPFSStockBack": {"template": ["Return.png", "Return-White.png"], "templThreshold": [0.8, 0.8], "roi": [0, 0, 180, 80], "action": "ClickSelf", "postDelay": 2000},
+"MaaCPFSClearBack": {"template": ["Return.png", "Return-White.png"], "templThreshold": [0.7, 0.7], "roi": [0, 0, 180, 80], "action": "DoNothing", "next": []},
+"MaaCPFSClearClose": {"template": "CloseAnno.png", "roi": [1100, 0, 180, 200], "action": "ClickSelf", "postDelay": 2000, "next": []},
+"MaaCPFSClearCloseTexas": {"template": "CloseAnnoTexas.png", "roi": [1125, 24, 138, 139], "action": "ClickSelf", "postDelay": 2000, "next": []},
+"MaaCPFSClearCloseSpecialAccess": {"template": "CloseAnnoSpecialAccess.png", "roi": [998, 87, 143, 143], "action": "ClickSelf", "postDelay": 2000, "next": []},
+"MaaCPFSClearNothing": {"algorithm": "JustReturn", "action": "DoNothing", "next": []},
 "MaaCPFSStockReward": {"template": "ItemObtainedIcon.png", "templThreshold": 0.7, "maskRange": [1, 255], "roi": [544, 0, 210, 201], "action": "ClickRect", "specificRect": [645, 665, 1, 1], "preDelay": 1200, "postDelay": 1500},
 "MaaCPFSStockBaseSwipe": {"algorithm": "JustReturn", "action": "Swipe", "specificRect": [1080, 4, 1, 1], "rectMove": [650, 4, 1, 1], "specialParams": [200, 1, 37, 1], "postDelay": 500, "next": []},
 "MaaCPFSStockProcessingTile": {"template": ["InfrastProcessing.png", "InfrastProcessingMini.png"], "templThreshold": [0.95, 0.95], "maskRange": [1, 255], "roi": [0, 94, 1280, 586], "action": "ClickSelf", "postDelay": 3500, "next": []},

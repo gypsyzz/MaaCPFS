@@ -47,6 +47,10 @@ pub struct Plan {
     /// How often the server may mend the connection (adb) when the device does not answer, each followed by one more try.
     #[serde(default)]
     pub reconnects: u32,
+    /// A run of the list: the look for a popup left open goes before its tasks (`clears_before` in the worker). Not in a
+    /// run started by hand for one thing, where the user has the screen in front of them.
+    #[serde(default)]
+    pub looks: bool,
 }
 
 /// 完成后 as far as MaaCore does it: once all tasks have ended, as MAA's GUI does, not as one more task of the list.

@@ -255,6 +255,8 @@ pub fn start(app: &Arc<App>, profile: &Arc<Profile>, config: &Value, mut start: 
             config["connection"]["address"] = json!(address);
         }
         let mut plan = render::plan(&config, library, &context.installation, &folders, start.tasks, start.after, device::adb_for(&config));
+        // Link Start! and a timer; a single run, 自动战斗, 牛杂 and the tools are started by hand, on a screen the user sees.
+        plan.looks = start.kind == "queue";
         // The screenshot extras of MuMu and LDPlayer (Windows, SPEC 5.2); LDPlayer's asks for its instance's process.
         let ld_pid = match emulator::ldplayer_console(&config).filter(|(console, _)| console.is_file()) {
             Some((console, index)) => emulator::ldplayer_pid(&device::run(&console, &["list2"]).await.text(), index),

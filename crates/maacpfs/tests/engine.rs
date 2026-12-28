@@ -42,6 +42,7 @@ impl Fixture {
             after: None,
             hold: false,
             reconnects: 0,
+            looks: false,
         };
         let mut options = Options::new(env!("CARGO_BIN_EXE_maacpfs").into(), folder.path().join("run"));
         options.stop_limit = Duration::from_secs(10);
@@ -108,21 +109,30 @@ impl Seen {
 
 #[tokio::test]
 async fn a_list_runs_to_its_end() {
-    let fixture = Fixture::new(vec![("StartUp", json!({"messages": [[2, {"what": "Reconnected"}]]})), ("Award", json!({"print": "\u{1b}[32mprinted\u{1b}[0m"}))]);
+    let mut fixture = Fixture::new(vec![("StartUp", json!({"messages": [[2, {"what": "Reconnected"}]]})), ("Award", json!({"print": "\u{1b}[32mprinted\u{1b}[0m"}))]);
+    fixture.plan.looks = true;
     let (run, mut events) = fixture.start().await;
     let seen = Seen::to_the_end(&mut events).await;
     assert_eq!(seen.ended, Some(Ended { code: Some(exit::DONE), stopped: false }));
     assert_eq!(seen.ready, Some(("v0.0.0-fake".into(), 7)));
-    assert_eq!(seen.appended, [("id0".into(), 1), ("id1".into(), 2)]);
+    // A run of the list: 领取奖励 finds its own way in, so the look for a popup left open goes before it as a task of
+    // its own for MaaCore (number 2); 开始唤醒 closes popups itself. The look is no task of the list: no line, no place
+    // in the summary.
+    assert_eq!(seen.appended, [("id0".into(), 1), ("id1".into(), 3)]);
     for text in ["MaaCore v0.0.0-fake-patch7", "Connected", "StartUp Start", "ReconnectSuccess", "StartUp Completed", "Award Completed", "printed", "AllTasksCompleted", "Summary", "the run has ended"] {
         assert!(seen.has(Level::Info, text), "{text}: {:?}", seen.lines);
     }
+    assert!(!seen.lines.iter().any(|line| line.1.contains("Custom")), "{:?}", seen.lines);
+    assert_eq!(seen.messages.iter().filter(|code| **code == 10001).count(), 2, "a start for each task of the list only");
     assert_eq!(run.status().phase, Phase::Ended);
     assert_eq!(run.pause().await, Err("no task is running"));
     let layer = |name: &str| format!("resource {}", fixture.folder.path().join(name).join("resource").display());
     let expected = ["user_dir", "static 1=1", &layer("core"), &layer("own"), "option 2=maatouch", "option 4=1", "option 5=0", "option 6=Official"];
     assert_eq!(fixture.calls()[..8], expected);
-    assert_eq!(fixture.calls()[10..], ["connect adb 127.0.0.1:5555 General", "start", "stop", "destroy"]);
+    assert!(fixture.calls()[8].starts_with("task StartUp "), "{:?}", fixture.calls());
+    assert_eq!(fixture.calls()[9], r#"task Custom {"task_names":["MiniGame@MaterialSynthesis@Begin"],"maacpfs":{"clear":true}}"#);
+    assert!(fixture.calls()[10].starts_with("task Award "), "{:?}", fixture.calls());
+    assert_eq!(fixture.calls()[11..], ["connect adb 127.0.0.1:5555 General", "start", "stop", "destroy"]);
     assert_eq!(std::fs::read_dir(fixture.folder.path().join("run")).unwrap().count(), 0, "the run file is gone");
 }
 

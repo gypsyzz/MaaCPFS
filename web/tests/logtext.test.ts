@@ -116,6 +116,8 @@ test("库存合成", () => {
   // MaaCore's side begins each with what it does.
   for (const [line, text] of Object.entries(log)) assert.equal(zh(`stock crafting: ${line}`), `库存合成: ${text}`, line);
   assert.equal(zh("synthesis count: done: crafted 3/3"), "合成数量: 材料合成完成: 3/3");
+  assert.equal(zh("before the task: closed a popup that was left open"), "任务开始前: 关闭了一个没有关掉的弹窗");
+  assert.equal(zh("before the task: closed 2 popups that were left open"), "任务开始前: 关闭了 2 个没有关掉的弹窗");
   assert.equal(zh("update (core): done"), "更新 MaaCore: 完成");
 });
 
