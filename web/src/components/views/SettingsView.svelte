@@ -63,7 +63,10 @@
     configName = next;
     if (!asksToLeaveMaaTouch(before, next, live("instance_options.touch_mode"))) return;
     const message = `${t("settings.connection.touch_ld_warning")}\n\n${t("settings.connection.touch_ld_switch")}`;
-    if (await confirmDialog({titleKey: "dialog.warning", message, okKey: "form.yes"})) set("instance_options.touch_mode", "MiniTouch");
+    if (!(await confirmDialog({titleKey: "dialog.warning", message, okKey: "form.yes"}))) return;
+    set("instance_options.touch_mode", "MiniTouch");
+    // The control of 触控模式 was built with the mode from before: built again, it shows the new one.
+    rebuild();
   }
 
   let content: HTMLDivElement;

@@ -69,6 +69,16 @@ export function openDialog(spec: Omit<DialogSpec, "id" | "resolve" | "buttons"> 
   });
 }
 
+// How long after a dialog has opened a press of one of its buttons by the keyboard does not count yet.
+export const DIALOG_KEY_GRACE_MS = 250;
+
+// Whether a click on a dialog's button is the keystroke that opened the dialog: Enter on a list of choices changes the
+// choice at once, the dialog opens with the focus on its button, and the same keystroke then presses that button, so
+// that the dialog was gone before it could be read. `detail` is the click event's (0 for one made by the keyboard).
+export function isOpeningKeystroke(detail: number, sinceOpenedMs: number): boolean {
+  return detail === 0 && sinceOpenedMs < DIALOG_KEY_GRACE_MS;
+}
+
 // Called by the dialog once it has closed.
 export function dialogClosed(id: number, result: unknown) {
   const index = dialogs.findIndex((item) => item.id === id);

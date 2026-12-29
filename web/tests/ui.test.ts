@@ -6,7 +6,7 @@ import {test} from "vitest";
 import {initI18n} from "../src/lib/i18n.svelte";
 import {catalog} from "../src/state/store.svelte";
 import {taskLabel} from "../src/state/tasks";
-import {confirmDialog, dialogClosed, dialogs, dismissToast, openDialog, saveIndicator, setSaveState, toast, toasts} from "../src/state/ui.svelte";
+import {DIALOG_KEY_GRACE_MS, confirmDialog, dialogClosed, dialogs, dismissToast, isOpeningKeystroke, openDialog, saveIndicator, setSaveState, toast, toasts} from "../src/state/ui.svelte";
 import assert from "./assert";
 import {loadTask, strings} from "./catalog";
 
@@ -84,4 +84,14 @@ test("a task's name: its own, else its type's label in the page's language, else
   assert.equal(taskLabel({...task, type: "Nope"}), "Nope");
   catalog.tasks = {};
   initI18n(strings, "zh");
+});
+
+test("the keystroke that opened a dialog does not press its button", () => {
+  // Enter on a list of choices opens the dialog and would press its focused button in the same stroke.
+  assert.equal(isOpeningKeystroke(0, 0), true);
+  assert.equal(isOpeningKeystroke(0, DIALOG_KEY_GRACE_MS - 1), true);
+  // A press by the keyboard after the dialog could be seen, and any click of the mouse, count.
+  assert.equal(isOpeningKeystroke(0, DIALOG_KEY_GRACE_MS), false);
+  assert.equal(isOpeningKeystroke(1, 0), false);
+  assert.equal(isOpeningKeystroke(2, 10), false);
 });

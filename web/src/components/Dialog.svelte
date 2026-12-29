@@ -4,13 +4,14 @@
   // first focusable element.
   import {onMount} from "svelte";
   import {t} from "../lib/i18n.svelte";
-  import {dialogClosed, type DialogButton, type DialogSpec} from "../state/ui.svelte";
+  import {dialogClosed, isOpeningKeystroke, type DialogButton, type DialogSpec} from "../state/ui.svelte";
 
   let {spec}: {spec: DialogSpec} = $props();
   let element: HTMLDialogElement;
   let buttons: HTMLButtonElement[] = $state([]);
   let busy: boolean[] = $state([]);
   let result: unknown = null;
+  let opened = 0;
 
   function close(value: unknown) {
     result = value;
@@ -31,6 +32,7 @@
   }
 
   onMount(() => {
+    opened = performance.now();
     element.showModal();
     const index = spec.buttons.findIndex((button) => button.focus);
     if (index >= 0) buttons[index]?.focus();
@@ -48,7 +50,7 @@
   </div>
   <div class="dialog-buttons">
     {#each spec.buttons as button, index}
-      <button bind:this={buttons[index]} type="button" class={["btn", button.primary && "btn-primary", button.danger && "btn-danger"]} disabled={busy[index]} onclick={() => press(button, index)}>{t(button.key)}</button>
+      <button bind:this={buttons[index]} type="button" class={["btn", button.primary && "btn-primary", button.danger && "btn-danger"]} disabled={busy[index]} onclick={(event) => isOpeningKeystroke(event.detail, performance.now() - opened) || press(button, index)}>{t(button.key)}</button>
     {/each}
   </div>
 </dialog>

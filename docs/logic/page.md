@@ -111,8 +111,10 @@ is the one connection on which the server sends a page the run's state, the line
   its GUI does since v6.24.0-beta.1: choosing ADB Input, that it is not recommended; choosing MaaTouch while the
   连接配置 is 雷电模拟器 (LDPlayer), that swipes there take far longer than set. The choice stays as made. Choosing
   雷电模拟器 in the list of 连接配置 while MaaTouch is set shows that warning and asks whether to switch to Minitouch:
-  是 switches, any other answer leaves MaaTouch. (`touchWarningKey`, `asksToLeaveMaaTouch`, `touchChosen`,
-  `configChosen`)
+  是 switches, and the list of 触控模式 shows Minitouch at once; any other answer leaves MaaTouch. A dialog's button
+  does not take a press of the keyboard in the first quarter of a second after the dialog opened: Enter on a list of
+  choices opens the warning and would press its button in the same stroke. (`touchWarningKey`, `asksToLeaveMaaTouch`,
+  `touchChosen`, `configChosen`, `isOpeningKeystroke`)
 - **W43.** 测试 OCR 兼容性 under 设置 → 性能设置 sends what is not saved first (W5), then has the server test with the
   saved settings (R43) and waits for its answer; meanwhile 正在测试 OCR 兼容性… shows and the button is off on this page.
   It is not off during a run. The answer is one line (R44), and after a failed test MAA's advice: with the CPU, to check
