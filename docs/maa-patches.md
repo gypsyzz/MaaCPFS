@@ -6,13 +6,14 @@ MaaCrossPlatform runs MAA's own MaaCore with a small addition of ours compiled i
 level of a library is.
 
 How to build it: `core-patch/README.md`. Why it has this shape: `docs/SPEC.md`, section 9. What the program decides with
-it: `docs/logic/stock.md` (库存合成), `docs/logic/run.md` (R41) and `docs/logic/updates.md` (U36, the level).
+it: `docs/logic/stock.md` (库存合成, 紫票商店), `docs/logic/run.md` (R41) and `docs/logic/updates.md` (U36, the level).
 
 ## What is added and what is changed
 
 - **Our own files** go to `src/MaaCore/Task/MaaCPFS/` of MAA's source (`core-patch/files/`): the crafting
   (`Craft.cpp`), 库存合成 (`Stock.cpp`), 双芯片 (`DualChip.cpp`), the steps they use (`Tasks.cpp`), the reading of the
-  depot's numbers (`DepotLabels.cpp`), the room labels (`Rooms.cpp`) and what the library is asked for (`MaaCPFS.cpp`).
+  depot's numbers (`DepotLabels.cpp`), the room labels (`Rooms.cpp`), 紫票商店 (`Shop.cpp`) and what the library is asked
+  for (`MaaCPFS.cpp`).
 - **MAA's own files** change in three places, 49 added lines in all (`core-patch/patches/maacore.patch`):
   - `CustomTask.cpp`: a `Custom` task with `MiniGame@MaterialSynthesis@Begin` whose params carry `maacpfs` goes to our
     code. Without `maacpfs`, MAA's own crafting runs as before.
@@ -33,6 +34,7 @@ gives the level (below); for MAA v6.23.5 that is the patch number.
 | `{"count": N}` | level 1 | 合成数量: N units of the opened material |
 | `{"stock": {...}}` | level 1 | 库存合成, with 双芯片; `bonus_only` and the kind `elite` from level 4 |
 | `{"clear": true}` | level 5 | the look before a task: a popup left open is closed |
+| `{"shop": {...}}` | level 6 | 紫票商店: the purchases in 情报凭证区 of 凭证交易所 |
 
 ## The patch number and the level
 
@@ -48,7 +50,7 @@ about (`FeatureLevel` in `core-patch/files/MaaCPFS.h`). The libraries export it 
 0.1.17 it decided by the patch number. The level is not shown on the page or in the log.
 
 With MAA's own library a list run leaves 库存合成 out with a warning, a single run of 库存合成 or 合成数量 is refused
-with the reason, and there is no look before a task.
+with the reason, there is no look before a task, and 紫票商店 is marked as not usable.
 
 ## The patches for MAA v6.23.5
 
@@ -115,7 +117,7 @@ while MAA's stable release is older (`docs/logic/updates.md`, U4).
 
 | Patch | Level | Date | First program version with it | What it brought |
 |---|---|---|---|---|
-| 1 | 5 | 2026-12-29 | 0.1.18 | what patch 5 for v6.23.5 does, on this release; the level |
+| 1 | 6 | 2026-12-30 | 0.1.18 | what patch 5 for v6.23.5 does, on this release; the level; 紫票商店 |
 
 ### Patch 1
 
@@ -123,7 +125,14 @@ while MAA's stable release is older (`docs/logic/updates.md`, U4).
 - **The depot scan's swipe**: MAA removed the helper with which our scan swiped to the next page while it read the one
   before. The swipe is now a step made on the thread of our scan and only run on the other one, as MAA's own scan
   does since this release.
-- **The level** is new: `AsstMaaCPFSLevel` gives 5.
+- **The level** is new: `AsstMaaCPFSLevel` gives 6.
+- **紫票商店** (`shop`): in 情报凭证区 of 凭证交易所 everything in stock is bought, the most of each, but the items whose
+  name holds one of the words given (`skip`). Its steps are those of MAA's own shops: the way in of 绿票商店 and
+  黄票商店, the choice of the item and the blacklist of 活动商店, 最多 and 购买物品, the end of the purchases when 最多
+  leaves 0. The page is read as text (each card's name and 剩余N), so no picture of an item is needed and an item the
+  game adds later is bought like the others. For the Chinese and the Japanese client: the zone's name and the word on a
+  sold-out card are written into the library for those two, the other words are MAA's own. `dry` opens and reads
+  everything and buys nothing, for checks on a device.
 
 ## An older program with a newer library, and the other way round
 
@@ -135,7 +144,8 @@ while MAA's stable release is older (`docs/logic/updates.md`, U4).
   get the libraries for v6.24.0-beta.1.
 - **A newer program with an older library** leaves out what that library does not know, by its level: `bonus_only`
   and the kind `elite` below level 4 (the item is then sent as `purple`, which that library treats the same), the look
-  before a task below level 5. The log says so where a setting is not carried out.
+  before a task below level 5. The log says so where a setting is not carried out. 紫票商店 is not usable below level 6, and
+  says so on the page.
 - **Numbers only go up** within one MAA release, and since 0.1.13 the program takes the highest one published for its
   MAA version with 更新 MaaCore. Since 0.1.18 that version is MAA's stable release, or the release the program is made
   for (`core-patch/base`) while the stable one is older; later pre-releases of MAA are not followed. For a new MAA

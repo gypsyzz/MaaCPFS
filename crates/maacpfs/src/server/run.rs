@@ -560,6 +560,7 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
                         && let Some(folder) = library.parent()
                     {
                         install::note_patch(folder, patch);
+                        install::note_level(folder, level);
                     }
                     if let Some(line) = bonus_not_checked(bonus_asked, level) {
                         profile.say(Level::Warn, &line);

@@ -121,6 +121,34 @@ test("库存合成", () => {
   assert.equal(zh("update (core): done"), "更新 MaaCore: 完成");
 });
 
+test("紫票商店", () => {
+  const log = {
+    "8270 certificates": "情报凭证: 8270",
+    "bought 技巧概要·卷3 ×80": "已购买 技巧概要·卷3 ×80",
+    "bought RMA70-24 ×4": "已购买 RMA70-24 ×4",
+    "bought 合成玉": "已购买 合成玉",
+    "left in the shop as set: 高级作战记录, 龙门币": "按黑名单没有购买: 高级作战记录, 龙门币",
+    "not enough certificates for 晶体电路; the purchases end here": "情报凭证不足，无法购买 晶体电路，购买到此结束",
+    "the stock of 合成玉 could not be read; it is left alone": "无法识别 合成玉 的剩余数量，已跳过",
+    "ended early: the purchase window of 合成玉 did not open": "提前结束: 合成玉 的购买窗口没有打开",
+    "ended early: after 购买物品 for 合成玉 no 获得物资 showed; look at the shop": "提前结束: 点击 合成玉 的「购买物品」后没有出现「获得物资」，请查看商店",
+    "ended early: 100 purchases are the most of a run": "提前结束: 一次运行最多购买 100 次",
+    "nothing to buy; certificates left: 2010": "没有可购买的商品，剩余情报凭证 2010",
+    "nothing to buy": "没有可购买的商品",
+    "finished: 9 purchases for 6260 certificates, 2010 left": "购买完成: 共 9 种，花费情报凭证 6260，剩余 2010",
+    "finished: purchases made: 1": "购买完成: 共 1 种",
+    "cancelled; purchases made: 2": "已取消，已购买 2 种",
+    "情报凭证区 of 凭证交易所 could not be opened; nothing is bought": "无法进入凭证交易所的情报凭证区，没有购买",
+  };
+  for (const [line, text] of Object.entries(log)) assert.equal(zh(`certificate shop: ${line}`), `紫票商店: ${text}`, line);
+  // The crafting's own endings keep their words.
+  assert.equal(zh("synthesis count: done: crafted 3/3"), "合成数量: 材料合成完成: 3/3");
+  assert.equal(
+    zh("the task Custom needs a newer patched MaaCore than the installed one (紫票商店); update MaaCore"),
+    "任务 Custom 需要更新的带补丁 MaaCore（紫票商店）；请更新 MaaCore",
+  );
+});
+
 test("the summary at the end", () => {
   const log = {
     "[StartUp] 21:29:00 - 21:30:18 (1m 18s) Completed": "[开始唤醒] 21:29:00 - 21:30:18 (用时 1 分 18 秒) 完成",

@@ -219,6 +219,12 @@ fn work(plan: &Plan, shared: &Arc<Shared>, out: &Out) -> Result<i32, Failure> {
         return Err(Failure { code: exit::NOT_LOADED, why: format!("the task {} needs MaaCPFS's patched MaaCore (合成数量, 库存合成); this MaaCore is MAA's own", if task.name.is_empty() { &task.kind } else { &task.name }) });
     }
 
+    if level < SHOP_SINCE
+        && let Some(task) = plan.tasks.iter().find(|task| is_shop(task))
+    {
+        return Err(Failure { code: exit::NOT_LOADED, why: format!("the task {} needs a newer patched MaaCore than the installed one (紫票商店); update MaaCore", if task.name.is_empty() { &task.kind } else { &task.name }) });
+    }
+
     if let Connection::Adb { address, .. } = &plan.connection
         && !adb_address(address)
     {
@@ -339,6 +345,14 @@ pub const ELITE_KIND_SINCE: u32 = 4;
 
 /// The first level that has the look before a task (`maacpfs.clear`).
 pub const CLEAR_SINCE: u32 = 5;
+
+/// The first level of our library that has 紫票商店 (`maacpfs.shop`). A library of ours from before it refuses the key,
+/// and MaaCore's line for that names only the params.
+pub const SHOP_SINCE: u32 = 6;
+
+fn is_shop(task: &Task) -> bool {
+    task.kind == "Custom" && task.params.get("maacpfs").is_some_and(|ours| ours.get("shop").is_some())
+}
 
 /// The look before a task, as a task of its own for MaaCore: our code in the library looks at the screen once and, on
 /// a page without a back arrow, taps the X of a popup that was left open (an event's rewards after 领取奖励, an

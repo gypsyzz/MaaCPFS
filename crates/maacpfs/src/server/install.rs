@@ -26,6 +26,8 @@ pub fn patched_file() -> String {
 
 /// Beside the patched library: the number of its patch, for the time before a run has loaded it.
 const PATCH_FILE: &str = "maacpfs-patch";
+/// Beside it: what that library can do (its level), once a run has loaded it.
+const LEVEL_FILE: &str = "maacpfs-level";
 /// `core/waiting`: a version of MAA that is out while our library for it is not.
 const WAITING_FILE: &str = "waiting";
 
@@ -56,6 +58,19 @@ pub fn note_patch(folder: &Path, patch: u32) {
 /// Before another library takes the place of the one the number was noted for.
 pub fn forget_patch(folder: &Path) {
     let _ = std::fs::remove_file(folder.join(PATCH_FILE));
+    let _ = std::fs::remove_file(folder.join(LEVEL_FILE));
+}
+
+/// What the patched library in this version's folder can do, as it said when a run loaded it (`Library::level`).
+pub fn noted_level(folder: &Path) -> Option<u32> {
+    std::fs::read_to_string(folder.join(LEVEL_FILE)).ok()?.trim().parse().ok().filter(|level| *level > 0)
+}
+
+/// Notes the level a library gave when it was loaded.
+pub fn note_level(folder: &Path, level: u32) {
+    if level > 0 && noted_level(folder) != Some(level) {
+        let _ = super::doc::write_atomic(&folder.join(LEVEL_FILE), level.to_string().as_bytes());
+    }
 }
 
 /// The version of MAA that waits for our library, while an older one with our library is in use.
@@ -89,6 +104,15 @@ impl Installed {
     /// The number of our patch: 0 for MAA's own library, None when it is not known yet.
     pub fn patch(&self) -> Option<u32> {
         if self.patched { noted_patch(&self.installation.core) } else { Some(0) }
+    }
+
+    /// What our patch in the installed library can do: 0 for MAA's own library, None when no run has loaded it yet.
+    /// The libraries for MAA v6.23.5 have no level of their own: it is their patch number.
+    pub fn level(&self) -> Option<u32> {
+        if !self.patched {
+            return Some(0);
+        }
+        noted_level(&self.installation.core).or_else(|| if self.version == "v6.23.5" { self.patch() } else { None })
     }
 
     pub fn full_version(&self) -> String {

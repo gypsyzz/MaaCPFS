@@ -249,15 +249,20 @@ pub fn has_task(name: &str, names: &HashSet<String>) -> bool {
 
 /// Marks each entry usable or not, with the reason. `core`: the installed MaaCore's version; an entry of an event that
 /// asks for a later one (`minimum_required`) is not usable, as a stage of such an event is not (`stage_options`).
-pub fn annotate(entries: &mut [Value], names: &HashSet<String>, core: &str) {
+/// `level`: what our patch in the installed library can do (`Installed::level`), 0 for MAA's own, None while it is not
+/// known; an entry of our own code (`min_level`) is not usable with a library from before it.
+pub fn annotate(entries: &mut [Value], names: &HashSet<String>, core: &str, level: Option<u32>) {
     let installed = super::options::parse_version(core);
     for entry in entries {
         let check = entry["check_task"].as_str().filter(|check| !check.is_empty());
         let kind = entry["task_type"].as_str().unwrap_or_default();
         let minimum = entry["minimum_required"].as_str().unwrap_or_default();
         let wanted = super::options::parse_version(minimum);
+        let since = entry["min_level"].as_u64().unwrap_or(0);
         let reason = match check {
             _ if installed.is_some() && wanted.is_some() && installed < wanted => format!("MaaCore {minimum} or later is needed; {core} is installed"),
+            _ if since > 0 && level == Some(0) => format!("MaaCPFS's patched MaaCore is needed; MaaCore {core} is MAA's own"),
+            _ if level.is_some_and(|level| u64::from(level) < since) => "a newer patched MaaCore than the installed one is needed; update MaaCore".to_owned(),
             Some(_) if names.is_empty() => "no MAA resource found".to_owned(),
             Some(check) if !has_task(check, names) => format!("task '{check}' is not in the installed resource"),
             _ if matches!(entry["build"].as_str(), Some("task" | "copilot")) && !TASK_TYPES.contains(&kind) => format!("this MaaCore does not know task type '{kind}'"),
@@ -269,14 +274,57 @@ pub fn annotate(entries: &mut [Value], names: &HashSet<String>, core: &str) {
 }
 
 /// `GET /api/niuza`: the entries for this client, with where the activity list came from.
-pub fn listing(catalog: &Catalog, activity: &Activity, client_type: &str, names: &HashSet<String>, core: &str) -> Value {
+pub fn listing(catalog: &Catalog, activity: &Activity, client_type: &str, names: &HashSet<String>, core: &str, level: Option<u32>) -> Value {
     let mut entries = merge(catalog, open_entries(activity.data.as_ref(), client_type, Timestamp::now()));
-    annotate(&mut entries, names, core);
+    entries.retain(|entry| for_client(entry, client_type));
+    annotate(&mut entries, names, core, level);
     let mut result = json!({"entries": entries, "fetched_at": activity.fetched_at.map(utc_iso), "source": activity.source});
     if !activity.error.is_empty() {
         result["error"] = json!(activity.error);
     }
     result
+}
+
+/// Whether the entry is for this client: one that names its clients (`clients`) reads the game's own words, which
+/// are written for those only. Bilibili shows what Official shows.
+pub fn for_client(entry: &Value, client_type: &str) -> bool {
+    let key = if client_type == "Bilibili" { "Official" } else { client_type };
+    entry["clients"].as_array().is_none_or(|clients| clients.iter().any(|client| client == key))
+}
+
+/// An option of 紫票商店 that no form has and that is never saved: a run with it buys nothing (`start_niuza`).
+pub const DRY: &str = "dry";
+
+/// The most names 紫票商店 leaves out, as our code in MaaCore takes them (SkipsMax in core-patch/files/MaaCPFS.cpp).
+pub const SHOP_SKIPS_MAX: usize = 32;
+
+/// The names `options.custom` holds, cut at semicolons (as 活动商店's 黑名单).
+fn custom_names(opts: &Map<String, Value>) -> ApiResult<Vec<String>> {
+    let custom = match opts.get("custom") {
+        None | Some(Value::Null) => "",
+        Some(Value::String(text)) => text.as_str(),
+        Some(_) => return Err(ApiError::invalid("options.custom must be a string", "options.custom")),
+    };
+    Ok(custom.split(';').map(str::trim).filter(|item| !item.is_empty()).map(str::to_owned).collect())
+}
+
+/// The list `options.<key>` of ticked boxes.
+fn ticked(opts: &Map<String, Value>, key: &str) -> ApiResult<Vec<Value>> {
+    match opts.get(key) {
+        None | Some(Value::Null) => Ok(Vec::new()),
+        Some(Value::Array(items)) => Ok(items.clone()),
+        Some(_) => Err(ApiError::invalid(format!("options.{key} must be a list"), format!("options.{key}"))),
+    }
+}
+
+fn unique(items: Vec<String>) -> Vec<String> {
+    let mut unique: Vec<String> = Vec::new();
+    for item in items {
+        if !unique.contains(&item) {
+            unique.push(item);
+        }
+    }
+    unique
 }
 
 /// `options.count` of 合成数量: 0 (MaaCore as it is) to 999.
@@ -352,32 +400,36 @@ pub fn build_task(entry: &Value, options: &Map<String, Value>, client_type: &str
     let mut count = 0;
     match entry["build"].as_str() {
         Some("event_shop") => {
-            let custom = match opts.get("custom") {
-                None | Some(Value::Null) => "",
-                Some(Value::String(text)) => text.as_str(),
-                Some(_) => return Err(ApiError::invalid("options.custom must be a string", "options.custom")),
-            };
-            let mut blacklist: Vec<String> = custom.split(';').map(str::trim).filter(|item| !item.is_empty()).map(str::to_owned).collect();
-            let presets = match opts.get("presets") {
-                None | Some(Value::Null) => Vec::new(),
-                Some(Value::Array(items)) => items.clone(),
-                Some(_) => return Err(ApiError::invalid("options.presets must be a list", "options.presets")),
-            };
-            for key in presets.iter().filter_map(Value::as_str) {
+            let mut blacklist = custom_names(&opts)?;
+            for key in ticked(&opts, "presets")?.iter().filter_map(Value::as_str) {
                 let keyword = catalog.minigames["event_shop_presets"].as_array().into_iter().flatten().find(|preset| preset["key"] == key).and_then(|preset| preset["keyword"][client_type].as_str());
                 if let Some(keyword) = keyword.filter(|keyword| !keyword.is_empty()) {
                     blacklist.push(keyword.to_owned());
                 }
             }
-            let mut unique: Vec<String> = Vec::new();
-            for item in blacklist {
-                if !unique.contains(&item) {
-                    unique.push(item);
-                }
-            }
+            let unique = unique(blacklist);
             if !unique.is_empty() {
                 params.insert("params".into(), json!({"event_shop": {"blacklist": unique}}));
             }
+        }
+        // 紫票商店: our code in MaaCore (core-patch/files/Shop.cpp), reached as the crafting is. A ticked box is the
+        // word the game's client has for it (as 活动商店's 黑名单), of the entry's own options only.
+        Some("intel_shop") => {
+            let boxes: Vec<&Value> = entry["fields"].as_array().into_iter().flatten().filter(|field| field["key"] == "skip").flat_map(|field| field["options"].as_array().into_iter().flatten()).collect();
+            let word = |key: &str| boxes.iter().find(|option| option["value"] == key).and_then(|option| option["keyword"][client_type].as_str()).filter(|word| !word.is_empty()).map(str::to_owned);
+            let mut skip: Vec<String> = ticked(&opts, "skip")?.iter().filter_map(Value::as_str).filter_map(word).collect();
+            skip.extend(custom_names(&opts)?);
+            let skip = unique(skip);
+            if skip.len() > SHOP_SKIPS_MAX || skip.iter().any(|word| word.len() > 60) {
+                return Err(ApiError::invalid(format!("options.custom may hold up to {SHOP_SKIPS_MAX} names of up to 60 bytes with the ticked ones"), "options.custom"));
+            }
+            let mut shop = json!({"skip": skip});
+            // For checks on a device, through the API only (`DRY`): everything is opened and read, nothing is bought.
+            if opts.get(DRY) == Some(&Value::Bool(true)) {
+                shop["dry"] = json!(true);
+            }
+            params.insert("task_names".into(), json!(["MiniGame@MaterialSynthesis@Begin"]));
+            params.insert("maacpfs".into(), json!({"shop": shop}));
         }
         Some("auto_raise_potential") => {
             if get_path(&Value::Object(opts.clone()), "use_normal_token") == Some(&Value::Bool(true)) {
@@ -439,7 +491,7 @@ mod tests {
         let names: HashSet<String> = ["SS@Store@Begin".to_owned(), "MaterialSynthesis@Begin".to_owned()].into();
         assert!(has_task("MiniGame@MaterialSynthesis@Begin", &names));
         let mut entries = vec![json!({"check_task": "GreenTicket@Store@Begin"}), json!({"check_task": "SS@Store@Begin"}), json!({"build": "task", "task_type": "Nope"})];
-        annotate(&mut entries, &names, "v6.23.5");
+        annotate(&mut entries, &names, "v6.23.5", Some(5));
         assert_eq!(entries[0]["reason"], "task 'GreenTicket@Store@Begin' is not in the installed resource");
         assert_eq!(entries[1]["usable"], true);
         assert_eq!(entries[2]["reason"], "this MaaCore does not know task type 'Nope'");
@@ -452,14 +504,14 @@ mod tests {
         let names: HashSet<String> = ["SS@Store@Begin".to_owned()].into();
         let entry = |minimum: &str| json!({"check_task": "SS@Store@Begin", "minimum_required": minimum});
         let mut entries = vec![entry("v6.24.0"), entry("v6.23.5"), entry("v6.1.0"), entry(""), entry("soon"), json!({"check_task": "SS@Store@Begin"})];
-        annotate(&mut entries, &names, "v6.23.5");
+        annotate(&mut entries, &names, "v6.23.5", Some(5));
         assert_eq!((entries[0]["usable"].clone(), entries[0]["reason"].clone()), (json!(false), json!("MaaCore v6.24.0 or later is needed; v6.23.5 is installed")));
         for entry in &entries[1..] {
             assert_eq!(entry["usable"], true, "{entry}");
         }
         // The installed version is not known (nothing installed, a version of another form): the resource decides alone.
         let mut unknown = vec![entry("v6.24.0")];
-        annotate(&mut unknown, &names, "");
+        annotate(&mut unknown, &names, "", None);
         assert_eq!(unknown[0]["usable"], true);
     }
 
@@ -487,10 +539,45 @@ mod tests {
         let (red, _) = build_tasks(&entry("Monthly@RedTicket@Store@Begin"), &options(json!({})), "Official", catalog, &new).unwrap();
         assert_eq!((red.len(), Value::Object(red[0].params.clone())), (1, json!({"task_names": ["Monthly@RedTicket@Store@Begin"]})));
         let mut entries = vec![entry("Monthly@RedTicket@Store@Begin"), entry("YellowTicket@Store@Begin")];
-        annotate(&mut entries, &old, "v6.23.5");
+        annotate(&mut entries, &old, "v6.23.5", Some(5));
         assert_eq!((entries[0]["usable"].clone(), entries[1]["usable"].clone()), (json!(false), json!(true)), "红票商店 needs MAA's steps for it");
-        annotate(&mut entries, &new, "v6.24.0-beta.1");
+        annotate(&mut entries, &new, "v6.24.0-beta.1", Some(6));
         assert_eq!(entries[0]["usable"], true);
+    }
+
+    /// An entry of our own code in MaaCore names the level of our library that it needs: a library from before it, or
+    /// MAA's own, cannot run it, and says so. While the level is not known (no run has loaded the library yet) the entry
+    /// can be started, and the worker refuses it then.
+    #[test]
+    fn usable_by_the_library_s_level() {
+        let names: HashSet<String> = ["Store@Begin".to_owned()].into();
+        let shop = || vec![Catalog::get().entry("MaaCPFS@IntelShop").unwrap().clone(), json!({"check_task": "Store@Begin"})];
+        let reason = |level: Option<u32>| {
+            let mut entries = shop();
+            annotate(&mut entries, &names, "v6.23.5", level);
+            assert_eq!(entries[1]["usable"], true, "an entry without min_level, level {level:?}");
+            entries[0]["reason"].as_str().unwrap().to_owned()
+        };
+        assert_eq!(reason(Some(0)), "MaaCPFS's patched MaaCore is needed; MaaCore v6.23.5 is MAA's own");
+        assert_eq!(reason(Some(5)), "a newer patched MaaCore than the installed one is needed; update MaaCore");
+        assert_eq!(reason(Some(6)), "");
+        assert_eq!(reason(Some(9)), "");
+        assert_eq!(reason(None), "");
+        // Without MAA's own way into the shop in the resource, the resource is named.
+        let mut entries = shop();
+        annotate(&mut entries, &HashSet::new(), "v6.23.5", Some(6));
+        assert_eq!(entries[0]["reason"], "no MAA resource found");
+    }
+
+    /// 紫票商店 knows the zone's name on the Chinese and the Japanese client: it is not listed for the others.
+    #[test]
+    fn an_entry_for_some_clients_only() {
+        let shop = Catalog::get().entry("MaaCPFS@IntelShop").unwrap();
+        assert_eq!(["Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR"].map(|client| for_client(shop, client)), [true, true, false, false, true, false]);
+        assert!(for_client(Catalog::get().entry("GreenTicket@Store@Begin").unwrap(), "YoStarEN"));
+        let nothing = Activity { data: None, fetched_at: None, source: "none", error: String::new() };
+        let listed = |client: &str| listing(Catalog::get(), &nothing, client, &HashSet::new(), "", None)["entries"].as_array().unwrap().iter().any(|entry| entry["value"] == "MaaCPFS@IntelShop");
+        assert_eq!((listed("Official"), listed("YoStarJP"), listed("YoStarEN")), (true, true, false));
     }
 
     #[test]
@@ -500,8 +587,24 @@ mod tests {
         let options = |value: Value| value.as_object().unwrap().clone();
         let (shop, _) = build_task(&entry("SS@Store@Begin"), &options(json!({"custom": "a; b;a", "presets": []})), "Official", catalog).unwrap();
         assert_eq!(Value::Object(shop.params), json!({"task_names": ["SS@Store@Begin"], "params": {"event_shop": {"blacklist": ["a", "b"]}}}));
+        let (shop, _) = build_task(&entry("SS@Store@Begin"), &options(json!({"custom": "a", "presets": ["lmd", "nope"]})), "YoStarJP", catalog).unwrap();
+        assert_eq!(shop.params["params"]["event_shop"]["blacklist"], json!(["a", "龍門幣"]));
         let (craft, count) = build_task(&entry("MiniGame@MaterialSynthesis@Begin"), &options(json!({"count": 3})), "Official", catalog).unwrap();
         assert_eq!((count, craft.params["maacpfs"].clone()), (3, json!({"count": 3})));
+        // 紫票商店: our code's task, with the ticked words and the typed ones, each once; nothing ticked buys everything.
+        let (purple, count) = build_task(&entry("MaaCPFS@IntelShop"), &options(json!({})), "Official", catalog).unwrap();
+        assert_eq!((count, purple.kind.as_str(), Value::Object(purple.params)), (0, "Custom", json!({"task_names": ["MiniGame@MaterialSynthesis@Begin"], "maacpfs": {"shop": {"skip": []}}})));
+        let (purple, _) = build_task(&entry("MaaCPFS@IntelShop"), &options(json!({"skip": ["skill_summary", "lmd", "合成玉", 3], "custom": " 晶体电路;龙门币; ;RMA70-24 "})), "Bilibili", catalog).unwrap();
+        assert_eq!(purple.params["maacpfs"], json!({"shop": {"skip": ["技巧概要", "龙门币", "晶体电路", "RMA70-24"]}}), "a ticked box that is none of the entry's is left out");
+        // The boxes in the words of the game's client.
+        let (japanese, _) = build_task(&entry("MaaCPFS@IntelShop"), &options(json!({"skip": ["lmd", "battle_record", "skill_summary"], "custom": "合成玉"})), "YoStarJP", catalog).unwrap();
+        assert_eq!(japanese.params["maacpfs"], json!({"shop": {"skip": ["龍門幣", "作戦記録", "アーツ学", "合成玉"]}}));
+        let (dry, _) = build_task(&entry("MaaCPFS@IntelShop"), &options(json!({"skip": ["lmd"], "dry": true})), "Official", catalog).unwrap();
+        assert_eq!(dry.params["maacpfs"], json!({"shop": {"skip": ["龙门币"], "dry": true}}));
+        let many = (0..40).map(|number| format!("item{number}")).collect::<Vec<_>>().join(";");
+        for (bad, field) in [(json!({"skip": "lmd"}), "options.skip"), (json!({"custom": 5}), "options.custom"), (json!({"custom": many}), "options.custom"), (json!({"custom": "x".repeat(61)}), "options.custom")] {
+            assert_eq!(build_task(&entry("MaaCPFS@IntelShop"), &options(bad.clone()), "Official", catalog).unwrap_err().field.as_deref(), Some(field), "{bad}");
+        }
         let (plain, count) = build_task(&entry("MiniGame@MaterialSynthesis@Begin"), &options(json!({})), "Official", catalog).unwrap();
         assert_eq!((count, plain.params.contains_key("maacpfs")), (0, false));
         assert_eq!(build_task(&entry("MiniGame@MaterialSynthesis@Begin"), &options(json!({"count": 1000})), "Official", catalog).unwrap_err().field.as_deref(), Some("options.count"));

@@ -112,3 +112,5 @@ release.
   the other lines MaaCore's libraries print).
 - The line under a stage field gives MAA's 合成玉 per sanity where MAA's data has it, in place of the event's text
   and of the drop item that the data names (B36, new, with W17).
+- 紫票商店, new on 牛杂: everything in stock in 情报凭证区 is bought, but what is ticked or typed (K42 to K44, with K28,
+  K31, K32 and K34). It needs level 6 of our library and is listed for the Chinese and the Japanese client.
