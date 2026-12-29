@@ -1,6 +1,6 @@
 #!/bin/bash
 # The app from the .dmg on a real Mac, for release.yml: opened as a user opens it, its server asked, MAA's package
-# installed through it (about 200 MB), and MaaCore loaded by the app's program. Pictures and logs go to check/.
+# installed through it (about 200 MB), MaaCore loaded by the app's program, and its OCR test. Pictures and logs go to check/.
 # It installs into /Applications and writes ~/Library/Application Support/MaaCPFS, so only for a machine of GitHub's.
 set -euo pipefail
 [ "${GITHUB_ACTIONS:-}" = true ] || { echo "only on GitHub's machines" >&2; exit 1; }
@@ -44,4 +44,9 @@ for _ in $(seq 60); do
   [ "$(curl -sf "$base/$slug/api/state" | python3 -c 'import json, sys; print(json.load(sys.stdin)["run"]["state"])')" = idle ] && break
 done
 curl -sf "$base/$slug/api/log" | python3 -c 'import json, sys; print("\n".join(line["level"] + " " + line["text"] for line in json.load(sys.stdin)["lines"]))' | tee check/log.txt
+# MaaCore's own check of its text recognition (设置 → 测试 OCR 兼容性), in the process of its own that the server starts:
+# the pictures are read on the CPU and the process ends as it says. A MaaCore from before the check has none.
+post /api/ocr-test '{}' | python3 -m json.tool | tee check/ocr-test.json
+verdict="$(python3 -c 'import json; print(json.load(open("check/ocr-test.json"))["verdict"])')"
+case "$verdict" in passed | not_available) ;; *) echo "the OCR test ended as: $verdict" >&2; exit 1 ;; esac
 pgrep -fl MaaCPFS
