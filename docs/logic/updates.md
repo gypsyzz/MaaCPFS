@@ -1,10 +1,11 @@
 # Updates
 
-Written from the code as of 2026-12-28 (what has changed since the first version: `README.md`). Code in
+Written from the code as of 2026-12-29 (what has changed since the first version: `README.md`). Code in
 `crates/maacpfs/src/server/`: `update.rs`; `install.rs`; `tick_update`, `update_ended`, `updates_switched`,
 `next_update` and `maa_update_failed` in `scheduler.rs`; `start_update` and the start of a run in `run.rs`;
 `release.rs`; `selfupdate.rs`; `webui_update` and `check_release` in `app.rs`; `versions.rs`; `topNotice` in
-`web/src/lib/webui.ts`. For the patch numbers: `core-patch/README.md` and `core-patch/may-publish.sh`.
+`web/src/lib/webui.ts`. For the patch numbers: `core-patch/README.md` and `core-patch/may-publish.sh`; for the level,
+`Library::level` in `crates/maacpfs-core/src/lib.rs` and `for_level` in `crates/maacpfs/src/worker.rs`.
 
 Words: three things update. **MaaCore** is MAA's package for this system. **Our library** is the patched MaaCore that
 lies beside MAA's own in that package; a run loads ours when it is there, and 库存合成 and the crafting of 牛杂 need it. **The
@@ -16,8 +17,8 @@ program** is MaaCPFS itself. MaaCore and the resources together are the **instal
 
 - **U1.** MaaCore and the resources are installed once, for all users. A run of any user uses the installation; an
   update needs it alone. So an update starts only while no user has a run and no other update is going on, and while it
-  goes on no run of any user starts: a start by hand is refused with the reason, a timer waits (T18, T19).
-  (`InstallLock`)
+  goes on no run of any user starts: a start by hand is refused with the reason, a timer waits (T18, T19). An OCR test
+  (R43) holds the installation as a run does. (`InstallLock`)
 - **U2.** An update is a run of the user who starts it: that user must be idle, and starts nothing else until it has
   ended. It cannot be paused. By hand there are two: 资源更新 does the resources (U17, U19), and 更新 MaaCore does MaaCore (U4
   to U16), with the resources when none are installed yet. Both buttons are off while this user has a run; while another
@@ -29,9 +30,15 @@ program** is MaaCPFS itself. MaaCore and the resources together are the **instal
 
 ## MaaCore
 
-- **U4.** The version to have is the one that MAA's server names as its stable release. Whenever that is not the
-  installed version, the update goes for it: the two are compared for being the same, not for which is the newer.
-  (`core`)
+- **U4.** The version to have is the one that MAA's server names as its stable release, or the release the program is
+  made for (`core-patch/base`) while the stable one is older than that. It is older while that release is one of MAA's
+  pre-releases: since 0.1.18 the program is made for v6.24.0-beta.1 **(chosen)**. Later pre-releases of MAA are not
+  followed: the program stays on its own release until a stable one reaches it. When the update goes for the
+  program's release instead of the stable one, the log says so: "MAA's stable release is {stable}; this MaaCPFS is
+  made for {version} and looks for that one". Whenever the version to have is not the installed version, the update
+  goes for it: the two are compared for being the same, not for which is the newer. That release is a new version like
+  any other: while our library is in use and none of ours is published for it, the version in use stays, with the
+  warning, and the release is noted as waiting (U11, U12). (`core`, `wanted`)
 - **U5.** MAA's package is installed only when its SHA-256 is the one GitHub reports for it; when GitHub reports none,
   it is not installed. It may hold files and folders only (and, in MAA's package for macOS, links to a file that lies
   beside them): a path outside its folder, or any other link, ends the update. It is unpacked into a folder of its own
@@ -46,10 +53,16 @@ program** is MaaCPFS itself. MaaCore and the resources together are the **instal
 - **U8.** Patch numbers start at 1 again with every MAA version, and the program compares them only among the libraries
   of one MAA version. A library is published only for the MAA release named in `core-patch/base`, and never with a lower
   number than one that is published already. **(chosen)** (`may-publish.sh`)
-- **U9.** The installed version is the stable one: the update only looks at our library for that version. It is fetched
-  when it is missing, when a higher number is published than the one noted here, or when a numbered one is published and
-  no number is noted here. Otherwise nothing changes. So MAA's own library gets ours beside it as soon as one is
-  published for the installed version. (`newer_patch`)
+- **U36.** What the program asks of our library goes by the library's level, not by its patch number: what it can do,
+  as a number that only grows and does not start again with a new MAA release (`AsstMaaCPFSLevel`; 5 for patch 1 of
+  v6.24.0-beta.1). Our libraries for v6.23.5 have no level of their own, and theirs is their patch number, 1 to 5;
+  MAA's own library has 0. 仅在有对应加成干员时加工 and the kind `elite` need level 4 (K37, K6), the look before a task
+  level 5 (R41). Up to 0.1.17 the program decided by the patch number. The level is shown nowhere: the page and the
+  log name the patch number (U7). (`Library::level`, `for_level`)
+- **U9.** The installed version is the one to have (U4): the update only looks at our library for that version. It is
+  fetched when it is missing, when a higher number is published than the one noted here, or when a numbered one is
+  published and no number is noted here. Otherwise nothing changes. So MAA's own library gets ours beside it as soon as
+  one is published for the installed version. (`newer_patch`)
 - **U10.** That look is a bonus. When the list of our libraries cannot be read, or the file does not arrive whole, it is
   a warning line: the library in use stays, the update goes on and does not count as failed, and the next update tries
   again. **(chosen)**
@@ -163,6 +176,7 @@ program** is MaaCPFS itself. MaaCore and the resources together are the **instal
 
 - **U35.** 设置 → 更新设置 has three parts. 通用设置: 自动更新, 更新间隔, 下次自动更新 and 上次自动更新 (U20 to U24). MAA: the installed MaaCore by
   its name (U7), the date of the newest resources and the event they name; what is missing (no MaaCore yet, or none of
-  our library, U13); a version that waits (U12); the two buttons (U2), and below them the lines of the last update.
-  MaaCPFS: this version, the newest release and when it was last looked for; a look that failed; the notes and the
-  button (U28, U29); the steps and the lines of the last update of the program.
+  our library, U13); a MaaCore older than the release the program is made for, with what is new in that release not
+  working until MaaCore is updated (U4, P39); a version that waits (U12); the two buttons (U2), and below them the lines
+  of the last update. MaaCPFS: this version, the newest release and when it was last looked for; a look that failed; the
+  notes and the button (U28, U29); the steps and the lines of the last update of the program.

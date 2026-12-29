@@ -318,6 +318,16 @@ fn default_connection_config() -> &'static str {
     }
 }
 
+/// The GPU of 性能设置 as MaaCore's static option takes it: the index (`0`, MaaCore chooses what computes on it), or the
+/// backend before it (`webgpu:0`); None: OCR on the CPU.
+pub fn gpu_selector(config: &Value) -> Option<String> {
+    let options = &config["static_options"];
+    options["gpu_ocr"].as_i64().map(|gpu| match options["gpu_backend"].as_str() {
+        Some(backend @ ("directml" | "webgpu")) => format!("{backend}:{gpu}"),
+        _ => gpu.to_string(),
+    })
+}
+
 /// A plan file of 基建换班 that comes with MaaCore (`resource/custom_infrast/`), by its name after this prefix: the folder
 /// changes with every version.
 pub const BUILTIN_PLAN: &str = "builtin:";
@@ -370,10 +380,7 @@ pub fn plan(config: &Value, library: PathBuf, installation: &Installation, folde
         mode: Mode::Run,
         library,
         user_dir: folders.state.clone(),
-        gpu_ocr: config["static_options"]["gpu_ocr"].as_i64().map(|gpu| match config["static_options"]["gpu_backend"].as_str() {
-            Some(backend @ ("directml" | "webgpu")) => format!("{backend}:{gpu}"),
-            _ => gpu.to_string(),
-        }),
+        gpu_ocr: gpu_selector(config),
         resources: installation.layers(
             &client_type,
             match connection["preset"].as_str() {
@@ -498,6 +505,12 @@ mod tests {
         std::fs::create_dir_all(folder.path().join("core/resource/platform_diff/iOS/resource")).unwrap();
         assert_eq!(start(&config).resources, [folder.path().join("core")]);
         assert_eq!(start(&pc).resources.last(), Some(&folder.path().join("core/resource/platform_diff/PC")));
+        // The PC client of an overseas server: its own after them.
+        std::fs::create_dir_all(folder.path().join("core/resource/platform_diff/PC/global/YoStarJP/resource")).unwrap();
+        let mut japanese_pc = pc.clone();
+        japanese_pc["client_type"] = json!("YoStarJP");
+        assert_eq!(start(&japanese_pc).resources.last(), Some(&folder.path().join("core/resource/platform_diff/PC/global/YoStarJP")));
+        assert_eq!(start(&pc).resources.last(), Some(&folder.path().join("core/resource/platform_diff/PC")), "not for the Chinese clients");
         // The iOS game under PlayCover.
         let mut mac = config.clone();
         mac["connection"] = json!({"preset": "PlayCover", "adb_path": "adb", "address": " [localhost:1717] ", "config": ""});
@@ -515,15 +528,15 @@ mod tests {
         let made = |config: &Value| super::plan(config, "lib".into(), &installation, &folders, Vec::new(), None, None);
         assert_eq!(made(&changed("static_options", json!({"gpu_backend": "webgpu"}))).gpu_ocr.as_deref(), Some("webgpu:0"));
         assert_eq!(made(&changed("static_options", json!({"gpu_backend": "webgpu", "gpu_ocr": null}))).gpu_ocr, None, "the CPU");
-        // MuMu's own touch, and no MaaFwAdb for a phone with ARPS.
+        // MuMu's own touch.
         let mut mumu = changed("connection", json!({"config": "MuMuEmulator12"}));
         mumu["emulator"]["mumu_touch"] = json!(true);
         assert_eq!(made(&mumu).options.touch_mode.as_deref(), Some("maatouch"), "only with the screenshot enhancement");
         mumu["emulator"]["mumu_extras"] = json!(true);
         assert_eq!(made(&mumu).options.touch_mode.as_deref(), Some("MumuExtras"));
         let mut phone = changed("connection", json!({"config": "ARPS"}));
-        phone["instance_options"]["touch_mode"] = json!("MaaFwAdb");
-        assert_eq!(made(&phone).options.touch_mode.as_deref(), Some("maatouch"));
+        phone["instance_options"]["touch_mode"] = json!("MiniTouch");
+        assert_eq!(made(&phone).options.touch_mode.as_deref(), Some("minitouch"));
         assert_eq!(plan.options.touch_mode.as_deref(), Some("maatouch"));
         assert_eq!(plan.resources, [folder.path().join("core")]);
         assert_eq!(Value::Object(plan.tasks[0].params.clone()), json!({"client_type": "Official", "server": "CN"}));

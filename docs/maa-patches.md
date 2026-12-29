@@ -2,10 +2,11 @@
 
 MaaCrossPlatform runs MAA's own MaaCore with a small addition of ours compiled into it. The addition is kept in
 `core-patch/`, built for each MAA release by `.github/workflows/core.yml`, and published in this repository's release
-`maacore-<MAA version>`. This page says what the addition is and what each published patch number brought.
+`maacore-<MAA version>`. This page says what the addition is, what each published patch number brought, and what the
+level of a library is.
 
 How to build it: `core-patch/README.md`. Why it has this shape: `docs/SPEC.md`, section 9. What the program decides with
-it: `docs/logic/stock.md` (库存合成) and `docs/logic/run.md` (R41).
+it: `docs/logic/stock.md` (库存合成), `docs/logic/run.md` (R41) and `docs/logic/updates.md` (U36, the level).
 
 ## What is added and what is changed
 
@@ -21,22 +22,30 @@ it: `docs/logic/stock.md` (库存合成) and `docs/logic/run.md` (R41).
     whose box is out of line with the others of its page.
 - **MAA's resource is not changed.** Our steps are added to MaaCore's task data when one of our runs starts, and they use
   MAA's own template pictures.
-- **MAA's own tasks behave as in MAA**, with one exception since patch 3: 仓库识别 reads some numbers that MAA's library
-  misses (see patch 3).
+- **MAA's own tasks behave as in MAA**, with one exception since patch 3 for v6.23.5: 仓库识别 reads some numbers that
+  MAA's library misses (see that release's patch 3).
 
-Our code runs only when the program asks for it, through `params.maacpfs` of that `Custom` task:
+Our code runs only when the program asks for it, through `params.maacpfs` of that `Custom` task. The column "Since"
+gives the level (below); for MAA v6.23.5 that is the patch number.
 
 | Asked for | Since | What it is |
 |---|---|---|
-| `{"count": N}` | patch 1 | 合成数量: N units of the opened material |
-| `{"stock": {...}}` | patch 1 | 库存合成, with 双芯片 |
-| `{"clear": true}` | patch 5 | the look before a task: a popup left open is closed |
+| `{"count": N}` | level 1 | 合成数量: N units of the opened material |
+| `{"stock": {...}}` | level 1 | 库存合成, with 双芯片; `bonus_only` and the kind `elite` from level 4 |
+| `{"clear": true}` | level 5 | the look before a task: a popup left open is closed |
 
-## Where the number shows
+## The patch number and the level
 
 The library exports its patch number; MAA's own library has none. Since 0.1.13 the program shows it with MaaCore's
-version: the first line of a run reads `MaaCore v6.23.5-patch5`, and 设置 shows the same. `maacpfs core <library file>`
-prints it for a file.
+version: the first line of a run reads `MaaCore v6.23.5-patch5` or `MaaCore v6.24.0-beta.1-patch1`, and 设置 shows the
+same. `maacpfs core <library file>` prints it for a file.
+
+The patch number starts at 1 again with every MAA release, so it does not say what a library can do. That is the
+**level**: a number that only grows and never starts again, raised with every change that the program has to know
+about (`FeatureLevel` in `core-patch/files/MaaCPFS.h`). The libraries export it since the one for MAA v6.24.0-beta.1
+(`AsstMaaCPFSLevel`). The libraries for MAA v6.23.5 have no such function; for them the level is their patch number,
+1 to 5. MAA's own library has 0. Since 0.1.18 the program decides by the level what it may ask a library for; up to
+0.1.17 it decided by the patch number. The level is not shown on the page or in the log.
 
 With MAA's own library a list run leaves 库存合成 out with a warning, a single run of 库存合成 or 合成数量 is refused
 with the reason, and there is no look before a task.
@@ -99,14 +108,37 @@ The date is that of the commit that set the number.
   `CloseAnnoSpecialAccess`), up to three times in a row. It starts nothing and logs in nowhere. The program asks for it
   before each daily task of a list run, and never in a run started by hand.
 
+## The patches for MAA v6.24.0-beta.1
+
+One of MAA's pre-releases: the program is made for it since 0.1.18 (the user's choice, 2026-12-29), and installs it
+while MAA's stable release is older (`docs/logic/updates.md`, U4).
+
+| Patch | Level | Date | First program version with it | What it brought |
+|---|---|---|---|---|
+| 1 | 5 | 2026-12-29 | 0.1.18 | what patch 5 for v6.23.5 does, on this release; the level |
+
+### Patch 1
+
+- **The same functions** as patch 5 for v6.23.5. `maacore.patch` holds the same 49 lines at new positions.
+- **The depot scan's swipe**: MAA removed the helper with which our scan swiped to the next page while it read the one
+  before. The swipe is now a step made on the thread of our scan and only run on the other one, as MAA's own scan
+  does since this release.
+- **The level** is new: `AsstMaaCPFSLevel` gives 5.
+
 ## An older program with a newer library, and the other way round
 
 - **A newer library with an older program** works as that program expects: what a later patch brought is either asked
-  for by the program, or makes a step more patient or a reading more careful.
-- **A newer program with an older library** leaves out what that library does not know: `bonus_only` and the kind
-  `elite` before patch 4 (the item is then sent as `purple`, which that library treats the same), the look before a task
-  before patch 5. The log says so where a setting is not carried out.
+  for by the program, or makes a step more patient or a reading more careful. A program up to 0.1.17 decides by the
+  patch number, though: with a library of a later MAA release, numbered from 1 again, it leaves out what came with
+  patches 4 and 5 for v6.23.5 (`bonus_only`, the kind `elite`, the look before a task) while that release's number is
+  below 4 or 5, although the library can do it. Such a program installs only MAA's stable releases, so it does not
+  get the libraries for v6.24.0-beta.1.
+- **A newer program with an older library** leaves out what that library does not know, by its level: `bonus_only`
+  and the kind `elite` below level 4 (the item is then sent as `purple`, which that library treats the same), the look
+  before a task below level 5. The log says so where a setting is not carried out.
 - **Numbers only go up** within one MAA release, and since 0.1.13 the program takes the highest one published for its
-  MAA version with 更新 MaaCore. For a new MAA release the count starts at 1 again. Until a patch for it is published
-  the program keeps the patched library it has, says that a newer MaaCore is waiting, and offers MAA's own library,
-  without our functions, to those who want it at once.
+  MAA version with 更新 MaaCore. Since 0.1.18 that version is MAA's stable release, or the release the program is made
+  for (`core-patch/base`) while the stable one is older; later pre-releases of MAA are not followed. For a new MAA
+  release the count starts at 1 again; the level goes on. Until a patch for it is published the program keeps the
+  patched library it has, says that a newer MaaCore is waiting, and offers MAA's own library, without our functions,
+  to those who want it at once.

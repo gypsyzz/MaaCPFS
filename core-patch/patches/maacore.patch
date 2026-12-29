@@ -8,7 +8,7 @@
  
  asst::InfrastAbstractTask::InfrastAbstractTask(
      const AsstCallback& callback,
-@@ -1143,7 +1144,7 @@
+@@ -1275,7 +1276,7 @@ std::string asst::InfrastAbstractTask::read_facility_number(const infrast::Oper&
      }
      std::string facility_name = facility_analyzer.get_result().text;
      static const boost::regex facility_rule("[^BF0-9]");
@@ -27,7 +27,7 @@
  #include "Task/Miscellaneous/ScreenshotTaskPlugin.h"
  #include "Task/ProcessTask.h"
  #include "Utils/Logger.hpp"
-@@ -47,6 +48,11 @@
+@@ -47,6 +48,11 @@ bool asst::CustomTask::set_params(const json::value& params)
          else if (parse_and_register_pixel_paint(task_name, params)) {
              Log.info("Parsed and registered PixelPaint task: ", task_name);
          }
@@ -49,7 +49,7 @@
  #include "Utils/Logger.hpp"
  #include "Vision/Matcher.h"
  #include "Vision/RegionOCRer.h"
-@@ -19,6 +20,7 @@
+@@ -19,6 +20,7 @@ bool asst::DepotImageAnalyzer::analyze()
      m_all_items_roi.clear();
      m_result.clear();
      m_invalid_template_ids.clear();
@@ -57,7 +57,7 @@
  
      if (m_cached_templs.empty()) {
          prepare_cached_templates();
-@@ -213,6 +215,8 @@
+@@ -213,6 +215,8 @@ bool asst::DepotImageAnalyzer::analyze_all_items()
  {
      LogTraceFunction;
  
@@ -66,7 +66,7 @@
      for (const Rect& roi : m_all_items_roi) {
          if (check_roi_empty(roi)) { // roi 是竖着有序的
              break;
-@@ -232,6 +236,10 @@
+@@ -232,6 +236,10 @@ bool asst::DepotImageAnalyzer::analyze_all_items()
          }
          info.quantity = match_quantity(info);
          info.item_name = ItemData.get_item_name(item_id);
@@ -77,7 +77,7 @@
  #ifdef ASST_DEBUG
          cv::putText(
              m_image_draw_resized,
-@@ -252,11 +260,28 @@
+@@ -252,11 +260,28 @@ bool asst::DepotImageAnalyzer::analyze_all_items()
  #endif
          if (item_id.empty() || info.quantity == 0) {
              Log.error(__FUNCTION__, item_id, info.item_name, " quantity is zero");
@@ -106,7 +106,7 @@
  #ifdef ASST_DEBUG
      cv::Mat hsv;
      cv::cvtColor(m_image_resized, hsv, cv::COLOR_BGR2HSV);
-@@ -349,6 +374,7 @@
+@@ -349,6 +374,7 @@ size_t asst::DepotImageAnalyzer::match_item(
  
  int asst::DepotImageAnalyzer::match_quantity(const ItemInfo& item)
  {
@@ -114,7 +114,7 @@
      auto task_ptr = Task.get<MatchTaskInfo>("DepotQuantity");
      auto item_templ = TemplResource::get_instance().get_templ(item.item_id);
      if (item_templ.empty()) {
-@@ -384,7 +410,17 @@
+@@ -384,7 +410,17 @@ int asst::DepotImageAnalyzer::match_quantity(const ItemInfo& item)
      cv::bitwise_or(mask, mask_b, mask);
  
      cv::morphologyEx(mask, mask, cv::MORPH_OPEN, cv::getStructuringElement(cv::MORPH_RECT, { 4, 4 }));
@@ -134,7 +134,7 @@
  
 --- a/src/MaaCore/Vision/Miscellaneous/DepotImageAnalyzer.h
 +++ b/src/MaaCore/Vision/Miscellaneous/DepotImageAnalyzer.h
-@@ -35,6 +35,8 @@
+@@ -35,6 +35,8 @@ public:
  
      const auto& get_invalid_template_ids() const noexcept { return m_invalid_template_ids; }
  
@@ -143,7 +143,7 @@
      static void clear_cached_templates()
      {
          m_cached_templs.clear();
-@@ -79,6 +81,9 @@
+@@ -79,6 +81,9 @@ private:
      std::vector<Rect> m_all_items_roi;
      std::unordered_map<std::string, ItemInfo> m_result;
      std::vector<std::string> m_invalid_template_ids;

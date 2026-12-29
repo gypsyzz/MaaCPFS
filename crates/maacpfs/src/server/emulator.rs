@@ -374,14 +374,10 @@ fn adb_config(config: &Value) -> &str {
     if matches!(connection["preset"].as_str(), Some("PC" | "PlayCover")) { "" } else { connection["config"].as_str().unwrap_or_default().trim() }
 }
 
-/// The touch mode the connection settings call for instead of the one that is set: MuMu's own with 触控增强, and never
-/// MaaFwAdb with ARPS, which does not work with it.
+/// The touch mode the connection settings call for instead of the one that is set: MuMu's own with 触控增强.
 pub fn touch_mode(config: &Value) -> Option<&'static str> {
     let name = adb_config(config);
-    if Emulator::from_config(name) == Some(Emulator::MuMu) && config["emulator"]["mumu_extras"] == true && config["emulator"]["mumu_touch"] == true {
-        return Some("MumuExtras");
-    }
-    (name == ARPS && config["instance_options"]["touch_mode"] == "MaaFwAdb").then_some("maatouch")
+    (Emulator::from_config(name) == Some(Emulator::MuMu) && config["emulator"]["mumu_extras"] == true && config["emulator"]["mumu_touch"] == true).then_some("MumuExtras")
 }
 
 /// What MaaCore says about the way it takes screenshots and touches, when it is not the one the settings ask for: the

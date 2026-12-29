@@ -1,6 +1,6 @@
 # What is saved
 
-Written from the code as of 2026-12-28 (what has changed since the first version: `README.md`). Code in
+Written from the code as of 2026-12-29 (what has changed since the first version: `README.md`). Code in
 `crates/maacpfs/src/server/`: `store.rs` (settings and list); `ProfileState` and `Profile` in `profile.rs`; `doc.rs`;
 `log.rs`; `Depot` and `Permits` in `facts.rs`, `OperBox` in `toolbox.rs`; `names.rs`; `local.rs` and `ServerSettings`
 in `app.rs` (the local settings); the config, queue and instances endpoints in `app.rs`; `today.rs`; `migrate.rs`.
@@ -19,7 +19,8 @@ are the program's own, set on the computer itself.
   makes for a run, and MaaCore's own folder with its log and caches.
 - **S2.** The state is what the program notes by itself, apart from the settings: the timer switch (T3), the timer
   times that have fired (the last 64, T5), when the automatic update last ran and how it went, whether the hint for a
-  new user still shows (S19), and the once-a-day marks of 信用收支 (S18).
+  new user still shows (S19), the once-a-day marks of 信用收支 (S18), and the marks of 领取奖励's monthly exchange
+  (S37).
 - **S3.** For the whole program, in the data folder: the local settings (the address and port to listen on, the host
   names that are allowed, 多用户模式, the users' order and the user listed first, the language and theme of the program's
   own screens, the password's hash, the programs for containers and Waydroid, where lists and updates are fetched from,
@@ -53,7 +54,8 @@ are the program's own, set on the computer itself.
 - **S9.** Programs, their arguments, the folders programs are loaded from and the scripts around a run can be changed
   only from the computer the program runs on: adb's path, the emulator's and the Windows client's program and
   arguments, the folders of MuMu and LDPlayer, 开始前脚本 and 结束后脚本. From another device a save that changes one of
-  them is refused as a whole and names that setting. (`owner_change`)
+  them is refused as a whole and names that setting. The switch before each script (R42) is not among them: it can be
+  set from any device, and switched on it runs the line that was set on the computer. (`owner_change`)
 - **S10.** The container under 设置 → 容器 cannot be changed while the user has a run, or while the container is being
   started or stopped. A new name must be an Android container that Docker lists at that moment; when Docker cannot be
   asked, the change is refused. Nothing else waits for a run: the settings and the list can be saved while one goes on.
@@ -93,6 +95,9 @@ are the program's own, set on the computer itself.
   (T10) on which the step was last done. With 一日只执行一次 set for the step, later runs of that day leave it out. Marks
   of days gone by are dropped when a new one is written. A task with a new id (deleted and added again, or imported)
   has no marks. (`mall_done`)
+- **S37.** For each shop of 领取奖励's monthly exchange (P41) the state notes, per task of the list by its id, the game
+  day on which MaaCore said that the shop's exchange was complete, and what was ticked for that shop then. Marks of
+  months gone by are dropped when a new one is written. A task with a new id has no marks. (`award_exchanged`)
 - **S19.** The hint for a new user shows until someone closes it, or until a run that uses the device (list, single
   task, 牛杂, 自动战斗 or 识别) has ended without an error. Then it is off for good. (`end_setup_hint`)
 
@@ -104,7 +109,17 @@ are the program's own, set on the computer itself.
   choice that is gone goes back to the default. Two things are converted. The old switch that stopped the device after
   a run, when it was on for a user with a container or an emulator's program (not with the preset Waydroid), becomes
   完成后 → 退出 容器 / 模拟器, whatever 完成后 was set to. And the first defaults for the game's Windows client are replaced
-  by today's for a user whose preset is not that client. (`fill_config`)
+  by today's for a user whose preset is not that client. Since MAA v6.24.0-beta.1 two more: 开始前脚本 and 结束后脚本
+  have a switch each (R42), which a file from before gets on for a line that is filled in and off for an empty one,
+  so that what ran goes on running; and 触控模式 MaaFwAdb, a choice that MAA took out, becomes the default, MaaTouch.
+  (`fill_config`, `LEGACY_VALUES`)
+- **S38.** A list file of an older version (1, or none) names a resource stage as the stage list offered it then, by
+  its highest stage (CE-6, LS-6, CA-5, AP-5, SK-5), which MaaCore took for the highest stage it could auto-deploy.
+  Since MAA v6.24.0-beta.1 that is the kind alone (CE), and CE-6 is that one stage (P38). At load, in 关卡指定 and
+  候选关卡 of every 理智作战, exactly these five names become their kinds, as MAA's GUI converts its own settings. Other
+  spellings (ca-5) and the tasks of other types stay as they are. It happens once: the list is written again as
+  version 2, also when nothing in it changed, and from then on a name means what it reads. An import (S32) is not
+  converted. (`stages_by_kind`, `Store::load`)
 - **S22.** A settings file that cannot be read, or that fails the check of S8 after S21, is moved aside under a name
   with the time, in the same folder. The user gets the default settings, and their log says so. A key that this
   version does not know is such a failure. So a settings file that a newer version of the program wrote with a setting
@@ -171,8 +186,8 @@ are the program's own, set on the computer itself.
   behind. Names and address names stay as they were, the main instance is listed first and the others by their port,
   and 多用户模式 is on when there are several. The gateway's address, port and allowed host names and each instance's
   container go into the local settings. Every timer switch arrives off. The copied files then go through S21 to S24
-  like any others. An instance without a settings file, with an address name the program does not take, or that is
-  there twice is left out, with a line in the report. (`migrate`)
+  and S38 like any others. An instance without a settings file, with an address name the program does not take, or
+  that is there twice is left out, with a line in the report. (`migrate`)
 
 ## What grows, and its limits
 

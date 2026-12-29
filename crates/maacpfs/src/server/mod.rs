@@ -23,6 +23,7 @@ pub mod mall;
 pub mod migrate;
 pub mod names;
 pub mod niuza;
+pub mod ocr;
 pub mod options;
 pub mod page;
 pub mod playcover;

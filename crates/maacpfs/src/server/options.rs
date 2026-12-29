@@ -61,12 +61,59 @@ pub fn stage_code(value: &str) -> &str {
     value
 }
 
-/// MaaCore navigates to a stage through its task in resource/tasks/Stages; `SSReopen-XX` needs `XX-OpenOpt`.
-fn in_resource(value: &str, names: &HashSet<String>) -> bool {
+/// MaaCore's own way to the stages, since this release of MAA: a resource stage by its kind alone (`CE`: the highest
+/// stage that is open and can be auto-deployed) or by its full code (`CE-5`), and every normal stage of an event's
+/// first part through the event's entry (`XX-OpenOpt`). Before it, every stage needed a task of its own name in the
+/// resource, and the resource stages had one for the highest stage only.
+pub const OWN_WAY_SINCE: &str = "v6.24.0-beta.1";
+
+/// Whether a MaaCore of this version finds the stages its own way (`OWN_WAY_SINCE`).
+pub fn own_way(core_version: &str) -> bool {
+    parse_version(core_version).is_some_and(|core| Some(core) >= parse_version(OWN_WAY_SINCE))
+}
+
+/// The kinds of resource stages, each with its highest stage.
+pub const RESOURCE_KINDS: [(&str, u8); 5] = [("CE", 6), ("LS", 6), ("CA", 5), ("AP", 5), ("SK", 5)];
+
+/// The kind of a resource stage: `CE` for `CE` itself and for `CE-1` to `CE-6`, whatever the case of the letters, as
+/// MaaCore takes them.
+pub fn resource_kind(stage: &str) -> Option<&'static str> {
+    let (kind, level) = match stage.split_once('-') {
+        Some((kind, level)) => (kind, Some(level)),
+        None => (stage, None),
+    };
+    let (name, highest) = RESOURCE_KINDS.iter().find(|(name, _)| name.eq_ignore_ascii_case(kind))?;
+    let fits = |level: &str| !level.starts_with('0') && level.len() <= 2 && level.bytes().all(|byte| byte.is_ascii_digit()) && level.parse::<u8>().is_ok_and(|level| (1..=*highest).contains(&level));
+    level.is_none_or(fits).then_some(*name)
+}
+
+/// The two letters of an event stage's code (`UR` of `UR-7`), in capitals: two letters, a dash and a number from 1 on
+/// without a leading zero, which is what MaaCore's own way takes for a normal stage of an event.
+pub fn event_letters(stage: &str) -> Option<String> {
+    let (letters, number) = stage.split_once('-')?;
+    let fits = letters.len() == 2 && letters.bytes().all(|byte| byte.is_ascii_alphabetic()) && (1..=2).contains(&number.len()) && number.bytes().all(|byte| byte.is_ascii_digit()) && !number.starts_with('0');
+    fits.then(|| letters.to_ascii_uppercase())
+}
+
+/// Whether MaaCore finds the stage with the installed resource: through the stage's own task in resource/tasks/Stages;
+/// `SSReopen-XX` through `XX-OpenOpt`; and with MaaCore's own way (`own_way`) a normal stage of an event through that
+/// entry too, unless the event keeps a way of its own (`XX-CustomStageNavFlag`): MaaCore then refuses its `SSReopen-XX`
+/// as well.
+fn in_resource(value: &str, names: &HashSet<String>, own_way: bool) -> bool {
     if value.starts_with("SSReopen-") && value.chars().count() == 11 {
-        return names.contains(&format!("{}-OpenOpt", &value[9..]));
+        return names.contains(&format!("{}-OpenOpt", &value[9..])) && !(own_way && names.contains(&format!("{}{OWN_NAV}", &value[9..])));
     }
-    names.contains(value)
+    names.contains(value) || (own_way && event_letters(value).is_some_and(|letters| names.contains(&format!("{letters}-OpenOpt")) && !names.contains(&format!("{letters}{OWN_NAV}"))))
+}
+
+/// How the task ends that marks an event with a way to its stages of its own, in MAA's resource.
+const OWN_NAV: &str = "-CustomStageNavFlag";
+
+/// The letters of the events whose `SSReopen-XX` MaaCore with its own way refuses (`no_rerun` of the stage list), in
+/// order.
+fn no_rerun(names: &HashSet<String>, own_way: bool) -> Vec<String> {
+    let letters: BTreeSet<String> = names.iter().filter(|_| own_way).filter_map(|name| name.strip_suffix(OWN_NAV)).filter(|letters| letters.len() == 2 && letters.bytes().all(|byte| byte.is_ascii_alphabetic())).map(str::to_ascii_uppercase).collect();
+    letters.into_iter().collect()
 }
 
 /// Python's `a or b` for JSON: the first that is not null, false, 0 or empty.
@@ -90,6 +137,19 @@ struct EventStage {
     start: Option<Timestamp>,
     expire: Option<Timestamp>,
     drop: String,
+    /// 合成玉 per sanity, as MAA's data gives it for a stage that is fought for 玉 (`OrundumEfficiency`, since MAA
+    /// v6.24.0-beta.1): a number above 0, as it is written there.
+    efficiency: Option<String>,
+}
+
+/// A number above 0, written as a number or as a text, kept as it is written; anything else is none.
+fn positive(value: &Value) -> Option<String> {
+    let text = match value {
+        Value::Number(number) => number.to_string(),
+        Value::String(text) => text.trim().to_owned(),
+        _ => return None,
+    };
+    text.parse::<f64>().is_ok_and(|number| number.is_finite() && number > 0.0).then_some(text)
 }
 
 /// Stages of the block's `sideStoryStage` groups with their activity's times; like the GUI, a stage without a
@@ -119,6 +179,7 @@ fn event_stages(block: Option<&Value>) -> Vec<EventStage> {
                 start,
                 expire,
                 drop: if truthy(&item["Drop"]) { text_of(&item["Drop"]) } else { String::new() },
+                efficiency: positive(either(&item["OrundumEfficiency"], &item["orundumEfficiency"])),
             });
         }
     }
@@ -154,6 +215,7 @@ pub fn stage_options(permanent: &[Value], data: Option<&Value>, client_type: &st
     let day = render::game_day(now, client_type);
     let collection = resource_collection_open(block, now);
     let core = parse_version(core_version);
+    let own_way = own_way(core_version);
     let mut options: Vec<Value> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
     let mut event_drops: BTreeMap<String, String> = BTreeMap::new();
@@ -167,7 +229,7 @@ pub fn stage_options(permanent: &[Value], data: Option<&Value>, client_type: &st
             "core_too_old"
         } else if names.is_empty() {
             "no_resource"
-        } else if !in_resource(&stage.value, names) {
+        } else if !in_resource(&stage.value, names, own_way) {
             "not_in_resource"
         } else {
             ""
@@ -175,6 +237,7 @@ pub fn stage_options(permanent: &[Value], data: Option<&Value>, client_type: &st
         options.push(json!({
             "value": stage.value, "label": {"zh": stage.display, "en": stage.display}, "kind": "event", "open": stage.start.is_none_or(|start| start < now),
             "usable": reason.is_empty(), "reason": reason, "event": stage.event, "start": stage.start.map(utc_iso), "expire": stage.expire.map(utc_iso), "minimum_required": stage.minimum,
+            "orundum_efficiency": stage.efficiency,
         }));
         event_drops.insert(stage.value, stage.drop);
     }
@@ -196,7 +259,7 @@ pub fn stage_options(permanent: &[Value], data: Option<&Value>, client_type: &st
         }
         options.push(entry);
     }
-    let mut result = json!({"options": options, "game_day": day.to_string(), "weekday": weekday, "resource_collection": collection, "activity": block.is_some()});
+    let mut result = json!({"options": options, "game_day": day.to_string(), "weekday": weekday, "resource_collection": collection, "activity": block.is_some(), "own_way": own_way, "no_rerun": no_rerun(names, own_way)});
     add_drops(&mut result, &event_drops, &by_value, drops);
     result
 }
@@ -428,7 +491,7 @@ mod tests {
         let data = json!({"Official": {"sideStoryStage": {"活动": {
             "Activity": {"UtcStartTime": "2026/12/01 16:00:00", "UtcExpireTime": "2026/12/31 03:59:59", "TimeZone": 8, "StageName": "活动名"},
             "MinimumRequired": "v6.20.0",
-            "Stages": [{"Display": "XX-8", "Value": "XX-8", "Drop": "30012"}, {"Value": "XX-9", "Drop": "代理1~9关"}, {"Value": "XX-10", "MinimumRequired": "v9.0.0"}],
+            "Stages": [{"Display": "XX-8", "Value": "XX-8", "Drop": "30012"}, {"Value": "XX-9", "Drop": "代理1~9关", "OrundumEfficiency": 0.7}, {"Value": "XX-10", "MinimumRequired": "v9.0.0", "orundumEfficiency": "0"}],
         }}}});
         let now: Timestamp = "2026-12-22T04:00:00Z".parse().unwrap();
         let names: HashSet<String> = ["XX-8".to_owned(), "XX-9".to_owned()].into();
@@ -444,11 +507,48 @@ mod tests {
         assert_eq!(options[0]["event"], "活动名");
         assert_eq!((options[0]["drops"].clone(), options[0]["drop_text"].clone()), (json!([["30012"]]), json!("")));
         assert_eq!((options[1]["drop_text"].clone(), options[1]["table_drops"].clone()), (json!("代理1~9关"), json!(["30062"])));
+        assert_eq!((options[0]["orundum_efficiency"].clone(), options[1]["orundum_efficiency"].clone(), options[2]["orundum_efficiency"].clone()), (Value::Null, json!("0.7"), Value::Null));
+        assert_eq!((positive(&json!("1.25")), positive(&json!(" 2 ")), positive(&json!(-1)), positive(&json!("x")), positive(&json!(true))), (Some("1.25".into()), Some("2".into()), None, None, None));
         assert_eq!((options[2]["usable"].clone(), options[2]["reason"].clone()), (json!(false), json!("core_too_old")));
         assert_eq!(options[3]["drops"], json!([["30012"]]), "the main drop of a permanent stage");
         assert_eq!((options[4]["open"].clone(), options[4]["hidden"].clone()), (json!(true), json!(true)), "2026-12-22 is a Tuesday");
         assert_eq!(result["items"]["30012"], json!({"name": {"zh": "固源岩"}, "count": 7}));
         assert_eq!(result["weekday"], 2);
         assert!(table_gaps(&result, &drops.table).is_empty());
+        assert_eq!(result["own_way"], false);
+    }
+
+    /// Since MAA v6.24.0-beta.1 MaaCore finds the stages its own way: an event's stage needs the event's entry in the
+    /// resource, no task of its own name.
+    #[test]
+    fn the_stages_maacore_finds_its_own_way() {
+        assert!(!own_way("v6.23.5") && own_way("v6.24.0-beta.1") && own_way("v6.24.0") && own_way("v7.0.0") && !own_way("") && !own_way("v6.24.0-alpha.3"));
+        for (stage, kind) in [("CE", Some("CE")), ("ce", Some("CE")), ("CE-6", Some("CE")), ("LS-1", Some("LS")), ("ap-5", Some("AP")), ("CE-7", None), ("AP-6", None), ("SK-0", None), ("CA-05", None), ("CA-+5", None), ("PR-A-1", None), ("UR-5", None), ("", None)] {
+            assert_eq!(resource_kind(stage), kind, "{stage}");
+        }
+        for (stage, letters) in [("UR-7", Some("UR")), ("ur-12", Some("UR")), ("UR-0", None), ("UR-07", None), ("URX-7", None), ("U1-7", None), ("UR-123", None), ("1-7", None), ("SSReopen-UR", None)] {
+            assert_eq!(event_letters(stage).as_deref(), letters, "{stage}");
+        }
+        let names: HashSet<String> = ["UR-OpenOpt", "XX-8", "ZZ-OpenOpt", "ZZ-CustomStageNavFlag", "ZZ-2"].map(str::to_owned).into();
+        // Its own task; the event's entry; a rerun; an event with a way of its own, where only the named stages work.
+        assert!(in_resource("XX-8", &names, false) && in_resource("UR-7", &names, true) && in_resource("SSReopen-UR", &names, false) && in_resource("ZZ-2", &names, true));
+        assert!(!in_resource("UR-7", &names, false) && !in_resource("XX-9", &names, true) && !in_resource("ZZ-3", &names, true) && !in_resource("SSReopen-XX", &names, true));
+        // The rerun of an event with a way of its own: the MaaCore that finds the stages itself refuses it.
+        let kept: HashSet<String> = ["DT-OpenOpt", "DT-CustomStageNavFlag", "DT-3", "UR-OpenOpt", "x-CustomStageNavFlag"].into_iter().map(str::to_owned).collect();
+        assert!(in_resource("SSReopen-DT", &kept, false) && !in_resource("SSReopen-DT", &kept, true) && in_resource("SSReopen-UR", &kept, true) && in_resource("DT-3", &kept, true) && !in_resource("DT-4", &kept, true));
+        assert_eq!((no_rerun(&kept, true), no_rerun(&kept, false)), (vec!["DT".to_owned()], Vec::<String>::new()));
+
+        let data = json!({"Official": {"sideStoryStage": {"活动": {
+            "Activity": {"UtcStartTime": "2026/12/01 16:00:00", "UtcExpireTime": "2026/12/31 03:59:59", "TimeZone": 8, "StageName": "活动名"},
+            "MinimumRequired": "v6.20.0",
+            "Stages": [{"Value": "UR-7"}],
+        }}}});
+        let now: Timestamp = "2026-12-22T04:00:00Z".parse().unwrap();
+        let usable = |core: &str| {
+            let result = stage_options(&[], Some(&data), "Official", now, &names, core, &DropData::default());
+            (result["own_way"].clone(), result["options"][0]["usable"].clone(), result["options"][0]["reason"].clone())
+        };
+        assert_eq!(usable("v6.24.0-beta.1"), (json!(true), json!(true), json!("")));
+        assert_eq!(usable("v6.23.5"), (json!(false), json!(false), json!("not_in_resource")));
     }
 }

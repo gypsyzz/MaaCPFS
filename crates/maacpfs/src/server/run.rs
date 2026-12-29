@@ -426,6 +426,24 @@ async fn message(profile: &Profile, context: &mut Context, code: i32, details: &
     {
         today::mall_done(profile, id, param, &context.client_type);
     }
+    if let Some((shop, outcome)) = today::award_step(code, details) {
+        let name = shop.name;
+        match outcome {
+            today::Exchange::Complete => {
+                // Of a task of the list: kept, so that the shop is not entered again this month.
+                let task = match context.facts.list_task(details) {
+                    Some(id) => profile.store.lock().await.find_task(id).cloned(),
+                    None => None,
+                };
+                if let Some(task) = task {
+                    today::award_exchanged(profile, &task, shop, &context.client_type);
+                }
+                profile.say(Level::Info, &format!("{name}: the exchange for this month is complete"));
+            }
+            today::Exchange::Short => profile.say(Level::Warn, &format!("{name}: not enough certificates; the next run goes on with the exchange")),
+            today::Exchange::Unread => profile.say(Level::Warn, &format!("{name}: the number of certificates could not be read; nothing is exchanged this time")),
+        }
+    }
     if let Some(goal) = reached_goal(code, details)
         && let Some(id) = context.facts.list_task(details)
     {
@@ -467,9 +485,9 @@ async fn message(profile: &Profile, context: &mut Context, code: i32, details: &
 }
 
 /// The line for a 库存合成 that asks for the byproduct bonus when the loaded library is ours but from before it; MAA's own
-/// library (0) runs no 库存合成 at all.
-fn bonus_not_checked(asked: bool, patch: u32) -> Option<String> {
-    let since = crate::worker::BONUS_ONLY_SINCE;
+/// library (0) runs no 库存合成 at all. Only patches of MAA v6.23.5 are that old, and their level is their patch number.
+fn bonus_not_checked(asked: bool, level: u32) -> Option<String> {
+    let (since, patch) = (crate::worker::BONUS_ONLY_SINCE, level);
     (asked && (1..since).contains(&patch)).then(|| format!("MaaCore's patch {patch} cannot look for the byproduct bonus (patch {since} can): 库存合成 crafts with any operator who has full morale; update MaaCore"))
 }
 
@@ -536,14 +554,14 @@ async fn drive(app: &Arc<App>, profile: &Arc<Profile>, plan: crate::protocol::Pl
             biased;
             event = events.recv() => match event {
                 Some(Event::Line(line)) => profile.say(level(line.level), &line.text),
-                Some(Event::Ready { patch, .. }) => {
+                Some(Event::Ready { patch, level, .. }) => {
                     // The library's own word, also when its file was exchanged by hand.
                     if library.ends_with(install::patched_file())
                         && let Some(folder) = library.parent()
                     {
                         install::note_patch(folder, patch);
                     }
-                    if let Some(line) = bonus_not_checked(bonus_asked, patch) {
+                    if let Some(line) = bonus_not_checked(bonus_asked, level) {
                         profile.say(Level::Warn, &line);
                     }
                 }

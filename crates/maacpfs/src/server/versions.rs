@@ -5,7 +5,7 @@ use std::path::Path;
 
 use serde_json::{Value, json};
 
-use super::{doc, install, resource};
+use super::{doc, install, resource, update};
 
 const MAA_REPO: &str = "https://github.com/MaaAssistantArknights/MaaAssistantArknights";
 
@@ -26,15 +26,19 @@ fn resource_version(installation: &crate::prepare::Installation) -> Value {
 /// working. There is no maa-cli: `maa_cli` stays empty.
 pub fn versions(data: &Path) -> Value {
     let installed = install::installed(data);
-    let mut notes: Vec<&str> = Vec::new();
+    let mut notes: Vec<String> = Vec::new();
     let (core, resource) = match &installed {
         None => {
-            notes.push("MaaCore is not installed; runs cannot start until an update installs it");
+            notes.push("MaaCore is not installed; runs cannot start until an update installs it".into());
             (String::new(), json!({"last_updated": "", "activity": ""}))
         }
         Some(installed) => {
             if !installed.patched {
-                notes.push("the patched MaaCore of this version is missing; 库存合成 and the crafting of 牛杂 are not available");
+                notes.push("the patched MaaCore of this version is missing; 库存合成 and the crafting of 牛杂 are not available".into());
+            }
+            // After the program was updated and before MaaCore was: what the page offers anew is not there yet.
+            if update::older_than_base(&installed.version) {
+                notes.push(format!("MaaCore {} is older than the one this MaaCPFS is made for ({}); what is new with that one does not work until MaaCore is updated", installed.version, update::base()));
             }
             (installed.full_version(), resource_version(&installed.installation))
         }

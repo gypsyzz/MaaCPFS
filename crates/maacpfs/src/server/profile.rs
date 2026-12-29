@@ -92,6 +92,8 @@ impl ProfileState {
             "last_auto_update": stored.get("last_auto_update").cloned().unwrap_or(Value::Null),
             "last_update_ok_at": stored.get("last_update_ok_at").cloned().unwrap_or(Value::Null),
             "mall_done": stored.get("mall_done").filter(|done| done.is_object()).cloned().unwrap_or_else(|| json!({})),
+            // 领取奖励's shops whose exchange is complete for the month (`today::EXCHANGED`).
+            "award_exchanged": stored.get("award_exchanged").filter(|done| done.is_object()).cloned().unwrap_or_else(|| json!({})),
         });
         let state = Self { path, doc };
         if stored != state.doc {

@@ -311,12 +311,51 @@
         "en": "Yellow Ticket Store"
       },
       "tip": {
-        "zh": "请确保自己至少有258张黄票。",
-        "en": "Please ensure you have at least 258 yellow tickets."
+        "zh": "购买寻访凭证请确保至少有 258 张黄票。\n模组数据块每个 20 张黄票，每月最多 4 个，能买几个买几个。",
+        "en": "Ensure you have at least 258 yellow tickets for Headhunting Permits.\nModule Data Blocks cost 20 yellow tickets each, up to 4 per month. Buys as many as you can afford."
+      },
+      "category": "permanent_feature",
+      "build": "yellow_tickets",
+      "check_task": "YellowTicket@Store@Begin",
+      "spends_currency": true,
+      "fields": [
+        {
+          "key": "headhunting_permit",
+          "kind": "bool",
+          "label": {
+            "zh": "寻访凭证",
+            "en": "Headhunting Permits"
+          },
+          "tab": "general",
+          "default": true,
+          "omit": "never"
+        },
+        {
+          "key": "module_data_block",
+          "kind": "bool",
+          "label": {
+            "zh": "模组数据块",
+            "en": "Module Data Blocks"
+          },
+          "tab": "general",
+          "default": false,
+          "omit": "never"
+        }
+      ]
+    },
+    {
+      "value": "Monthly@RedTicket@Store@Begin",
+      "label": {
+        "zh": "红票商店",
+        "en": "Red Ticket Store"
+      },
+      "tip": {
+        "zh": "只买模组数据块。\n每月最多 4 个。\n能买几个买几个。",
+        "en": "Buys only Module Data Blocks.\nUp to 4 per month.\nBuys as many as you can afford."
       },
       "category": "permanent_feature",
       "build": "plain",
-      "check_task": "YellowTicket@Store@Begin",
+      "check_task": "Monthly@RedTicket@Store@ChooseTicketType",
       "spends_currency": true,
       "fields": []
     },

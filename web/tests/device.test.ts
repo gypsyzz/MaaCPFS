@@ -4,7 +4,7 @@
 import assert from "./assert";
 import {test} from "vitest";
 
-import {CONTAINER_PROBLEMS, addressPlaceholderKey, adminNoteKey, adminTagShown, configOption, connectionConfigs, containerChoices, emulatorPatch, extrasKind, gpuBackends, hasContainerSection, hasStartupSection, onThisMachine, postActionKey, postActions, presetChoices, presetHelpKey, recordingNoteKey, touchModes} from "../src/lib/device";
+import {CONTAINER_PROBLEMS, addressPlaceholderKey, adminNoteKey, adminTagShown, configOption, connectionConfigs, containerChoices, emulatorPatch, extrasKind, gpuBackends, hasContainerSection, hasStartupSection, onThisMachine, postActionKey, postActions, presetChoices, presetHelpKey, recordingNoteKey, TOUCH_MODES, asksToLeaveMaaTouch, touchWarningKey} from "../src/lib/device";
 
 test("with the preset Waydroid the page says that the address may stay empty", () => {
   assert.equal(addressPlaceholderKey("ADB"), "settings.connection.address_placeholder");
@@ -141,9 +141,12 @@ test("the PC client without administrator rights: what helps where the page is o
 });
 
 test("what a phone and each system can use", () => {
-  assert.deepEqual(touchModes("ARPS", "MaaTouch"), ["ADB", "MiniTouch", "MaaTouch"]);
-  assert.ok(touchModes("ARPS", "MaaFwAdb").includes("MaaFwAdb"), "what is stored is shown");
-  assert.ok(touchModes("", "MaaTouch").includes("MaaFwAdb"));
+  assert.deepEqual(TOUCH_MODES, ["ADB", "MiniTouch", "MaaTouch"]);
+  assert.equal(touchWarningKey("ADB", ""), "settings.connection.touch_adb_warning");
+  assert.equal(touchWarningKey("MaaTouch", "LDPlayer"), "settings.connection.touch_ld_warning");
+  for (const [mode, name] of [["MaaTouch", ""], ["MaaTouch", "MuMuEmulator12"], ["MiniTouch", "LDPlayer"]]) assert.equal(touchWarningKey(mode, name), null);
+  assert.ok(asksToLeaveMaaTouch("", "LDPlayer", "MaaTouch"));
+  assert.ok(!asksToLeaveMaaTouch("LDPlayer", "LDPlayer", "MaaTouch") && !asksToLeaveMaaTouch("", "LDPlayer", "MiniTouch") && !asksToLeaveMaaTouch("", "Nox", "MaaTouch"));
   assert.deepEqual(gpuBackends("linux", "auto"), ["auto", "webgpu"]);
   assert.deepEqual(gpuBackends("linux", "directml"), ["auto", "directml", "webgpu"]);
   assert.deepEqual(gpuBackends("windows", "auto"), ["auto", "directml", "webgpu"]);

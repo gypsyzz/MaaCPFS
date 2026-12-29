@@ -78,7 +78,7 @@ impl Seen {
                     Event::Line(line) => self.lines.push((line.level, line.text)),
                     Event::Message { code, .. } => self.messages.push(code),
                     Event::Appended { id, task_id } => self.appended.push((id, task_id)),
-                    Event::Ready { core, patch } => self.ready = Some((core, patch)),
+                    Event::Ready { core, patch, .. } => self.ready = Some((core, patch)),
                     Event::Connected { uuid } => assert_eq!(uuid, "fake"),
                     Event::NoConnection => self.asked.push("connection"),
                     Event::TasksEnded => self.asked.push("ended"),

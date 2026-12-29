@@ -215,7 +215,7 @@ fn settings_and_the_task_list_with_revisions() {
     let bad = server.send("POST", "/lisi/api/queue", json!({"tasks": [{"type": "Nope"}], "rev": saved.body["rev"]}));
     assert_eq!((bad.status, bad.body["field"].clone()), (400, json!("tasks.0.type")));
     let file: Value = serde_json::from_str(&std::fs::read_to_string(server.data.path().join("profiles/lisi/queue.json")).unwrap()).unwrap();
-    assert_eq!(file["version"], 1);
+    assert_eq!(file["version"], 2, "the version of the kinds of resource stages");
     assert_eq!(file["tasks"][1]["params"]["stage"], "1-7");
 
     let imported = server.send("POST", "/lisi/api/queue/import", json!({"text": r#"{"tasks": [{"type": "Mall", "variants": []}]}"#, "mode": "append"}));
@@ -545,7 +545,10 @@ fn scripts_and_a_device_that_answers_late() {
         assert_eq!(started.status, 200, "{}", started.body);
     };
     server.set_list(&slug, json!([{"type": "Award", "params": {}}]));
-    let saved = server.set_config(&slug, json!({"connection": {"adb_path": adb, "address": "late", "adb_hard_restart": false}, "post_action": "back_home", "run": {"script_before": say("before"), "script_after": format!("{}; echo it says why; exit 4", say("after"))}}));
+    let saved = server.set_config(
+        &slug,
+        json!({"connection": {"adb_path": adb, "address": "late", "adb_hard_restart": false}, "post_action": "back_home", "run": {"script_before": say("before"), "script_before_on": true, "script_after": format!("{}; echo it says why; exit 4", say("after")), "script_after_on": true}}),
+    );
     assert_eq!(saved.status, 200, "{}", saved.body);
     let queue = || run(json!({"kind": "queue"}));
     queue();
@@ -616,7 +619,7 @@ fn the_time_limit_is_for_the_tasks() {
     let home_line = "info 完成后: back to the home screen".to_owned();
 
     // The list ends at once and its script takes twice the limit; 停止后执行「完成后」中的动作 is not ticked.
-    let (run, texts) = queue(json!({"post_action": "back_home", "run": {"limit": true, "limit_minutes": 1, "limit_post_action": false, "script_after": "sleep 3"}}), json!([{"type": "Award", "params": {}}]));
+    let (run, texts) = queue(json!({"post_action": "back_home", "run": {"limit": true, "limit_minutes": 1, "limit_post_action": false, "script_after": "sleep 3", "script_after_on": true}}), json!([{"type": "Award", "params": {}}]));
     assert!(!texts.contains(&limit_line), "the limit is over with the tasks: {texts:?}");
     assert_eq!(run["exit_code"], 0, "{texts:?}");
     assert!(texts.contains(&home_line) && calls().contains("back_to_home"), "完成后 as after any list: {texts:?} {}", calls());
@@ -930,6 +933,86 @@ fn a_resolution_maacore_refuses() {
     assert!(texts.last().unwrap().contains("no connection to the device"), "{texts:?}");
     assert!(warning["text"]["zh"].as_str().unwrap().contains("1600x1000") && warning["title"]["en"].is_string(), "{warning}");
     assert_eq!(texts.iter().filter(|line| *line == "error UnsupportedResolution 1600x1000").count(), 1, "no other try: {texts:?}");
+}
+
+/// 设置 → 性能设置 → 测试 OCR 兼容性: the stand-in reads in each picture what the file beside it says, with the GPU and
+/// the client type of the saved settings; one test at a time, ended after its time.
+#[test]
+fn the_ocr_compatibility_test() {
+    let server = start();
+    let slug = server.add("张三");
+    let test = || server.send("POST", &format!("/{slug}/api/ocr-test"), json!({}));
+    let missing = test();
+    assert_eq!((missing.status, missing.body["code"].clone()), (409, json!("core_missing")));
+    server.install_fake();
+    let old = test();
+    assert_eq!((old.status, old.body["verdict"].clone(), old.body["total"].clone(), old.body["cases"].clone()), (200, json!("not_available"), json!(0), json!([])), "a MaaCore without the pictures: {}", old.body);
+
+    let resource = server.data.path().join("core/v0/resource");
+    std::fs::create_dir_all(resource.join("PaddleOCR")).unwrap();
+    // The pictures of a later update without the models are passed over: MaaCore could not read with that folder.
+    let later = server.data.path().join("hot/resource/ocr_compat");
+    std::fs::create_dir_all(&later).unwrap();
+    std::fs::write(later.join("cases.json"), json!({"cases": []}).to_string()).unwrap();
+    let write = |path: &str, value: Value| {
+        let file = resource.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, value.to_string()).unwrap();
+    };
+    write(
+        "ocr_compat/cases.json",
+        json!({"version": 2, "cases": [
+            {"id": "word", "clients": ["all"], "image": "ocr_compat/word.png", "use_char_model": false, "without_det": false, "min_score": 0.8, "expected_texts": ["START-MISSION", "AUTO-DEPLOY"]},
+            {"id": "strip", "clients": ["all"], "image": "ocr_compat/strip.png", "roi": [80, 312, 800, 56], "use_char_model": true, "without_det": true, "min_score": 0.8, "expected_texts": ["OK"]},
+            {"id": "jp", "clients": ["YoStarJP"], "image": "ocr_compat/jp.png", "expected_texts": ["作戦開始"]},
+            {"id": "empty", "clients": ["all"], "image": "ocr_compat/noise.png", "expected_texts": []},
+        ]}),
+    );
+    write("ocr_compat/word.png.json", json!([{"text": "START - MISSION", "score": 0.99}, {"text": "AUTO-DEPLOY", "score": 0.93}]));
+    write("ocr_compat/strip.png.json", json!([{"text": "OK", "score": 0.97}]));
+    let left = || std::fs::read_dir(server.data.path().join("cache")).into_iter().flatten().flatten().filter(|entry| entry.file_name().to_string_lossy().starts_with("ocr-test-")).count();
+    let passed = test();
+    assert_eq!(passed.status, 200, "{}", passed.body);
+    let body = &passed.body;
+    assert_eq!((body["verdict"].clone(), body["passed"].clone(), body["total"].clone(), body["requested"].clone(), body["backend"].clone(), body["exit_code"].clone()), (json!("passed"), json!(3), json!(3), json!("cpu"), json!("cpu"), json!(0)), "{body}");
+    assert_eq!(body["cases"][1], json!({"id": "strip", "model": "char", "without_det": true, "passed": true, "reason": "", "backend": "cpu", "elapsed_ms": 3, "expected": ["OK"], "actual": [{"text": "OK", "score": 0.97}]}));
+    assert_eq!(left(), 0, "its folder is removed");
+
+    // A line read wrongly.
+    write("ocr_compat/strip.png.json", json!([{"text": "0K", "score": 0.97}]));
+    let failed = test().body;
+    assert_eq!((failed["verdict"].clone(), failed["passed"].clone(), failed["cases"][1]["reason"].clone()), (json!("recognition_failed"), json!(2), json!("line 1: 'OK' expected, '0K' read")), "{failed}");
+    write("ocr_compat/strip.png.json", json!([{"text": "OK", "score": 0.97}]));
+
+    // The saved settings: the GPU reaches MaaCore (the stand-in computes on the backend it is given), the client type
+    // brings its own picture, which the stand-in reads nothing in.
+    assert_eq!(server.set_config(&slug, json!({"static_options": {"gpu_ocr": 0, "gpu_backend": "webgpu"}})).status, 200);
+    let gpu = test().body;
+    assert_eq!((gpu["verdict"].clone(), gpu["requested"].clone(), gpu["backend"].clone()), (json!("passed"), json!("webgpu"), json!("webgpu")), "{gpu}");
+    assert_eq!(server.set_config(&slug, json!({"static_options": {"gpu_ocr": null}, "client_type": "YoStarJP"})).status, 200);
+    let japanese = test().body;
+    assert_eq!((japanese["verdict"].clone(), japanese["total"].clone(), japanese["cases"][2]["reason"].clone()), (json!("recognition_failed"), json!(4), json!("1 line(s) expected, 0 read")), "{japanese}");
+
+    // A MaaCore that hangs is ended after the time limit (a short one here); meanwhile another test has to wait.
+    write("ocr_compat/hang", json!(true));
+    let config = server.get(&format!("/{slug}/api/config")).body["config"].clone();
+    let (app, handle) = (server.app.clone(), server.handle.clone());
+    let hanging = std::thread::spawn(move || handle.block_on(maacpfs::server::ocr::test_within(&app, &config, Duration::from_secs(2))));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while left() == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    let busy = test();
+    assert_eq!((busy.status, busy.body.clone()), (409, json!({"error": maacpfs::server::ocr::BUSY})));
+    let hung = hanging.join().unwrap().unwrap();
+    assert_eq!((hung["verdict"].clone(), hung["message"].clone()), (json!("timed_out"), json!("no answer within 2 s")), "{hung}");
+    assert_eq!(left(), 0);
+    std::fs::remove_file(resource.join("ocr_compat/hang")).unwrap();
+
+    // One that crashes.
+    write("ocr_compat/crash", json!(true));
+    let crashed = test().body;
+    assert_eq!((crashed["verdict"].clone(), crashed["passed"].clone()), (json!("crashed"), json!(0)), "{crashed}");
 }
 
 #[test]

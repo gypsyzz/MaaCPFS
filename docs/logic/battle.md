@@ -1,9 +1,10 @@
 # 自动战斗 and 识别
 
-Written from the code as of 2026-12-28 (what has changed since the first version: `README.md`). Code in
-`crates/maacpfs/src/server/`: `copilot.rs`; `toolbox.rs`; `Depot` in `facts.rs`; `message` in `run.rs`; `run_request`,
-`start_niuza` and `toolbox_get` in `app.rs`. In `web/src/`: `lib/copilot.ts`, `lib/toolbox.ts`,
-`components/views/CopilotJobs.svelte` and `ToolPanel.svelte`. For the patched depot scan:
+Written from the code as of 2026-12-29 (what has changed since the first version: `README.md`); B36 stands after B32
+because it belongs there. Code in `crates/maacpfs/src/server/`: `copilot.rs`; `toolbox.rs`; `Depot` in `facts.rs`;
+`message` in `run.rs`; `run_request`, `start_niuza` and `toolbox_get` in `app.rs`; `stage_options` in `options.rs`. In
+`web/src/`: `lib/copilot.ts`, `lib/toolbox.ts`, `lib/stages.ts`, `components/views/CopilotJobs.svelte` and
+`ToolPanel.svelte`. For the patched depot scan:
 `core-patch/files/DepotLabels.cpp` and the lines for `DepotImageAnalyzer` in `core-patch/patches/maacore.patch`.
 
 Words: a **作业** is a battle plan from prts.plus. The three **作业 entries** are 理智作业, 保全派驻 and 悖论模拟 on the page
@@ -155,6 +156,14 @@ top of 牛杂. The **stock** is the number of each item in the depot as the prog
   **(chosen)**: PR-A-1 its two classes' 芯片, PR-A-2 their 芯片组, neither the other's nor 双芯片 (MAA's GUI gives both
   one line with all three). 库存合成 does not use the stock: it scans the depot itself in its own run, and that scan
   becomes the stock (K sheet). The log has one line per finished scan: how many kinds of items were read.
+- **B36.** The line under a stage field of 理智作战 says what the stage drops, with the stock. For a stage of an event
+  whose 合成玉 per sanity MAA's activity data gives (`OrundumEfficiency`, since MAA v6.24.0-beta.1; a number above 0),
+  the line says that in MAA's words, `0.7 合成玉/理智`, in place of the event's text for its drop, and the drop item
+  that the data names for the stage is not shown: the stage is fought for 合成玉. Then the stage table's items of the
+  stage follow, those that 合成玉 is made from (固源岩, 装置) first, the 合成玉 per sanity in the first one's bracket
+  with its stock: `UR-5: 固源岩 (库存 540，0.7 合成玉/理智) / 糖 (库存 2885)`; when neither of those is among them, the
+  合成玉 per sanity stands at the end. Without stage table items the line is `UR-5: 0.7 合成玉/理智`. (`positive`,
+  `efficiencyOf`, `eventText`, `dropParts`)
 
 ## On the page
 

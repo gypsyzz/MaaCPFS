@@ -1,10 +1,11 @@
 # From the settings to what MaaCore gets
 
-Written from the code as of 2026-12-28 (what has changed since the first version: `README.md`). Code in
+Written from the code as of 2026-12-29 (what has changed since the first version: `README.md`). Code in
 `crates/maacpfs/src/server/`: `plan_queue`, `sent_params`, `queue_tasks`, `after` and `plan` in `render.rs`; `today.rs`;
-`mall.rs`; `stage_options` in `options.rs`; `fit.rs`; `generated.rs`; `next_plan` and `reached_goal` in `facts.rs`;
-`start_queue_with` and `start_task` in `app.rs`; `message` in `run.rs`. Also `crates/maacpfs/src/prepare.rs`, `work` in
-`crates/maacpfs/src/worker.rs`, and the forms in `crates/maacpfs/catalog/tasks/`.
+`mall.rs`; `stage_options`, `own_way` and `resource_kind` in `options.rs`; `fit.rs`; `generated.rs`; `next_plan` and
+`reached_goal` in `facts.rs`; `start_queue_with` and `start_task` in `app.rs`; `message` in `run.rs`. Also
+`crates/maacpfs/src/prepare.rs`, `work` in `crates/maacpfs/src/worker.rs`, and the forms in
+`crates/maacpfs/catalog/tasks/`.
 
 Words: a **list run** is the whole list, started by Link Start! or by a timer; a **single run** is 单次运行 of one task.
 The **game day** is the one of T10. **Left out** means: not given to MaaCore in this run; the list stays as it is saved,
@@ -18,8 +19,9 @@ unless a rule says otherwise. The device around a run is in `device.md`, the tim
   today. (`plan_queue`)
 - **P2.** No task is ticked, or none of the ticked ones is scheduled today: Link Start! is refused with that reason and
   nothing starts. For a timer see T11.
-- **P3.** A single run takes its one task whatever its tick and its 周计划. The rules of the day (P9 to P17) hold for it
-  too. Nothing is put before or after it: no closing of the game first, no 完成后 (D12). (`start_task`)
+- **P3.** A single run takes its one task whatever its tick and its 周计划. The rules of the day (P9 to P17, P38 to
+  P41) hold for it too. Nothing is put before or after it: no closing of the game first, no 完成后 (D12).
+  (`start_task`)
 - **P4.** A task that would do nothing is left out with a warning: a 自定任务 without a 任务名, a 干员培养 whose 培养计划 is
   empty. A single run of such a task is refused. (`nothing_to_do`)
 - **P5.** When every task of the day is left out (P4, P10, P37), the list run is refused with the reasons. A list that
@@ -35,32 +37,57 @@ Apart from the rules of this sheet, a run changes nothing about a form's values:
   自定义基建配置; 优先购买 and 黑名单 unless 信用交易所自动购物 is ticked). An optional field that is empty is not sent. Some
   fields are not sent while they have their usual value (指定次数 at 0), so MaaCore's own default holds. A value saved
   with the task that the form does not know is sent as it is. (`sent_params`)
-- **P7.** Six fields are for the program itself and never reach MaaCore: 候选关卡, 活动结束前 48H 吃当周过期理智药,
-  允许使用源石保存状态 and 过期活动关卡重置为 of 理智作战, and the two 一日只执行一次 of 信用收支.
+- **P7.** Eight fields are for the program itself and never reach MaaCore: 候选关卡, 活动结束前 48H 吃当周过期理智药,
+  允许使用源石保存状态 and 过期活动关卡重置为 of 理智作战, the two 一日只执行一次 of 信用收支, and 每月兑换绿票商店 and
+  每月兑换黄票商店 of 领取奖励 (P40).
 - **P8.** 自动公招: the star levels whose tags MaaCore selects are not a choice of their own. They are the levels 4, 5 and
   6 that are ticked under 自动确认的 Tag 星级; the tick for 3 星 only confirms. (`with_derived`)
 
 ## 理智作战: the stage of the day
 
 - **P9.** 关卡指定 without 候选关卡 goes to MaaCore as it is, also when that stage is not open today. An empty one means
-  当前/上次. The one exception is P12.
+  当前/上次. The exceptions are P12 and P39.
 - **P10.** With 候选关卡 the order is 关卡指定, then the 候选关卡 as they are listed. The first one that is open (P11) is
   fought; an empty 关卡指定 counts as open. The log says so when it is not the first. When none is open, the task is left
   out of a list run with a warning that names the stages, and a single run of it is refused. (`fight`)
-- **P11.** What counts as open (`is_open`, `stage_options`):
-  1. a stage of the program's list with opening days (CE-6, AP-5, CA-5, SK-5, the PR stages): on those weekdays of the
-     game day, and on every day while MAA's activity data says that all resource stages are open;
-  2. a stage of that list without opening days (1-7, LS-6, OF-1 and the like): always;
-  3. a stage of the same series as a listed one (CE-5 beside CE-6): as the listed one;
+- **P11.** What counts as open (`is_open`, `entry_of`, `stage_options`):
+  1. a stage of the program's list with opening days (the kinds CE, AP, CA and SK, the PR stages): on those weekdays of
+     the game day, and on every day while MAA's activity data says that all resource stages are open;
+  2. a stage of that list without opening days (1-7, LS, OF-1 and the like): always;
+  3. a resource stage with its number (CE-5, LS-3; the numbers of P38): as its kind. Another code of two letters and a
+     number with the letters of a stage of that list (OF-2 beside OF-1): as that stage;
   4. a stage of an event in MAA's activity data: from the event's start to its end, and only when the installed MaaCore
-     is not older than the event asks for and its resource knows the stage;
-  5. a code that looks like an event's (two letters, a dash, a number, such as AD-7), or an `SSReopen-XX`, that is in
-     neither list: its event or rerun is over, so it is not open. Without activity data for this client nobody can
-     tell, and it counts as open;
+     is not older than the event asks for and its resource knows the stage (P38). The same holds for another stage of
+     such an event, one that the data does not name (UR-3 beside UR-7), where MaaCore finds the stages its own way
+     (P38), and, with any MaaCore, for an `SSReopen-XX` that the data does not name itself: they follow the event's
+     stages in the data with the same two letters, and the first of those that is open and usable speaks for them;
+  5. a code that looks like an event's (two letters, a dash, a number, such as AD-7; also CE-7 or SK-6, which are no
+     resource stages), or an `SSReopen-XX`, that none of the above covers: its event or rerun is over, so it is not
+     open. Without activity data for this client nobody can tell, and it counts as open;
   6. anything else that neither list knows: open.
   An ending `-HARD` or `-NORMAL` is not looked at.
-- **P12.** 过期活动关卡重置为 当前/上次: a task without 候选关卡 whose 关卡指定 belongs to an event that is over (a code as
-  in P11.5, or an `SSReopen-XX`, that MAA's data no longer lists) fights 当前/上次 in this run, with a line in the log.
+- **P38.** What MaaCore takes as a stage since MAA v6.24.0-beta.1, where it finds the stages its own way (`own_way`):
+  a resource stage by its kind alone, `CE`, `LS`, `CA`, `AP` or `SK`, for the highest stage of that kind that is open
+  and can be auto-deployed (可代理), which MaaCore finds itself; or by its full code, `CE-1` to `CE-6`, `LS-1` to `LS-6`,
+  `CA-1` to `CA-5`, `AP-1` to `AP-5` and `SK-1` to `SK-5`, for exactly that stage. The letters may be in either case.
+  And every normal stage of an event's first part (two letters, a dash and a number without a leading zero, such as
+  UR-3) through the event's entry in the resource (`UR-OpenOpt`), so also stages that MAA's activity data does not
+  name. The program counts every such code with the letters of an event in the data as one of them, except for an
+  event whose resource has a way of its own (`XX-CustomStageNavFlag`), where only a stage with a task of its own name
+  is known; MaaCore refuses such an event's `SSReopen-XX` altogether, so that one counts as not usable and not open,
+  whether MAA's data lists it or it is typed by hand (`no_rerun` of the stage list). Before that release every stage needed a task of its own name in the resource, and the resource stages
+  had one for the highest stage only. The program's stage list offers the five kinds (龙门币, 红票, 技能, 经验, 碳) in
+  place of CE-6, AP-5, CA-5, LS-6 and SK-5, which it offered before; a list saved before has those five names moved to
+  their kinds once (S38). (`own_way`, `in_resource`, `no_rerun`, `resource_kind`, `event_letters`)
+- **P39.** With an installed MaaCore older than v6.24.0-beta.1 (one that was not updated yet): when the stage to fight
+  is a kind alone, it goes to MaaCore as the name of the kind's highest stage (CE-6, LS-6, CA-5, AP-5 or SK-5), the
+  only name that MaaCore has a task for, with a line in the log that says so and to update MaaCore. This comes after
+  候选关卡 have chosen (P10). Any other stage goes as it is. A stage of an event then needs a task of its own name in the
+  resource (P11.4), and a stage of a running event that MAA's data does not name counts as over (P11.5). Beside this
+  line of the run, 更新设置 says that the installed MaaCore is older than the release the program is made for, and that
+  what is new with that release does not work until MaaCore is updated (U35). (`fight`)
+- **P12.** 过期活动关卡重置为 当前/上次: a task without 候选关卡 whose 关卡指定 belongs to an event that is over (a code
+  or an `SSReopen-XX` as in P11.5) fights 当前/上次 in this run, with a line in the log.
   The stage saved in the list stays: it is decided anew at each run. With 不切换 the stage goes to MaaCore as it is
   (P9). A new task has 当前/上次; a task from before this setting existed acts as 不切换. Without activity data nothing
   is reset. (`resets`) **(chosen)**
@@ -90,6 +117,23 @@ Apart from the rules of this sheet, a run changes nothing about a form's values:
   language of the game's client, by 客户端类型. A name that was typed and is not one of them stays as typed. While
   信用交易所自动购物 is ticked, the three operators the store sells (讯使, 嘉维尔, 坚雷) are always added to the 黑名单: they
   are never bought. (`mall::localise`)
+
+## 领取奖励: the monthly exchange
+
+- **P40.** 领取奖励 buys in three shops of 凭证交易所 once a month, as MAA does since v6.24.0-beta.1, each only when
+  ticked: 每月兑换绿票商店, with 第一层全部购买, and 第二层寻访凭证 and 第二层招聘许可, which show and are sent only while
+  第一层全部购买 is ticked; 每月兑换黄票商店, with 寻访凭证 and 模组数据块, whose tick asks first with MAA's warning (W16);
+  and 每月兑换红票商店的模组数据块, one tick that is MaaCore's own. The boxes under a shop are on unless unticked. While a
+  shop is ticked, each of its boxes that shows goes to MaaCore written out, ticked or not, because MaaCore takes a box
+  that is missing for one that is not ticked. MaaCore goes through the shops in this order. (`award`, `SHOPS`)
+- **P41.** When MaaCore reports for a shop that nothing ticked is left to buy this month (its step
+  `MonthlyGreenTicketCompleted`, `MonthlyYellowTicketCompleted` or `MonthlyRedTicketCompleted`), the log says so, and
+  for a task of the list, in a list run or a single run, the game day is noted with what is ticked for that shop in the
+  list at that moment (S37). In a later run in the same game month (the month of the game day, T10), a shop whose mark
+  is of this month and whose boxes are ticked as then is left out of that task, with a line in the log. With other
+  ticks, any change of them, the shop has its turn again within the month, as in MAA's GUI. MaaCore's reports that the
+  certificates did not reach (`…Underfunded`) and that their number could not be read (`…BalanceUnrecognized`, nothing
+  bought) are warnings in the log, and nothing is noted. (`award`, `award_step`, `award_exchanged`, `message`)
 
 ## 基建换班, 干员培养, 开始唤醒
 
@@ -127,22 +171,30 @@ Apart from the rules of this sheet, a run changes nothing about a form's values:
 
 - **P28.** MaaCore loads its resource in this order, the later over the earlier: the one MaaCore was released with, the
   hot update, the tasks MAA's server changes between releases; for a client other than 官服 and B服, the folder of that
-  client in each of the three; for the Windows client or PlayCover, the folder of that platform in each; last the
-  program's own task files (P30). A folder that does not exist is left out. (`Installation::layers`)
+  client in each of the three; for the Windows client or PlayCover, the folder of that platform in each; for the
+  Windows client of a client other than 官服 and B服, then that client's folder inside the platform's folder of each
+  (`platform_diff/PC/global/<client>`, as MAA's Windows GUI loads it since MAA #19825); last the program's own task
+  files (P30). A folder that does not exist is left out. (`Installation::layers`)
 - **P29.** The changed tasks are fetched before a run when the last fetch is more than 10 minutes old. Each file gets 10
   seconds, twice at most. When that fails the run starts with the ones from before, and a warning.
 - **P30.** The program's own task files are written anew for every run from the resource installed at that moment:
   longer waits, about 30 seconds instead of about 14, for steps that change the account on the game's server (visiting
   friends, buying in the stores, confirming in 干员培养, claiming activity rewards); the closing of the 获得物资 window of
-  the mail; and, in a list run or single run that holds 自动公招, the reading of the number of recruitment permits. When
-  the resource cannot be read: a warning, and the run goes on without them. (`generated::write`)
+  the mail; in a list run or single run that holds 自动公招, the reading of the number of recruitment permits; and three
+  fixes that MAA made to its task files after v6.24.0-beta.1, taken as MAA made them, each only while the installed
+  task still lacks it and looks as the fix expects, so that it falls away by itself once MAA's resource has it:
+  生息演算 also reads 丰饶灌木林 where the text reads 饶潜木 (MAA #19836); 自动肉鸽's 指点迷津 in 界园 matches with the
+  threshold 0.9; and on the Korean client 自动肉鸽 takes one more reading of 坎诺特 (MAA #19832). Nothing else of MAA's
+  data is changed. **(chosen)** When the resource cannot be read: a warning, and the run goes on without them.
+  (`generated::write`, `FIXES`, `fixes`)
 - **P31.** The connection is the one of the settings. ADB 路径 when it is set; when empty, the `adb` of the system's
   search path, else the one the program downloaded. MaaCore 连接配置 when empty: `Waydroid` for the preset Waydroid,
   otherwise `General` on Windows, `CompatMac` on macOS, `CompatPOSIXShell` on Linux. The Windows client is reached by
   its window, with the screenshot, mouse and keyboard methods of the settings; PlayCover by its address.
-- **P32.** 触控模式 goes on as set, with three exceptions: MuMu with 启用 MuMu 截图增强 and 启用 MuMu 触控增强 both ticked
-  gets MuMu's own; the 连接配置 ARPS with MaaFwAdb gets MaaTouch; PlayCover always gets its own. 使用 ADB Lite, 退出时结束
-  ADB 进程 and 划火柴模式 go on as set. 使用 GPU 加速推理: the number of the GPU, with DirectML or WebGPU named when
+- **P32.** 触控模式 goes on as set, with two exceptions: MuMu with 启用 MuMu 截图增强 and 启用 MuMu 触控增强 both ticked
+  gets MuMu's own; PlayCover always gets its own. MaaFwAdb, which MAA took out with v6.24.0-beta.1, is no longer a
+  choice: a stored one became MaaTouch when the settings were loaded (S21). 使用 ADB Lite, 退出时结束 ADB 进程 and
+  划火柴模式 go on as set. 使用 GPU 加速推理: the number of the GPU, with DirectML or WebGPU named when
   chosen; otherwise the text is read on the CPU. (`plan`, `emulator::touch_mode`)
 
 ## Settings of the game that MaaCore cannot work with

@@ -6,6 +6,11 @@
 //! line on stdout), `hang_on_stop` (a stop does not return) and `spawn` (a command that keeps running in the background).
 //! The task type `Unknown` is refused, the address `nowhere` cannot be connected to, `late`
 //! only at the third try, and `size-<width>x<height>` is a device of that resolution.
+//!
+//! `AsstEvalOcr` (测试 OCR 兼容性) "reads" in each case's picture what the file beside it says (`<image>.json`, the
+//! `results` as MaaCore gives them: `[{"text": …, "score": …}]`), nothing without one, on the backend the static
+//! option names (`webgpu:0` WebGPU, `directml:0` DirectML, an index alone WebGPU too, else the CPU). A file
+//! `ocr_compat/hang` in the resource folder makes it hang, `ocr_compat/crash` makes the process abort.
 
 use std::{
     ffi::{CStr, c_char, c_void},
@@ -24,6 +29,8 @@ use serde_json::{Value, json};
 type Callback = unsafe extern "system" fn(i32, *const c_char, *mut c_void);
 
 static USER_DIR: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// The static option GpuOcr as last set; None: the CPU.
+static GPU: Mutex<Option<String>> = Mutex::new(None);
 
 struct Core {
     callback: Callback,
@@ -121,7 +128,63 @@ unsafe extern "system" fn AsstLoadResource(path: *const c_char) -> u8 {
 
 #[unsafe(no_mangle)]
 unsafe extern "system" fn AsstSetStaticOption(key: i32, value: *const c_char) -> u8 {
-    log(&format!("static {key}={}", unsafe { string(value) }));
+    let value = unsafe { string(value) };
+    log(&format!("static {key}={value}"));
+    // MaaCore's StaticOptionKey: 1 CpuOCR, 2 GpuOCR.
+    match key {
+        1 => *GPU.lock().unwrap() = None,
+        2 => *GPU.lock().unwrap() = Some(value),
+        _ => {}
+    }
+    1
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "system" fn AsstEvalOcr(request: *const c_char, callback: Callback, argument: *mut c_void) -> u8 {
+    let text = unsafe { string(request) };
+    log(&format!("eval_ocr {text}"));
+    let Ok(request) = serde_json::from_str::<Value>(&text) else { return 0 };
+    let Some(resource) = request["resource_dir"].as_str().map(PathBuf::from) else { return 0 };
+    if resource.join("ocr_compat/crash").exists() {
+        std::process::abort();
+    }
+    if resource.join("ocr_compat/hang").exists() {
+        thread::sleep(Duration::from_secs(3600));
+    }
+    let send = |details: Value| {
+        let text = std::ffi::CString::new(details.to_string()).unwrap();
+        // SubTaskExtraInfo, as MaaCore sends them.
+        unsafe { callback(20003, text.as_ptr(), argument) };
+    };
+    let backend = match GPU.lock().unwrap().as_deref() {
+        None => "cpu",
+        Some(selector) if selector.starts_with("directml:") => "directml",
+        Some(_) => "webgpu",
+    };
+    let status = json!({"active_backend": backend, "fell_back_to_cpu": false, "fallback_reason": ""});
+    let cases = request["cases"].as_array().cloned().unwrap_or_default();
+    // As MaaCore may: a line of its own among ours.
+    println!("fake MaaCore reads {} pictures", cases.len());
+    let (mut words, mut chars) = (false, false);
+    for (index, case) in cases.iter().enumerate() {
+        let image = resource.join(case["image"].as_str().unwrap_or_default());
+        let results = std::fs::read(format!("{}.json", image.display())).ok().and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok()).unwrap_or_else(|| json!([]));
+        let char_model = case["use_char_model"] == json!(true);
+        (words, chars) = (words || !char_model, chars || char_model);
+        send(json!({"what": "OcrEvalItem", "details": {
+            "id": case["id"], "image": image.to_string_lossy(), "index": index, "total": cases.len(), "use_char_model": char_model, "without_det": case["without_det"] == json!(true),
+            "ok": true, "elapsed_ms": 3, "active_backend": backend, "fell_back_to_cpu": false, "fallback_reason": "", "results": results,
+        }}));
+    }
+    // Only the models it needed, as MaaCore.
+    let mut summary = json!({"total": cases.len(), "all_ok": true});
+    if words {
+        summary["word_ocr"] = status.clone();
+    }
+    if chars {
+        summary["char_ocr"] = status;
+    }
+    send(json!({"what": "OcrEvalSummary", "details": summary}));
     1
 }
 

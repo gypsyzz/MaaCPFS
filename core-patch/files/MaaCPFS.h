@@ -19,7 +19,13 @@ namespace asst::maacpfs
 {
 // The number of this patch, which the exported AsstMaaCPFSPatch gives. MaaCore as MAA publishes it has no such
 // function, which tells the MaaCPFS worker that the crafting functions are not there.
-inline constexpr uint32_t PatchNumber = 5;
+inline constexpr uint32_t PatchNumber = 1;
+
+// What this library can do, as a number that only grows and never starts again with a new MAA release, which the
+// exported AsstMaaCPFSLevel gives: the program asks it before it uses something that not every library of ours has.
+// The libraries for MAA v6.23.5 had no such function; for them it is their patch number, 1 to 5. Raise it with every
+// change that the program has to know about.
+inline constexpr uint32_t FeatureLevel = 5;
 
 // A Custom task's entry that our crafting takes: MiniGame@MaterialSynthesis@Begin with params.maacpfs.
 bool claims_crafting(const std::string& task_name, const json::value& params);

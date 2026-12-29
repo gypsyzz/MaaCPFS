@@ -19,6 +19,11 @@ type RawCallback = unsafe extern "system" fn(msg: i32, details_json: *const c_ch
 
 /// The function our patched MaaCore exports besides the public interface; MaaCore as MAA publishes it has none.
 const PATCH_SYMBOL: &[u8] = b"AsstMaaCPFSPatch\0";
+/// What our library can do, as a number that never starts again; our libraries for MAA v6.23.5 do not have it.
+const LEVEL_SYMBOL: &[u8] = b"AsstMaaCPFSLevel\0";
+/// MaaCore's own check of its text recognition, since MAA v6.24.0-beta.1.
+const EVAL_OCR_SYMBOL: &[u8] = b"AsstEvalOcr\0";
+type EvalOcr = unsafe extern "system" fn(request_json: *const c_char, callback: RawCallback, custom_arg: *mut c_void) -> u8;
 
 #[derive(Debug)]
 pub enum Error {
@@ -128,6 +133,8 @@ fn done(ok: u8, what: impl Into<String>) -> Result<()> {
 pub struct Library {
     functions: Functions,
     patch: u32,
+    level: u32,
+    eval_ocr: Option<EvalOcr>,
 }
 
 impl Library {
@@ -161,9 +168,15 @@ impl Library {
             Ok(function) => unsafe { function() },
             Err(_) => 0,
         };
+        // Our libraries for MAA v6.23.5 have no level of their own: their patch number, 1 to 5, is it.
+        let level = match unsafe { library.get::<unsafe extern "system" fn() -> u32>(LEVEL_SYMBOL) } {
+            Ok(function) => unsafe { function() },
+            Err(_) => patch,
+        };
+        let eval_ocr = unsafe { library.get::<EvalOcr>(EVAL_OCR_SYMBOL) }.ok().map(|function| *function);
         // Never unloaded: MaaCore's threads and statics do not survive it.
         std::mem::forget(library);
-        Ok(Self { functions, patch })
+        Ok(Self { functions, patch, level, eval_ocr })
     }
 
     pub fn version(&self) -> String {
@@ -174,6 +187,12 @@ impl Library {
     /// The number of our patch in this library; 0 for MaaCore as MAA publishes it.
     pub fn patch(&self) -> u32 {
         self.patch
+    }
+
+    /// What our patch in this library can do (`core-patch/files/MaaCPFS.h`): a number that only grows, also when the
+    /// patch number starts again at 1 for a new MAA release. 0 for MaaCore as MAA publishes it.
+    pub fn level(&self) -> u32 {
+        self.level
     }
 
     /// Where MaaCore keeps its log (`debug/asst.log`) and caches. First of all calls.
@@ -194,6 +213,24 @@ impl Library {
     pub fn set_connection_extras(&self, name: &str, extras_json: &str) -> Result<()> {
         unsafe { (self.functions.set_connection_extras)(text(name)?.as_ptr(), text(extras_json)?.as_ptr()) };
         Ok(())
+    }
+
+    /// MaaCore's own check of its text recognition (`AsstEvalOcr`): it reads the pictures the request names with the
+    /// models of the request's resource folder and says through `callback` what it read in each and on what it
+    /// computed. It returns when all are read; the answer is MaaCore's own. `None`: this MaaCore is from before the
+    /// check. MAA asks to call it in a process of its own: a graphics card or its driver may hang or crash here.
+    pub fn eval_ocr(&self, request_json: &str, callback: impl Fn(i32, &str) + Send + Sync + 'static) -> Option<Result<bool>> {
+        let function = self.eval_ocr?;
+        let request = match text(request_json) {
+            Ok(request) => request,
+            Err(error) => return Some(Err(error)),
+        };
+        let callback: Box<Box<Callback>> = Box::new(Box::new(callback));
+        let argument = std::ptr::from_ref::<Box<Callback>>(&callback).cast_mut().cast::<c_void>();
+        // `callback` lives until the call has returned, and MaaCore calls it during the call only.
+        let ok = unsafe { function(request.as_ptr(), trampoline, argument) };
+        drop(callback);
+        Some(Ok(ok != 0))
     }
 }
 

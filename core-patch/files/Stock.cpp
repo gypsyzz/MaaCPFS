@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <future>
+#include <memory>
 
 #include "Config/Miscellaneous/ItemConfig.h"
 #include "Controller/Controller.h"
@@ -150,8 +151,10 @@ private:
         int looks = 0;       // in a row that showed nothing further
         while (!need_exit() && looks < DepotEndLooks) {
             asst::DepotImageAnalyzer analyzer(ctrler()->get_image());
-            // The next page is swiped to while this one is read, as MaaCore does.
-            auto swiping = std::async(std::launch::async, [&]() { swipe(); });
+            // The next page is swiped to while this one is read, as MaaCore does. The step is made here and only run
+            // on the other thread: made there, both threads would read and write this task at the same time.
+            auto swipe = std::make_unique<asst::ProcessTask>(*this, std::vector<std::string> { "DepotSlowlySwipeToTheRight" });
+            auto swiping = std::async(std::launch::async, [swipe = std::move(swipe)]() { swipe->run(); });
             analyzer.analyze();
             swiping.wait();
             if (report_invalid_templates(analyzer)) {

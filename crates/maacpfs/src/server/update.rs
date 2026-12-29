@@ -129,6 +129,25 @@ fn failed(text: impl Into<String>) -> Stop {
     Stop::Failed(text.into())
 }
 
+/// The MAA release this program is made for (`core-patch/base`): its page, its task settings and its patch to MaaCore
+/// were written against it.
+pub fn base() -> &'static str {
+    include_str!("../../../../core-patch/base").trim()
+}
+
+/// The MaaCore to install: MAA's stable release, or the release this program is made for while that one is newer,
+/// which it is when it is one of MAA's pre-releases. Later pre-releases of MAA are not followed: the program stays on
+/// its own until a stable release reaches it.
+pub fn wanted(stable: &str) -> &str {
+    if parse_version(stable) >= parse_version(base()) { stable } else { base() }
+}
+
+/// Whether an installed MaaCore is older than the release this program is made for: its page then offers what that
+/// MaaCore does not know yet.
+pub fn older_than_base(version: &str) -> bool {
+    parse_version(version).is_some_and(|version| Some(version) < parse_version(base()))
+}
+
 /// A version tag as MAA writes it (`v6.23.5`, `v6.24.0-beta.1`), safe as a folder name.
 pub fn is_version(text: &str) -> bool {
     text.starts_with('v') && text.len() <= 64 && text.bytes().all(|byte| byte.is_ascii_alphanumeric() || b".-".contains(&byte)) && parse_version(text).is_some()
@@ -254,7 +273,8 @@ impl Updater<'_> {
     pub fn core(&self, vanilla: bool) -> Step<()> {
         let (package_suffix, system) = system().ok_or_else(|| failed(format!("MAA publishes no package for {} on {}", std::env::consts::OS, std::env::consts::ARCH)))?;
         let stable = self.get_json(&format!("{}/version/stable.json", self.sources.maa_api), "MAA's version")?.ok_or_else(|| failed("MAA's version: not found"))?;
-        let version = stable["version"].as_str().filter(|version| is_version(version)).ok_or_else(|| failed("MAA's version: no version in stable.json"))?.to_owned();
+        let stable = stable["version"].as_str().filter(|version| is_version(version)).ok_or_else(|| failed("MAA's version: no version in stable.json"))?.to_owned();
+        let version = wanted(&stable).to_owned();
         let installed = install::installed(self.data);
         let current = installed.as_ref().map(|installed| installed.version.clone());
         let folder = self.data.join("core").join(&version);
@@ -264,6 +284,9 @@ impl Updater<'_> {
             self.info(&format!("MaaCore {} is the newest", self.installed_version()));
             self.prune(Some(&version), None);
             return Ok(());
+        }
+        if version != stable {
+            self.info(&format!("MAA's stable release is {stable}; this MaaCPFS is made for {version} and looks for that one"));
         }
         let published = self.published(&version, system)?;
         if let (Some(installed), None, false) = (installed.as_ref().filter(|installed| installed.patched), &published, vanilla) {
@@ -849,6 +872,11 @@ mod tests {
     #[test]
     fn versions_and_paths() {
         assert!(is_version("v6.23.5") && is_version("v6.24.0-beta.1"));
+        assert!(is_version(base()), "core-patch/base holds one of MAA's tags");
+        assert_eq!(wanted("v6.0.0"), base(), "an older stable release: the one the program is made for");
+        assert_eq!(wanted("v99.0.0"), "v99.0.0");
+        assert_eq!(wanted(base()), base());
+        assert!(older_than_base("v6.0.0") && !older_than_base(base()) && !older_than_base("v99.0.0") && !older_than_base("not a version"));
         assert!(!is_version("6.23.5") && !is_version("v6.23") && !is_version("v6.23.5/..") && !is_version("v1.2.3-a/b"));
         assert_eq!(safe_path(Path::new("./resource/x.json")), Some(PathBuf::from("resource/x.json")));
         assert_eq!(safe_path(Path::new("../x")), None);

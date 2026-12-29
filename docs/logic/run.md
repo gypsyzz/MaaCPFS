@@ -1,15 +1,15 @@
 # Starting and stopping a run
 
-Written from the code as of 2026-12-28 (what has changed since the first version: `README.md`). Code: `start`, `drive`,
+Written from the code as of 2026-12-29 (what has changed since the first version: `README.md`). Code: `start`, `drive`,
 `finish`, `stop` and `pause` in `crates/maacpfs/src/server/run.rs`; `crates/maacpfs/src/engine.rs`; `work` in
 `crates/maacpfs/src/worker.rs`; `crates/maacpfs/src/server/script.rs`; `run_request`, `start_queue_with`, `start_task`
 and `start_niuza` in `crates/maacpfs/src/server/app.rs`; `plan_queue` in `render.rs`; `InstallLock` in `install.rs`;
 `mends` in `device.rs`.
 
 Words: a **user** is one profile (one game account). The **worker** is the process that loads MaaCore for one run and
-ends with it. The **code** is the run's exit code, which the page shows as 上次运行的退出码. 开始前脚本, 结束后脚本 and their two
-ticks, and 运行任务时阻止休眠, are under 设置 → 运行设置. The timers have their own sheet (T), the device and 完成后 theirs (D);
-how a task's settings become what MaaCore gets is on the P sheet.
+ends with it. The **code** is the run's exit code, which the page shows as 上次运行的退出码. 开始前脚本 and 结束后脚本, each
+with its switch, the two ticks below them, and 运行任务时阻止休眠, are under 设置 → 运行设置. The timers have their own
+sheet (T), the device and 完成后 theirs (D); how a task's settings become what MaaCore gets is on the P sheet.
 
 ## The kinds of run
 
@@ -19,8 +19,8 @@ how a task's settings become what MaaCore gets is on the P sheet.
 - **R2.** 单次运行 runs its task whatever its tick and its 周计划 say. It has no 完成后 (D12) and no scripts (R30).
   (`start_task`)
 - **R3.** An entry of 牛杂 that shares its task with the list (自动肉鸽) runs that task of the list, as 单次运行 does, when
-  the list has one. Every other entry runs a task of its own, and its options are saved before it starts.
-  (`start_niuza`)
+  the list has one. Every other entry runs a task of its own (黄票商店 one or two, K41), and its options are saved
+  before it starts. (`start_niuza`)
 
 ## What may start while something is going on
 
@@ -31,8 +31,32 @@ how a task's settings become what MaaCore gets is on the P sheet.
   user's run is using (T23, D19).
 - **R6.** All users share one installation of MaaCore and its resources. Any number of runs use it together; an update
   needs it alone. So an update is refused while a run of any user is active, and every start of any user is refused
-  while an update is going on. A timer waits instead (T18). (`InstallLock`)
+  while an update is going on. A timer waits instead (T18). An OCR test (R43) holds the installation in the same way
+  as a run. (`InstallLock`)
 - **R7.** Without an installed MaaCore no run starts; the refusal names 设置 → 更新设置.
+- **R43.** 测试 OCR 兼容性 (设置 → 性能设置, as in MAA's GUI since v6.24.0-beta.1) is no run: it needs no idle user, and it
+  goes also while that user or another has a run, as in MAA. MaaCore reads the test pictures of its resource in a
+  process of its own (`maacpfs ocr-test`), because a graphics card or its driver may hang or crash there; the process
+  gets 60 seconds and is then ended with everything it started. It uses the user's saved settings: 使用 GPU 加速推理 and
+  推理后端, and 客户端类型 for which pictures count (those for every client and those for that one). One test at a time
+  for the whole program: another is refused while one goes on, whichever user asks. It holds the installation as a run
+  does (R6): it is refused while an update goes on, and no update starts while it runs. Without an installed MaaCore it
+  is refused (R7). A MaaCore whose resource has no test pictures (`ocr_compat/cases.json`, which MAA's resource has
+  since v6.24.0-beta.1), or that has no such check, gives the answer that the test is not available. The pictures are
+  taken from the last resource folder that holds MaaCore's models for reading text as well (`PaddleOCR`), because
+  MaaCore takes both from one folder: the folder of MAA's package, not one of a later update that brings pictures
+  alone. The test's process ends as a run's does (on macOS without MaaCore's own clean-up, which would end it with a
+  failure). Nothing of it goes into the run log, and it changes no setting. (`ocr::test`, `ocrtest::child`,
+  `worker::leave`)
+- **R44.** The answer is judged as MAA's GUI judges it, in this order. Timed out: no end within the 60 seconds. Not
+  available: R43. Crashed: the process ended before it said it was done, or ended otherwise than it said; but when it
+  could not begin (the GPU could not be set, MaaCore could not be loaded), when the process could not be started, or
+  when the list of pictures cannot be read or has none for the client type, the answer is that the test could not start,
+  with the reason. Fallen back to the CPU: a GPU was asked for and MaaCore computed on the CPU, or with 推理后端 DirectML or
+  WebGPU on another backend than that one. Recognition failed: a picture was not read, or not as it stands in it: every
+  line in order, blanks not counted, each with at least the picture's score (0.8 unless MAA's list says otherwise); when
+  MaaCore read no picture at all, the test could not start, with the errors of MaaCore's log. Otherwise passed, with the
+  number of pictures and the backend that was used. (`ocrtest::report`)
 
 ## What a start refuses or leaves out
 
@@ -47,7 +71,8 @@ how a task's settings become what MaaCore gets is on the P sheet.
 - **R11.** 单次运行 refuses where the list leaves out: a task that would run nothing, a stage that is not open today, a
   库存合成 that cannot run. (`start_task`)
 - **R12.** An entry of 牛杂 or 自动战斗 that the page marks as not usable is refused with its reason. 合成数量 above 0 is
-  refused when MaaCore has no MaaCPFS patch.
+  refused when MaaCore has no MaaCPFS patch. 黄票商店 is refused with nothing ticked, and with 模组数据块 ticked when
+  the installed resource does not have MAA's steps for it (K41).
 - **R13.** A refused start starts nothing: no script runs, no device is started, the user stays idle. The page shows
   the reason; a timer writes it to the log (T11). An entry of 牛杂 may have had its options saved by then (R3).
 
@@ -76,7 +101,8 @@ how a task's settings become what MaaCore gets is on the P sheet.
   tools. There the user has the screen in front of them, and an X may belong to the page they opened. Nothing else
   closes a popup either, 库存合成's own way into the depot included (K7).
   The look is no task of the list: nothing of it is in the log or the summary, but one line when it closed something.
-  It needs our library from patch 5 on; with an older one, or with MAA's own, there is no look.
+  It needs our library from level 5 on (U36): patch 5 for MAA v6.23.5, and every patch since; with an older one, or
+  with MAA's own, there is no look.
   (`clears_before` in `worker.rs`, `close_popups` in the library) **(chosen)**
 - **R18.** The connection is tried once. Each try that fails is followed by one step, and that by one more try, in this
   order and only where it applies: for an address of the form host:port, `adb disconnect` and a new connection; with
@@ -123,6 +149,10 @@ how a task's settings become what MaaCore gets is on the P sheet.
   other than 0 is a warning with the last line it printed. (`script::run`)
 - **R30.** Scripts belong to the list, always, and to 自动战斗 with 自动战斗时启用上述脚本 ticked. No other run has them:
   not 单次运行, not the entries of 牛杂, not 识别, not an update.
+- **R42.** 开始前脚本 and 结束后脚本 each have a switch before their line, as MAA's GUI has since v6.24.0-beta.1. A script
+  runs only while its switch is on and its line holds something; switched off, its line stays in the settings and the
+  run goes as if it were empty, also for the rules below. Both switches are off for a new user; settings from before
+  the switches get each one on when its line is filled in (S21). (`script::line`)
 - **R31.** 开始前脚本 runs first, before the device is started, and is waited for without a limit of time. Only 停止 ends
   the wait (R25).
 - **R32.** 结束后脚本 runs when the tasks have ended, however they went. It is waited for without a limit of time, and the

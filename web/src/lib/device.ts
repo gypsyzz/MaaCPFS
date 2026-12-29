@@ -125,11 +125,20 @@ export function configOption(name: string) {
   return NAMED_CONFIGS.includes(name) ? {value: name, key: `settings.connection.config.${name}`} : {value: name, text: name};
 }
 
-// The touch modes of the settings: MaaFwAdb does not work with ARPS. A stored one stays offered.
-const TOUCH_MODES = ["ADB", "MiniTouch", "MaaTouch", "MaaFwAdb"];
+// The touch modes of the settings. (MAA took MaaFwAdb out with v6.24.0-beta.1; the server puts MaaTouch in its place.)
+export const TOUCH_MODES = ["ADB", "MiniTouch", "MaaTouch"];
 
-export function touchModes(configName: string, current: string) {
-  return TOUCH_MODES.filter((mode) => mode !== "MaaFwAdb" || configName !== "ARPS" || current === mode);
+// MAA's warning when a touch mode is chosen, as a key of the page's texts, or null: ADB Input at any time, MaaTouch
+// with 雷电模拟器 (swipes take far longer there than they should).
+export function touchWarningKey(mode: string, configName: string) {
+  if (mode === "ADB") return "settings.connection.touch_adb_warning";
+  return mode === "MaaTouch" && configName === "LDPlayer" ? "settings.connection.touch_ld_warning" : null;
+}
+
+// Whether choosing this connection config asks to leave MaaTouch for Minitouch: 雷电模拟器 chosen by hand while
+// MaaTouch is set.
+export function asksToLeaveMaaTouch(before: string, next: string, mode: unknown) {
+  return next === "LDPlayer" && before !== next && mode === "MaaTouch";
 }
 
 // 推理后端: DirectML is part of Windows; a stored one stays offered.

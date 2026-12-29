@@ -6,7 +6,7 @@ import assert from "./assert";
 import {test} from "vitest";
 
 import {initI18n} from "../src/lib/i18n.svelte";
-import {EVENT_CODE_RE, dropLine, dropParts, dropStock, stageDrops, stageNote, stockText, tableDrops, visibleStages} from "../src/lib/stages";
+import {EVENT_CODE_RE, dropLine, dropParts, dropStock, resourceKind, stageDrops, stageNote, stockText, tableDrops, visibleStages} from "../src/lib/stages";
 import {matchRows} from "../src/lib/suggest";
 
 const label = (text) => ({zh: text, en: text});
@@ -20,9 +20,9 @@ const doc = {
     event("DS-6", {usable: false, reason: "not_in_resource"}),
     event("XY-8", {open: false, start: "2026-12-20T08:00:00Z", event: "Later"}),
     permanent("1-7", [], true),
-    permanent("CE-6", [2, 4, 6, 7], true),
-    permanent("AP-5", [1, 4, 6, 7], false),
-    permanent("LS-6", [], true),
+    permanent("CE", [2, 4, 6, 7], true),
+    permanent("AP", [1, 4, 6, 7], false),
+    permanent("LS", [], true),
     permanent("PR-A-1", [1, 4, 5, 7], false),
     permanent("OF-1", [], true, {hidden: true}),
   ],
@@ -35,25 +35,46 @@ const doc = {
 test("suggestions: hiding keeps open and usable entries, never hidden ones", () => {
   assert.deepEqual(
     visibleStages(doc, true).map((entry) => entry.value),
-    ["DS-8", "DS-7", "1-7", "CE-6", "LS-6"],
+    ["DS-8", "DS-7", "1-7", "CE", "LS"],
   );
   assert.deepEqual(
     visibleStages(doc, false).map((entry) => entry.value),
-    ["DS-8", "DS-7", "DS-6", "XY-8", "1-7", "CE-6", "AP-5", "LS-6", "PR-A-1"],
+    ["DS-8", "DS-7", "DS-6", "XY-8", "1-7", "CE", "AP", "LS", "PR-A-1"],
   );
   assert.deepEqual(visibleStages(null, true), []);
   assert.deepEqual(visibleStages({}, false), []);
 });
 
 test("note: a permanent stage closed today, with its open days; open ones get none", () => {
-  assert.deepEqual(stageNote(doc, "AP-5"), {kind: "closed_today", days: [1, 4, 6, 7]});
+  assert.deepEqual(stageNote(doc, "AP"), {kind: "closed_today", days: [1, 4, 6, 7]});
   assert.deepEqual(stageNote(doc, "PR-A-1"), {kind: "closed_today", days: [1, 4, 5, 7]});
-  assert.equal(stageNote(doc, "CE-6"), null);
+  assert.equal(stageNote(doc, "CE"), null);
   assert.equal(stageNote(doc, "1-7"), null);
   assert.equal(stageNote(doc, "OF-1"), null); // hidden, but known: no "event ended" note
-  // Lower stages of a series follow the listed one: CE-5 is open with CE-6, AP-4 closed with AP-5.
+  // A resource stage with a number follows its kind: CE-5 is open with CE, AP-4 and ap-5 closed with AP.
   assert.equal(stageNote(doc, "CE-5"), null);
+  assert.equal(stageNote(doc, "LS-6"), null);
   assert.deepEqual(stageNote(doc, "AP-4"), {kind: "closed_today", days: [1, 4, 6, 7]});
+  assert.deepEqual(stageNote(doc, "ap-5"), {kind: "closed_today", days: [1, 4, 6, 7]});
+  // No stage of the kind: a code like an ended event's.
+  assert.deepEqual(stageNote(doc, "AP-6"), {kind: "event_ended"});
+  for (const [value, kind] of [["CE", "CE"], ["ce", "CE"], ["CE-6", "CE"], ["LS-1", "LS"], ["SK-5", "SK"], ["CE-7", null], ["SK-6", null], ["CA-0", null], ["CA-05", null], ["PR-A-1", null], ["UR-5", null], ["", null]]) {
+    assert.equal(resourceKind(value), kind, String(value));
+  }
+});
+
+test("note: the other stages of a running event, where MaaCore finds the stages its own way", () => {
+  const own = {...doc, own_way: true};
+  for (const value of ["DS-5", "ds-12", "SSReopen-DS"]) assert.equal(stageNote(own, value), null, value);
+  // The rerun of an event with a way to its stages of its own is refused by that MaaCore.
+  assert.deepEqual(stageNote({...own, no_rerun: ["DS"]}, "SSReopen-DS"), {kind: "unusable", reason: "not_in_resource", minimum: ""});
+  assert.equal(stageNote({...own, no_rerun: ["DT"]}, "SSReopen-DS"), null);
+  assert.deepEqual(stageNote(own, "XY-1"), {kind: "not_started", start: "2026-12-20T08:00:00Z"});
+  assert.deepEqual(stageNote(own, "AD-7"), {kind: "event_ended"});
+  // An older MaaCore needs a task of the stage's own name; a rerun goes through the event's entry there too.
+  assert.deepEqual(stageNote(doc, "DS-5"), {kind: "event_ended"});
+  assert.equal(stageNote(doc, "SSReopen-DS"), null);
+  assert.equal(stageNote(own, "OF-2"), null);
 });
 
 test("note: event-like codes that are not stages of the open event", () => {
@@ -74,6 +95,26 @@ test("note: empty values and other hand-typed stages get none", () => {
   assert.equal(stageNote(doc, undefined), null);
 });
 
+test("a stage that MAA's data gives the 玉 per sanity of", () => {
+  const item = (zh) => ({name: {zh, en: zh}, count: 5});
+  const jade = {
+    options: [event("UR-5", {drops: [], drop_text: "每理智0.7玉", orundum_efficiency: "0.72", table_drops: ["30012", "30022"]}), event("UR-4", {drops: [["30012"]], orundum_efficiency: "1.1"}), event("UR-3", {drops: [], drop_text: "代理", orundum_efficiency: null, table_drops: ["30022"]})],
+    items: {"30012": item("固源岩"), "30022": item("糖")},
+    main_drops: {},
+    table_drops: {},
+    activity: true,
+  };
+  initI18n({zh: {"stages.inventory": "库存", "stages.orundum_efficiency": "{n} 合成玉/理智"}, en: {}}, "zh");
+  // MAA's words for it take the place of its text, in the bracket of what 玉 is made from.
+  assert.equal(dropLine(jade, "UR-5"), "UR-5: 固源岩 (库存 5，0.72 合成玉/理智) / 糖 (库存 5)");
+  // Whatever else it names as its drop.
+  assert.equal(dropLine(jade, "UR-4"), "UR-4: 0.72 合成玉/理智".replace("0.72", "1.1"));
+  assert.equal(dropLine(jade, "UR-3"), "UR-3: 糖 (库存 5) · 代理");
+  // The numbers of a suggestion row follow the line.
+  assert.equal(dropStock(jade, "UR-4"), "");
+  assert.equal(dropStock(jade, "UR-5"), dropStock({...jade, options: [event("UR-5", {drops: [], table_drops: ["30012", "30022"]})]}, "UR-5"));
+});
+
 test("the event-code pattern is the GUI's", () => {
   for (const value of ["AD-7", "UR-5", "AD-10", "ce-6"]) assert.ok(EVENT_CODE_RE.test(value), value);
   for (const value of ["AD-100", "A-7", "ADX-7", "1-7", "PR-A-1", "OF-F3", "SSReopen-OS"]) assert.ok(!EVENT_CODE_RE.test(value), value);
@@ -88,8 +129,8 @@ const withDrops = {
     event("UR-4", {drops: [], drop_text: "搓玉效率0.69"}),
     event("UR-3", {drops: [], drop_text: ""}),
     permanent("1-7", [], true, {drops: [["30012"]]}),
-    permanent("CE-6", [2, 4, 6, 7], true, {tip: name("CE-6: 龙门币", "CE-6: LMD"), drops: []}),
-    permanent("CA-5", [2, 3, 5, 7], true, {tip: name("CA-5: 技能", "CA-5: Skill Summary"), drops: [["3301", "3302", "3303"]]}),
+    permanent("CE", [2, 4, 6, 7], true, {tip: name("CE: 龙门币", "CE: LMD"), drops: []}),
+    permanent("CA", [2, 3, 5, 7], true, {tip: name("CA: 技能", "CA: Skill Summary"), drops: [["3301", "3302", "3303"]]}),
     permanent("PR-A-1", [1, 4, 5, 7], true, {tip: name("PR-A-1: 奶&盾芯片", "PR-A-1: Med&Def Chip"), drops: [["3261", "3231"]]}),
     permanent("PR-A-2", [1, 4, 5, 7], true, {tip: name("PR-A-2: 奶&盾芯片组", "PR-A-2: Med&Def Chip Pack"), drops: [["3262", "3232"]]}),
     permanent("PR-B-1", [1, 2, 5, 6], true, {tip: name("PR-B-1: 术&狙芯片", "PR-B-1: Cst&Sni Chip"), drops: [["3251", "3241"]]}),
@@ -135,7 +176,7 @@ test("drop line: the catalog's tip with the group, -- for a count not known, no 
   // A chip stage has the stock of what it drops and no other tier's: chips for -1, chip packs for -2, no dual chips.
   assert.equal(dropLine(withDrops, "PR-A-1"), "PR-A-1: 奶&盾芯片 (库存 5&--)");
   assert.equal(dropLine(withDrops, "PR-A-2"), "PR-A-2: 奶&盾芯片组 (库存 2&7)");
-  assert.equal(dropLine(withDrops, "CA-5"), "CA-5: 技能 (库存 3&0&41)");
+  assert.equal(dropLine(withDrops, "CA"), "CA: 技能 (库存 3&0&41)");
   assert.equal(dropLine(withDrops, "PR-B-1"), "PR-B-1: 术&狙芯片");
   initI18n(strings, "en");
   assert.equal(dropLine(withDrops, "PR-A-1"), "PR-A-1: Med&Def Chip (Inv: 5&--)");
@@ -146,9 +187,9 @@ test("drop line: the catalog's tip with the group, -- for a count not known, no 
 test("drop line without an item: the event's text or the stage's tip, no number", () => {
   initI18n(strings, "zh");
   assert.equal(dropLine(withDrops, "UR-4"), "UR-4: 搓玉效率0.69");
-  assert.equal(dropLine(withDrops, "CE-6"), "CE-6: 龙门币");
+  assert.equal(dropLine(withDrops, "CE"), "CE: 龙门币");
   initI18n(strings, "en");
-  assert.equal(dropLine(withDrops, "CE-6"), "CE-6: LMD");
+  assert.equal(dropLine(withDrops, "CE"), "CE: LMD");
 });
 
 test("drop line: none for 当前/上次, stages without a known drop item and unknown codes", () => {
@@ -169,7 +210,7 @@ test("drop line: a code typed by hand gets the resource's main drop, -HARD as it
   assert.equal(dropLine(withDrops, "12-17-hard"), "12-17-hard: 化合切削液");
   assert.deepEqual(stageDrops(withDrops, "4-10"), [[{id: "30063", name: {zh: "全新装置"}, count: 1234}]]);
   // A listed stage keeps its own drops, also when they are none.
-  assert.deepEqual(stageDrops({...withDrops, main_drops: {...withDrops.main_drops, "CE-6": "4001"}}, "CE-6"), []);
+  assert.deepEqual(stageDrops({...withDrops, main_drops: {...withDrops.main_drops, "CE": "4001"}}, "CE"), []);
 });
 
 test("stock text of a dropdown row: the bracket's numbers, empty when none is known", () => {
@@ -181,7 +222,7 @@ test("stock text of a dropdown row: the bracket's numbers, empty when none is kn
   // Several groups, should a stage have them: each joined by "&", the groups by " / ".
   const count = (value) => ({id: "", name: null, count: value});
   assert.equal(stockText([[count(5), count(null)], [count(2), count(7)]]), "5&-- / 2&7");
-  assert.equal(stockText(stageDrops(withDrops, "CE-6")), "");
+  assert.equal(stockText(stageDrops(withDrops, "CE")), "");
   assert.equal(stockText([]), "");
 });
 
@@ -268,7 +309,7 @@ test("MAA's data wins over the stage table; a chip stage's group stays as it is"
   assert.equal(dropLine(withTable, "UR-9"), "UR-9: 扭转醇 (库存 12)");
   assert.equal(dropLine(withTable, "4-10"), "4-10: 全新装置 (库存 1234)"); // a main drop of MAA's resource
   assert.equal(dropLine(withTable, "PR-A-1"), "PR-A-1: 奶&盾芯片 (库存 5&--)");
-  assert.equal(dropLine(withTable, "CE-6"), "CE-6: 龙门币");
+  assert.equal(dropLine(withTable, "CE"), "CE: 龙门币");
   assert.equal(dropLine(withTable, "UR-4"), "UR-4: 搓玉效率0.69");
   for (const value of ["", "XX-2", "ZZ-9", "__proto__", "constructor", "toString"]) assert.equal(dropLine(withTable, value), null, value);
   assert.deepEqual(tableDrops(withTable, "UR-3"), [
@@ -286,7 +327,7 @@ test("row numbers: the line's bracket, or the stage table's counts joined like g
   assert.equal(dropStock(withTable, "UR-9"), "12");
   assert.equal(dropStock(withTable, "PR-A-1"), "5&--");
   assert.equal(dropStock(withTable, "PR-A-2"), "2&7");
-  assert.equal(dropStock(withTable, "CE-6"), "");
+  assert.equal(dropStock(withTable, "CE"), "");
   assert.equal(dropStock(withDrops, "UR-8"), "12");
 });
 
@@ -298,6 +339,6 @@ test("line parts: kept whole where a narrow screen wraps the line, joined they a
   assert.deepEqual(dropParts(withTable, "PR-A-1"), ["PR-A-1: Med&Def Chip (Inv: 5&--)"]);
   assert.deepEqual(dropParts(withTable, "UR-4"), ["UR-4: 搓玉效率0.69"]);
   assert.equal(dropParts(withTable, ""), null);
-  for (const value of ["UR-5", "UR-6", "UR-3", "UR-9", "JD-2", "JD-4", "PR-A-1", "CE-6", "4-10", "ZZ-9"]) assert.equal(dropLine(withTable, value), dropParts(withTable, value)?.join(" ") ?? null, value);
+  for (const value of ["UR-5", "UR-6", "UR-3", "UR-9", "JD-2", "JD-4", "PR-A-1", "CE", "4-10", "ZZ-9"]) assert.equal(dropLine(withTable, value), dropParts(withTable, value)?.join(" ") ?? null, value);
   initI18n(strings, "zh");
 });

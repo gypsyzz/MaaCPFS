@@ -135,10 +135,13 @@ pub enum FromWorker {
     Hello {
         token: String,
     },
-    /// Library and resources are loaded. `patch`: the number of our patch, 0 for MaaCore as MAA publishes it.
+    /// Library and resources are loaded. `patch`: the number of our patch, 0 for MaaCore as MAA publishes it;
+    /// `level`: what that patch can do (`Library::level`).
     Ready {
         core: String,
         patch: u32,
+        #[serde(default)]
+        level: u32,
     },
     Connected {
         uuid: String,

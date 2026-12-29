@@ -1,10 +1,10 @@
 # 库存合成 and 牛杂
 
-Written from the code as of 2026-12-28 (what has changed since the first version: `README.md`); K35 to K37 came with
+Written from the code as of 2026-12-29 (what has changed since the first version: `README.md`); K35 to K37 came with
 patch 4 of our library, and stand after K16 because they belong there; K38 to K40 (自定义材料) stand after K6 for the
-same reason. Code in
+same reason, and K41 after K34. Code in
 `crates/maacpfs/src/server/`: `stock.rs`; `niuza.rs`; `Depot` in `facts.rs`; `item_table` in `resource.rs`;
-`prepare_stock`, `start_niuza` and `niuza_listing` in `app.rs`. Also `needs_patch` and `for_patch` in
+`prepare_stock`, `start_niuza` and `niuza_listing` in `app.rs`. Also `needs_patch` and `for_level` in
 `crates/maacpfs/src/worker.rs`,
 the forms `catalog/tasks/StockCraft.json` and `catalog/minigames.json`, and the patch to MaaCore: `core-patch/files/`
 (`MaaCPFS.cpp`, `Stock.cpp`, `Craft.cpp`, `DualChip.cpp`, `Rooms.cpp`, `DepotLabels.cpp`) with
@@ -43,9 +43,9 @@ Words: **our library** is the patched MaaCore (the U sheet); the crafting of thi
   recipe is not its 芯片组 and 芯片助剂. A refused task ends the whole run before the device is touched (P27, R17).
   Each item goes with its kind, which says where the game lists and makes it: a gold, a purple or a lower 精英材料, a
   技巧概要, a dual chip, or none of these (an ingredient that nothing here makes). Only the first five can be wanted.
-  The kind of a lower 精英材料 is new with patch 4; for our library before it the worker gives such an item the kind of
-  the purple ones, which that library treats the same way, so it finds and crafts the item too.
-  (`stock_params`, `kind_of`, `read_stock`, `for_patch`)
+  The kind of a lower 精英材料 is new with patch 4, so with level 4 (U36); for our library before it the worker gives
+  such an item the kind of the purple ones, which that library treats the same way, so it finds and crafts the item
+  too. (`stock_params`, `kind_of`, `read_stock`, `for_level`)
 - **K38.** 自定义材料 **(chosen)**, which neither MAA nor maa-webui has: a box, and under it one line, 材料@数量. The
   entries of the line are separated by `;`; the full-width `；` and a line break count as well, and blanks do not
   matter. An entry is `item@number`: the name of an item in the language of the game's client, or the item's number,
@@ -165,9 +165,10 @@ Words: **our library** is the patched MaaCore (the U sheet); the crafting of thi
   material, 大匠之心, DIY·异铁, DIY·聚酸酯, DIY·酮凝集, 指尖的光 for 手性屈光体) is chosen only when first in the list,
   so the item can end while such an operator has full morale. **(chosen: left so, 2026-12-28)**
 - **K37.** With the box unticked, the page's bonus is never looked at and K15 alone decides. 双芯片 is not affected: it is
-  made in a factory. Our library before patch 4 does not know the box and would refuse the whole task for it: for such
-  a library the worker leaves the box out, 库存合成 crafts as without it, and the log has a warning that names the
-  library's patch and says to update MaaCore. (`for_patch`, `bonus_not_checked`)
+  made in a factory. Our library before level 4 (U36), which is before patch 4 for MAA v6.23.5, does not know the box
+  and would refuse the whole task for it: for such a library the worker leaves the box out, 库存合成 crafts as without
+  it, and the log has a warning that names the library's patch and says to update MaaCore. (`for_level`,
+  `bonus_not_checked`)
 - **K17.** After the workshop part, unless 停止 ended it and unless no item was below its target, the operator is taken
   out of the workshop (清空), whatever their morale, so that the next 基建换班 can send them to a dormitory. Three tries; when
   it does not work, a warning says so and nothing else changes. (`vacate_workshop`)
@@ -234,9 +235,10 @@ Words: **our library** is the patched MaaCore (the U sheet); the crafting of thi
 ## 牛杂: the entries
 
 - **K28.** An entry is one thing that MaaCore does from a place in the game that the player has opened; starting it
-  starts no device (D3). 牛杂 lists three groups: 当期活动, from MAA's activity list (K29); 常驻功能 (活动商店, 绿票商店, 黄票商店, 生息演算商店,
-  自动提升潜能, 缺口材料合成, 刷傀影维多利亚皇冠) and 常驻活动 (隐秘战线), which come with the program. 自动战斗 lists entries of the same kind: 作业, and
-  under 玩法 自动肉鸽, 生息演算 and 卫戍协议 (K33). 识别 on 牛杂 and 作业 are on the B sheet.
+  starts no device (D3). 牛杂 lists three groups: 当期活动, from MAA's activity list (K29); 常驻功能 (活动商店, 绿票商店, 黄票商店, 红票商店,
+  生息演算商店, 自动提升潜能, 缺口材料合成, 刷傀影维多利亚皇冠) and 常驻活动 (隐秘战线), which come with the program. 自动战斗 lists entries of the
+  same kind: 作业, and under 玩法 自动肉鸽, 生息演算 and 卫戍协议 (K33). 识别 on 牛杂 and 作业 are on the B sheet. MAA's
+  tutorial levels (牛币) are not here. **(chosen)**
 - **K29.** 当期活动 holds the entries that MAA's activity list has for the game's client (B服 uses 官服's) and that are open
   now: after their start and before their expiry. An entry without an expiry never shows. An entry that the program
   knows too keeps the program's texts and options and is listed here, once, with its expiry. One that the program does
@@ -244,15 +246,16 @@ Words: **our library** is the patched MaaCore (the U sheet); the crafting of thi
 - **K30.** The activity list is the one of P15, shared by all users: asked for when the page opens and at every start of
   an entry, and fetched anew when the copy is older than 6 hours. 刷新活动列表 fetches it at once. The page says where the
   list came from (刚刚获取, 缓存 or 无) and why a fetch failed.
-- **K31.** An entry of 牛杂 is marked as not usable, with the reason, when the task it starts is not named in the task
-  files of the installed resource (the release's, the hot update's or the changed tasks'; a name of three parts also
-  counts without its first), or when nothing is installed. Also when the installed MaaCore is older than the version
-  that MAA's list asks for (最低需求), as a stage of such an event is not (P11.4); when either version cannot be read as
-  one, only the resource decides. (`annotate`)
+- **K31.** An entry of 牛杂 is marked as not usable, with the reason, when the task it starts (for 红票商店 a step of it, K41)
+  is not named in the task files of the installed resource (the release's, the hot update's or the changed tasks'; a
+  name of three parts also counts without its first), or when nothing is installed. Also when the installed MaaCore is
+  older than the version that MAA's list asks for (最低需求), as a stage of such an event is not (P11.4); when either
+  version cannot be read as one, only the resource decides. (`annotate`)
 - **K32.** A start is refused while the user has a run (R4), for an entry that is not listed any more (its expiry passed
   while the page stayed open) and for one that is not usable (R12). Otherwise the entry and its options are stored (S13)
-  and it runs as one task: without scripts (R30), without 完成后 (D12), without the time limit (D27). The entries that
-  spend something in the game (the four shops, 自动提升潜能, 缺口材料合成) start like the others: nothing asks first.
+  and it runs as one task, 黄票商店 as one or two (K41): without scripts (R30), without 完成后 (D12), without the time
+  limit (D27). The entries that spend something in the game (the five shops, 自动提升潜能, 缺口材料合成) start like the
+  others: nothing asks first.
   (`start_niuza`)
 - **K33.** 自动肉鸽, 生息演算 and 卫戍协议 share their settings with the list. While the list holds a task of that type, the entry
   shows and changes the first such task, and starting the entry is 单次运行 of that task (R2, R3), whatever its tick and its
@@ -260,5 +263,15 @@ Words: **our library** is the patched MaaCore (the U sheet); the crafting of thi
   none stored, with the form's defaults.
 - **K34.** The options of the other entries. 活动商店 does not buy the ticked items, named in the language of the game's
   client, nor those typed under 其他自定义商品 (separated by `;`). 自动提升潜能 has 中坚信物不足时使用普通信物. 隐秘战线 has 结局 (A unless chosen) and
-  优先系列事件. 缺口材料合成 has 合成数量 (K25). The others have none. An option that is not set counts as its form's default.
-  (`build_task`)
+  优先系列事件. 缺口材料合成 has 合成数量 (K25). 黄票商店 has its two boxes (K41). The others have none. An option that is not set
+  counts as its form's default. (`build_task`)
+- **K41.** 黄票商店 has two boxes, as in MAA's GUI since v6.24.0-beta.1: 寻访凭证, on unless unticked, and 模组数据块, off
+  unless ticked. Each ticked one is a task of its own for MaaCore, a `Custom` task with one of MAA's steps, and they
+  run one after the other: `YellowTicket@Store@Begin` for the 寻访凭证 first, then `YellowTicketModuleDataBlock@Store@Begin`
+  for the 模组数据块. A start with neither ticked is refused. One with 模组数据块 ticked is refused when the installed
+  resource does not have MAA's steps for it (`YellowTicketModuleDataBlock@Store@ChooseTicketType`): an older resource
+  would make a step of that name from the shops' common `Store@Begin`, without knowing what to buy. MAA's GUI hands
+  both steps to one `Custom` task with its field `sequential`; that field is not used here, since two tasks one after
+  the other do the same. **(chosen)** 红票商店 buys 模组数据块 only and has no options. It is usable only when the
+  installed resource has MAA's steps for it (`Monthly@RedTicket@Store@ChooseTicketType`, K31).
+  (`build_tasks`, `YELLOW_BLOCKS`, `annotate`)

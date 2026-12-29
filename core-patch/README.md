@@ -2,14 +2,14 @@
 
 MaaCrossPlatform's crafting functions (合成数量 and 库存合成, with 双芯片) and its look before a task are code inside MaaCore.
 This folder holds that code and the few lines it changes in MAA's own files, to be put on each MAA release and built with
-MAA's own build setup. The design is in `docs/SPEC.md`, section 9; what each published patch number brought is in
-`docs/maa-patches.md`.
+MAA's own build setup. The design is in `docs/SPEC.md`, section 9; what each published patch number brought, and the
+level, are in `docs/maa-patches.md`.
 
 | Part | Content |
 |---|---|
 | `files/` | our C++ files, copied to `src/MaaCore/Task/MaaCPFS/` of MAA's source |
 | `patches/maacore.patch` | 49 added lines in `CustomTask.cpp`, `InfrastAbstractTask.cpp` and `DepotImageAnalyzer` |
-| `base` | the MAA release the patch was last written against |
+| `base` | the MAA release the patch was last written against; it may be one of MAA's pre-releases |
 | `apply.sh` | puts both on an MAA source folder |
 | `may-publish.sh` | whether a library with this patch number may be published |
 
@@ -20,6 +20,15 @@ that is published, and set it back to 1 when `base` moves to another MAA release
 that release is published: the updater takes the highest number of a release, so a library published for it with the old
 number would hide the ones numbered from 1. `may-publish.sh`, which `core.yml` runs before it builds anything to publish,
 refuses that, and a number lower than one already published.
+
+The library also exports `AsstMaaCPFSLevel()`, what it can do: `FeatureLevel` in `files/MaaCPFS.h`, a number that only
+grows and is never set back, also not when `base` moves. Raise it with every change that the program has to know
+about: the program asks it before it uses something that not every library of ours has. The libraries for MAA v6.23.5
+had no such function, and for them the level is their patch number, 1 to 5; patch 1 for v6.24.0-beta.1, the first
+with the function, has 5.
+
+`base` is also the MaaCore the program installs while MAA's stable release is older than it, as it is when `base` is
+one of MAA's pre-releases; the program follows no later pre-release by itself (`docs/logic/updates.md`, U4).
 
 ## Building it on Linux (x86-64)
 

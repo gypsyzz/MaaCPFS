@@ -24,10 +24,40 @@ export function visibleStages(doc, hide) {
   return entriesOf(doc).filter((entry) => !entry.hidden && (!hide || (entry.open && entry.usable !== false)));
 }
 
-// A permanent stage with the same two letters, so "CE-5" follows CE-6's open days; null when there is none.
-function sameSeries(entries, value) {
-  const prefix = value.slice(0, value.indexOf("-") + 1);
-  return entries.find((entry) => entry.kind === "permanent" && EVENT_CODE_RE.test(entry.value) && entry.value.startsWith(prefix)) || null;
+// The kinds of resource stages with their highest stage (the server's RESOURCE_KINDS): MaaCore takes the kind alone
+// ("CE": the highest stage that is open and can be auto-deployed) or a full code ("CE-5").
+const RESOURCE_KINDS = {CE: 6, LS: 6, CA: 5, AP: 5, SK: 5};
+
+// "CE" for "CE" itself and for "CE-1" to "CE-6", whatever the case of the letters; null for anything else.
+export function resourceKind(value) {
+  const found = /^([A-Za-z]{2})(?:-([1-9]\d?))?$/.exec(value);
+  if (!found) return null;
+  const kind = found[1].toUpperCase();
+  if (!own(RESOURCE_KINDS, kind)) return null;
+  return found[2] === undefined || Number(found[2]) <= RESOURCE_KINDS[kind] ? kind : null;
+}
+
+// The entry that decides for `value`, as the server's entry_of has it: its own; for a resource stage with a number
+// ("CE-5") the one of its kind ("CE"); for another code of two letters and a number a permanent stage with the same
+// letters ("OF-2" beside "OF-1"); and a stage of the same event, for a stage of it that the list does not name ("UR-3"
+// beside "UR-7", where MaaCore finds the stages its own way: doc.own_way) and for the event's "SSReopen-XX".
+function entryOf(doc, value) {
+  const entries = entriesOf(doc);
+  const exact = entries.find((item) => item.value === value);
+  if (exact) return exact;
+  const kind = resourceKind(value);
+  if (kind) return entries.find((item) => item.kind === "permanent" && item.value === kind) || null;
+  const rerun = /^SSReopen-(..)$/.exec(value);
+  const letters = EVENT_CODE_RE.test(value) ? value.slice(0, 2) : rerun ? rerun[1] : null;
+  if (!letters) return null;
+  const same = (item) => EVENT_CODE_RE.test(item.value) && item.value.slice(0, 2).toUpperCase() === letters.toUpperCase();
+  if (!rerun) {
+    const permanent = entries.find((item) => item.kind === "permanent" && same(item));
+    if (permanent) return permanent;
+    if (!doc.own_way) return null;
+  }
+  const ofEvent = entries.filter((item) => item.kind === "event" && same(item));
+  return ofEvent.find((item) => item.open && item.usable !== false) || ofEvent[0] || null;
 }
 
 // Why `value` will not work today, or null. A warning only; it never blocks saving or running.
@@ -35,13 +65,14 @@ function sameSeries(entries, value) {
 //   {kind: "not_started", start}            a stage of an event that has not started
 //   {kind: "unusable", reason, minimum}     an event stage the installed MAA cannot run (reason as in the response)
 //   {kind: "event_ended"}                   an event-like code that is not a stage of an open event
-// Empty values and other hand-typed stages ("4-10", "H10-1-Hard", "SSReopen-XX", Annihilation) get no note, and
+// Empty values and other hand-typed stages ("4-10", "H10-1-Hard", Annihilation) get no note, and
 // without activity data there is no "event_ended" note, since the open event is not known.
 export function stageNote(doc, value) {
   if (!doc || typeof value !== "string" || value === "") return null;
-  const entries = entriesOf(doc);
-  let entry = entries.find((item) => item.value === value) || null;
-  if (!entry && EVENT_CODE_RE.test(value)) entry = sameSeries(entries, value);
+  // A rerun MaaCore refuses (`no_rerun`: the event keeps a way to its stages of its own), listed or typed by hand.
+  const rerun = /^SSReopen-(..)$/.exec(value);
+  if (rerun && Array.isArray(doc.no_rerun) && doc.no_rerun.includes(rerun[1].toUpperCase())) return {kind: "unusable", reason: "not_in_resource", minimum: ""};
+  const entry = entryOf(doc, value);
   if (entry && entry.kind === "permanent") return entry.open ? null : {kind: "closed_today", days: entry.days || []};
   if (entry && entry.kind === "event") {
     if (entry.usable === false) return {kind: "unusable", reason: entry.reason, minimum: entry.minimum_required || ""};
@@ -99,21 +130,36 @@ export function stockText(groups) {
   return groups.map((group) => group.map((item) => (item.count === null ? "--" : String(item.count))).join("&")).join(" / ");
 }
 
+// 合成玉 per sanity of an event's stage, when MAA's data gives it (`orundum_efficiency`, since MAA v6.24.0-beta.1).
+function efficiencyOf(entry) {
+  return entry && typeof entry.orundum_efficiency === "string" && entry.orundum_efficiency ? entry.orundum_efficiency : null;
+}
+
+// What an event's stage says about itself: its 玉 per sanity as MAA's GUI words it ("0.7 合成玉/理智"), else MAA's text
+// for its drop ("每理智0.7玉", "代理1~8关").
+function eventText(entry) {
+  const efficiency = efficiencyOf(entry);
+  if (efficiency !== null) return t("stages.orundum_efficiency", {n: efficiency});
+  return entry && typeof entry.drop_text === "string" ? entry.drop_text : "";
+}
+
 // The stage table's items of `value` in the order of the line, and the event's text: `inside` when the text is about 玉
 // and an item is what 玉 is made from (JADE_SOURCES). Those items come first then, the text in the first one's bracket;
 // any other text goes at the end of the line.
 function tableLayout(doc, value) {
   const items = tableDrops(doc, value);
   const entry = items.length ? entriesOf(doc).find((item) => item.value === value) : null;
-  const text = entry && typeof entry.drop_text === "string" ? entry.drop_text : "";
-  const jade = text.includes("玉") ? items.filter((item) => JADE_SOURCES.includes(item.id)) : [];
+  const text = eventText(entry);
+  const jade = efficiencyOf(entry) !== null || text.includes("玉") ? items.filter((item) => JADE_SOURCES.includes(item.id)) : [];
   return jade.length ? {items: [...jade, ...items.filter((item) => !jade.includes(item))], text, inside: true} : {items, text, inside: false};
 }
 
 // The numbers at the end of a suggestion row: those of the line's bracket, or "540 / 2885" for the stage table's items
 // (in the line's order).
 export function dropStock(doc, value) {
-  const groups = stageDrops(doc, value);
+  // As the line under the field: not the drop item of a stage that is fought for 玉.
+  const entry = value ? entriesOf(doc).find((item) => item.value === value) : null;
+  const groups = efficiencyOf(entry) !== null ? [] : stageDrops(doc, value);
   return stockText(groups.length ? groups : tableLayout(doc, value).items.map((item) => [item]));
 }
 
@@ -132,10 +178,11 @@ function tableParts(items, note) {
 // with the separator that follows it, then the event's text unless it went into a bracket), else the line as one part.
 // dropLine joins them.
 export function dropParts(doc, value) {
-  const groups = stageDrops(doc, value);
   const entry = value ? entriesOf(doc).find((item) => item.value === value) : null;
+  // A stage MAA's data gives the 玉 per sanity of is fought for that, whatever else it names as its drop.
+  const groups = efficiencyOf(entry) !== null ? [] : stageDrops(doc, value);
   const tip = entry && entry.kind === "permanent" ? L(entry.tip) : "";
-  const text = entry && typeof entry.drop_text === "string" ? entry.drop_text : "";
+  const text = eventText(entry);
   if (!groups.length) {
     const table: {items: any[]; text?: string; inside?: boolean} = tip ? {items: []} : tableLayout(doc, value);
     if (table.items.length) {
@@ -158,7 +205,7 @@ export function dropParts(doc, value) {
 // chip packs, not all three tiers as in MAA's GUI (the user's choice, 2026-12-28). Without a drop item from MAA's data:
 // the stage table's items, each with its count, and the event stage's text, in the bracket of what 玉 is made from when
 // it is about 玉 ("UR-5: 固源岩 (库存 540，每理智0.7玉) / 糖 (库存 2885)"), else at the end ("XX-1: 糖 (库存 2885) · 代理");
-// else no number: the text ("UR-5: 每理智0.7玉") or the tip alone ("CE-6: 龙门币"). Null for 当前/上次 (empty) and for
+// else no number: the text ("UR-5: 每理智0.7玉") or the tip alone ("CE: 龙门币"). Null for 当前/上次 (empty) and for
 // stages nothing is known about.
 export function dropLine(doc, value) {
   const parts = dropParts(doc, value);

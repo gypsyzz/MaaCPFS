@@ -867,8 +867,9 @@ async fn start_niuza(app: &Arc<App>, profile: &Arc<Profile>, value: Option<&Valu
         return start_task(app, profile, Some(&shared["id"])).await;
     }
     let client_type = config["client_type"].as_str().unwrap_or("Official").to_owned();
-    let (mut task, count) = niuza::build_task(&entry, &options, &client_type, app.catalog)?;
     let installed = install::installed(&app.data).ok_or_else(install::not_installed)?;
+    let names = if entry["build"] == "yellow_tickets" { niuza::task_names(&installed.installation) } else { Default::default() };
+    let (mut tasks, count) = niuza::build_tasks(&entry, &options, &client_type, app.catalog, &names)?;
     if count > 0 && !installed.patched {
         return Err(ApiError::invalid(format!("合成数量 above 0 is not available: {}", stock_unavailable(&installed).unwrap_or_default()), "options.count"));
     }
@@ -877,12 +878,13 @@ async fn start_niuza(app: &Arc<App>, profile: &Arc<Profile>, value: Option<&Valu
     let config = saved.map(|change| change.new).unwrap_or(config);
     // Only `build: task` entries carry the params of a task type; the others are fixed Custom tasks.
     if entry["build"] == "task"
+        && let [task] = tasks.as_mut_slice()
         && let Some(fields) = app.catalog.tasks.get(&task.kind).and_then(|schema| schema["fields"].as_array())
     {
         task.params = render::sent_params(&task.params, fields);
     }
     let lines = if count > 0 { vec![(Level::Info, format!("number to craft: {count}, in batches read back from the page (MaaCPFS's crafting code)"))] } else { Vec::new() };
-    run::start(app, profile, &config, Start { kind: "niuza", label: value, tasks: vec![task], after: None, lines })
+    run::start(app, profile, &config, Start { kind: "niuza", label: value, tasks, after: None, lines })
 }
 
 async fn copilot_load(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>, bytes: Bytes) -> ApiResult<Response> {
@@ -1231,6 +1233,14 @@ async fn restart_elevated(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<St
     }
 }
 
+/// `POST /api/ocr-test` (设置 → 性能设置 → 测试 OCR 兼容性): MaaCore reads its test pictures with the GPU of the saved
+/// settings, in a process of its own; the answer is the report (`ocr::test`). At any time, as in MAA's GUI.
+async fn ocr_test(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
+    let profile = app.profile(&slug)?;
+    let config = profile.store.lock().await.config().clone();
+    Ok(axum::Json(super::ocr::test(&app, &config).await?).into_response())
+}
+
 async fn connection_test(State(app): State<Arc<App>>, UrlPath(slug): UrlPath<String>) -> ApiResult<Response> {
     let profile = app.profile(&slug)?;
     let config = profile.store.lock().await.config().clone();
@@ -1515,6 +1525,7 @@ pub fn router(app: Arc<App>) -> Router {
         .route("/{slug}/api/webui/log", get(webui_log))
         .route("/{slug}/api/about", get(about))
         .route("/{slug}/api/connection/test", post(connection_test))
+        .route("/{slug}/api/ocr-test", post(ocr_test))
         .route("/{slug}/api/emulators", get(emulators))
         .route("/{slug}/api/restart-elevated", post(restart_elevated))
         .route("/{slug}/api/screen-recording", post(screen_recording))

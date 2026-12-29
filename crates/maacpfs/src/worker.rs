@@ -210,8 +210,8 @@ fn work(plan: &Plan, shared: &Arc<Shared>, out: &Out) -> Result<i32, Failure> {
         return Ok(exit::STOPPED);
     }
     let library = load(plan)?;
-    let patch = library.patch();
-    out.send(FromWorker::Ready { core: library.version(), patch });
+    let (patch, level) = (library.patch(), library.level());
+    out.send(FromWorker::Ready { core: library.version(), patch, level });
     // A task of our crafting code goes to MaaCore only when it has our patch (9.2 of the spec).
     if library.patch() == 0
         && let Some(task) = plan.tasks.iter().find(|task| needs_patch(task))
@@ -232,7 +232,7 @@ fn work(plan: &Plan, shared: &Arc<Shared>, out: &Out) -> Result<i32, Failure> {
     shared.set_assistant(Some(Arc::clone(&assistant)));
 
     let append = |task: &Task| {
-        let task = &for_patch(task, patch);
+        let task = &for_level(task, level);
         let params = Value::Object(task.params.clone()).to_string();
         let name = if task.name.is_empty() { &task.kind } else { &task.name };
         let task_id = assistant.append_task(&task.kind, &params).map_err(|_| Failure { code: exit::NOT_LOADED, why: format!("MaaCore refused the task {name} with the params {params}") })?;
@@ -243,7 +243,7 @@ fn work(plan: &Plan, shared: &Arc<Shared>, out: &Out) -> Result<i32, Failure> {
     for task in &plan.tasks {
         // The look is a help, never a reason for a run not to start.
         if plan.looks
-            && patch >= CLEAR_SINCE
+            && level >= CLEAR_SINCE
             && plan.mode == Mode::Run
             && clears_before(task)
             && let Ok(look) = assistant.append_task("Custom", CLEAR_PARAMS)
@@ -327,14 +327,17 @@ fn needs_patch(task: &Task) -> bool {
     task.kind == "Custom" && task.params.contains_key("maacpfs")
 }
 
-/// The first number of our patch that knows `bonus_only` of 库存合成 (仅在有对应加成干员时加工).
+/// The numbers below are levels (`Library::level`): what a library of ours can do, counted on also when the patch
+/// number starts again at 1 for a new MAA release. For MAA v6.23.5 they are its patch numbers.
+///
+/// The first level that knows `bonus_only` of 库存合成 (仅在有对应加成干员时加工).
 pub const BONUS_ONLY_SINCE: u32 = 4;
 
-/// The first number of our patch that knows the kind `elite` of 库存合成's items (a 精英材料 below purple, which only
+/// The first level that knows the kind `elite` of 库存合成's items (a 精英材料 below purple, which only
 /// 自定义材料 asks for).
 pub const ELITE_KIND_SINCE: u32 = 4;
 
-/// The first number of our patch that has the look before a task (`maacpfs.clear`).
+/// The first level that has the look before a task (`maacpfs.clear`).
 pub const CLEAR_SINCE: u32 = 5;
 
 /// The look before a task, as a task of its own for MaaCore: our code in the library looks at the screen once and, on
@@ -361,15 +364,15 @@ fn clears_before(task: &Task) -> bool {
 /// so). One from before the kind `elite` refuses that name; it knows the items of the workshop's 精英材料 list as `gold`
 /// and `purple`, which it treats alike, so `elite` goes to it as `purple` and the item is found and crafted the same.
 /// Everything else goes as it is.
-fn for_patch(task: &Task, patch: u32) -> Task {
+fn for_level(task: &Task, level: u32) -> Task {
     let mut task = task.clone();
     if needs_patch(&task)
         && let Some(stock) = task.params.get_mut("maacpfs").and_then(|ours| ours.get_mut("stock")).and_then(Value::as_object_mut)
     {
-        if patch < BONUS_ONLY_SINCE {
+        if level < BONUS_ONLY_SINCE {
             stock.remove("bonus_only");
         }
-        if patch < ELITE_KIND_SINCE {
+        if level < ELITE_KIND_SINCE {
             for item in stock.get_mut("items").and_then(Value::as_object_mut).into_iter().flat_map(|items| items.values_mut()) {
                 if item["kind"] == "elite" {
                     item["kind"] = Value::from("purple");
@@ -479,16 +482,16 @@ mod tests {
         let stock = task("Custom", json!({"task_names": ["MiniGame@MaterialSynthesis@Begin"], "maacpfs": {"stock": {"items": {}, "wants": [], "bonus_only": true}}}));
         let without = json!({"items": {}, "wants": []});
         for patch in [1, 3] {
-            assert_eq!(for_patch(&stock, patch).params["maacpfs"]["stock"], without, "patch {patch}");
+            assert_eq!(for_level(&stock, patch).params["maacpfs"]["stock"], without, "patch {patch}");
         }
         for patch in [BONUS_ONLY_SINCE, 9] {
-            assert_eq!(for_patch(&stock, patch).params, stock.params, "patch {patch}");
+            assert_eq!(for_level(&stock, patch).params, stock.params, "patch {patch}");
         }
         // Nothing else is touched: 合成数量, and a task of MAA's own with a key of that name.
         let count = task("Custom", json!({"task_names": ["MiniGame@MaterialSynthesis@Begin"], "maacpfs": {"count": 5}}));
         let own = task("Fight", json!({"stage": "1-7", "bonus_only": true}));
         for other in [&count, &own] {
-            assert_eq!(for_patch(other, 3).params, other.params);
+            assert_eq!(for_level(other, 3).params, other.params);
         }
     }
 
@@ -499,12 +502,12 @@ mod tests {
         let items = |lower: &str| json!({"30013": {"kind": lower, "recipe": {"30012": 5}}, "30012": {"kind": "other"}, "30014": {"kind": "purple", "recipe": {"30013": 4}}, "3303": {"kind": "skill"}});
         let stock = task("Custom", json!({"task_names": ["MiniGame@MaterialSynthesis@Begin"], "maacpfs": {"stock": {"items": items("elite"), "wants": [{"id": "30013", "target": 5}]}}}));
         for patch in [1, 3] {
-            let sent = for_patch(&stock, patch);
+            let sent = for_level(&stock, patch);
             assert_eq!(sent.params["maacpfs"]["stock"]["items"], items("purple"), "patch {patch}");
             assert_eq!(sent.params["maacpfs"]["stock"]["wants"], stock.params["maacpfs"]["stock"]["wants"]);
         }
         for patch in [ELITE_KIND_SINCE, 9] {
-            assert_eq!(for_patch(&stock, patch).params, stock.params, "patch {patch}");
+            assert_eq!(for_level(&stock, patch).params, stock.params, "patch {patch}");
         }
     }
 

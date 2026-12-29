@@ -1,6 +1,6 @@
 # The page
 
-Written from the code as of 2026-12-28 (what has changed since the first version: `README.md`). Code in `web/src/`: `Saver`,
+Written from the code as of 2026-12-29 (what has changed since the first version: `README.md`). Code in `web/src/`: `Saver`,
 the list, the settings and the run's state in `state/store.svelte.ts`; `components/App.svelte`; `FarmView.svelte`,
 `NiuzaView.svelte` and `SettingsView.svelte` in `components/views/`; `components/ShotPanel.svelte` and
 `LogPanel.svelte`; `components/form/`; `components/selector/`; and in `lib/`: `rebase.ts`, `log.ts`, `logtext.ts`,
@@ -30,7 +30,8 @@ is the one connection on which the server sends a page the run's state, the line
   server's again. In 设置 every control is built anew from the server's settings, and the reason also stands at the
   control it names. (`save`, `showError`)
 - **W5.** Before the page starts something that reads what is saved, it sends what is not saved yet and starts only when
-  that worked: Link Start!, 单次运行, a start under 牛杂 or 自动战斗, 测试连接, 导入 and 以管理员身份重启. Each picture
+  that worked: Link Start!, 单次运行, a start under 牛杂 or 自动战斗, 测试连接, 测试 OCR 兼容性 (W43), 导入 and
+  以管理员身份重启. Each picture
   of the screenshot panel waits for the settings' save as well, and is then asked for whatever came of it.
 - **W6.** When the page is hidden or closed, what is not saved yet is sent at once. A save of more than about 60 KB may
   not outlive a page that is being closed. (`flushAll`)
@@ -82,14 +83,20 @@ is the one connection on which the server sends a page the run's state, the line
 
 - **W16.** A field of a form shows or hides by the values of other fields of the same form, looked at after every
   change. A hidden field keeps what is saved for it (P6). A field whose form says so is taken out of the task's saved
-  values while it is empty or at its usual value. A tick that asks first (每日免费单抽 and the like) is set only after a
-  confirmation, with 取消 as the safe answer. (`fieldVisible`, `writeField`, `askBefore`)
-- **W17.** 关卡指定 and 候选关卡 take any text. Their suggestions come from the server (P11); with
-  下拉框中隐藏当日不开放关卡 ticked, as it is at first, the ones that are not open now are left out. That tick is a
-  setting of the user, not of the task. Under a value that will not work today stands a note: not open on this game day,
-  with its days; an event that has not started, with its start; a stage that the installed MaaCore cannot run; an event
-  that is over. Without MAA's activity data there is no note for an event that is over. A note never stops a save or a
-  run. (`visibleStages`, `stageNote`)
+  values while it is empty or at its usual value. A tick that asks first (每日免费单抽, 每月兑换黄票商店 and the like) is set
+  only after a confirmation, with 取消 as the safe answer. (`fieldVisible`, `writeField`, `askBefore`)
+- **W17.** 关卡指定 and 候选关卡 take any text. Their suggestions come from the server (P11): the stages of the
+  program's list, with the five kinds of resource stages in place of their highest stages (P38), and the stages of the
+  events that have not ended. With 下拉框中隐藏当日不开放关卡 ticked, as it is at first, the ones that are not open now are
+  left out. That tick is a setting of the user, not of the task. Under a value that will not work today stands a note:
+  not open on this game day, with its days; an event that has not started, with its start; a stage that the installed
+  MaaCore cannot run; an event that is over. A value is judged by the same entry of the list as on the server (P11): a
+  resource stage with a number by its kind (CE-5 by CE), another code of two letters and a number by a stage of the
+  list with the same letters, a stage of an event that the list does not name by that event's stages where MaaCore
+  finds the stages its own way, and an `SSReopen-XX` by its event's stages; an `SSReopen-XX` that MaaCore refuses
+  (P38) is noted as one the installed MaaCore cannot run. An `SSReopen-XX` whose event is not listed gets no note, and without MAA's activity data there is no note for an event that is over. A note never stops a save
+  or a run. The line with a stage's drops and their stock, under the field, is B32 and B36. (`visibleStages`,
+  `stageNote`, `entryOf`)
 - **W18.** Suggestions and notes are asked from the server again when a stage field gets the focus and the last answer
   is more than 5 minutes old; and at once when 客户端类型 was saved, the depot's numbers changed, the stage table
   arrived or the stream came back. A form that stays open over 04:00 without any of that shows the marks of the day
@@ -100,6 +107,21 @@ is the one connection on which the server sends a page the run's state, the line
   and the rows of ARPS for that config. Offered are ADB and Waydroid on Linux, ADB and the Windows client on Windows,
   PlayCover and ADB on a Mac, and the configs and ways of that system. A saved choice that is not among them stays
   offered. 触控模式 is hidden while MuMu's own touch is in effect (P32). (`presetChoices`, `connectionConfigs`)
+- **W42.** 触控模式 offers ADB Input, Minitouch and MaaTouch (MaaFwAdb is gone, P32). The page shows MAA's warnings as
+  its GUI does since v6.24.0-beta.1: choosing ADB Input, that it is not recommended; choosing MaaTouch while the
+  连接配置 is 雷电模拟器 (LDPlayer), that swipes there take far longer than set. The choice stays as made. Choosing
+  雷电模拟器 in the list of 连接配置 while MaaTouch is set shows that warning and asks whether to switch to Minitouch:
+  是 switches, any other answer leaves MaaTouch. (`touchWarningKey`, `asksToLeaveMaaTouch`, `touchChosen`,
+  `configChosen`)
+- **W43.** 测试 OCR 兼容性 under 设置 → 性能设置 sends what is not saved first (W5), then has the server test with the
+  saved settings (R43) and waits for its answer; meanwhile 正在测试 OCR 兼容性… shows and the button is off on this page.
+  It is not off during a run. The answer is one line (R44), and after a failed test MAA's advice: with the CPU, to check
+  that the program's files and resources are whole; with a GPU, to choose another 推理后端, update the driver or untick
+  使用 GPU 加速推理. 查看详情 has the backend asked for and the one used, why MaaCore fell back, what the process said, and
+  each picture with what stands in it and what was read; for a MaaCore from before the test there is nothing to show.
+  The answer stands only while 使用 GPU 加速推理, 推理后端 and 客户端类型 are as they were tested, and it is not kept: a
+  page loaded again shows none. A refusal (another test, an update, no MaaCore) shows as its reason. (`testOcr`,
+  `verdictLine`, `suggestionKey`, `detailFacts`)
 - **W20.** 设置 → 容器 is there on Linux only, and only when a container is in effect or Docker is there to choose one.
   **(chosen)** 启动设置 is there on Windows, and on a Mac for an emulator. 运行前启动容器 is greyed without a chosen
   container, ADB 连接失败时尝试启动模拟器 without the emulator's program. Under 完成后, 退出 容器 / 模拟器 is offered

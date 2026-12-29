@@ -12,7 +12,8 @@ use super::{
 };
 
 pub const CONFIG_VERSION: i64 = 1;
-pub const QUEUE_VERSION: i64 = 1;
+/// 2: the resource stages go by their kind (`stages_by_kind`).
+pub const QUEUE_VERSION: i64 = 2;
 pub const TIMER_COUNT: usize = 8;
 
 /// MaaCore's task types the list may hold (maa-webui's `constants.TASK_TYPES`).
@@ -21,7 +22,7 @@ pub const TASK_TYPES: &[&str] = &["StartUp", "CloseDown", "Fight", "Recruit", "I
 pub const OWN_TASK_TYPES: &[&str] = &["StockCraft"];
 /// `PC`: the game's own Windows client, by its window; `PlayCover`: the iOS game on a Mac (SPEC 5.1).
 pub const CONNECTION_PRESETS: &[&str] = &["ADB", "Waydroid", "PC", "PlayCover"];
-pub const TOUCH_MODES: &[&str] = &["ADB", "MiniTouch", "MaaTouch", "MaaFwAdb"];
+pub const TOUCH_MODES: &[&str] = &["ADB", "MiniTouch", "MaaTouch"];
 pub const CLIENT_TYPES: &[&str] = &["Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR"];
 pub const POST_ACTIONS: &[&str] = &["none", "back_home", "exit_game", "exit_container"];
 /// 推理后端: MaaCore's choice, or one by name (`GpuDeviceSelector.h`).
@@ -53,14 +54,15 @@ const SECTIONS: &[(&str, &[&str])] = &[
     ("window", &["screencap", "mouse", "keyboard", "mute", "start", "program", "args", "wait_seconds"]),
     ("playcover", &["screencap"]),
     ("arps", &["power_on", "keep_on", "exit"]),
-    ("run", &["script_before", "script_after", "script_on_battle", "script_on_stop", "limit", "limit_minutes", "limit_post_action", "keep_awake", "keep_screen_on"]),
+    ("run", &["script_before", "script_before_on", "script_after", "script_after_on", "script_on_battle", "script_on_stop", "limit", "limit_minutes", "limit_post_action", "keep_awake", "keep_screen_on"]),
     ("recruit_calc", &["select", "set_time", "time_3", "time_4", "show_potential"]),
     ("ui", &["lang", "theme", "hide_closed_stages", "shot_interval"]),
 ];
 /// Keys older versions stored: dropped on load instead of failing validation; the API still rejects them.
 const LEGACY_KEYS: &[(&str, &[&str])] = &[("static_options", &["cpu_ocr"]), ("niuza", &["startup_first"]), ("container", &["stop", "stop_delay_minutes"])];
-/// Values older versions offered (macOS only): the default instead, on load.
-const LEGACY_VALUES: &[(&str, &str, &[&str])] = &[("connection", "preset", &["MuMuPro"]), ("instance_options", "touch_mode", &["MacPlayTools"])];
+/// Values older versions offered: the default instead, on load. `MuMuPro` and `MacPlayTools` were macOS only. `MaaFwAdb`
+/// is gone from MAA since v6.24.0-beta.1; MaaCore itself takes MaaTouch for it, which is the default here.
+const LEGACY_VALUES: &[(&str, &str, &[&str])] = &[("connection", "preset", &["MuMuPro"]), ("instance_options", "touch_mode", &["MacPlayTools", "MaaFwAdb"])];
 
 /// Settings that name programs, their arguments or folders programs are loaded from: only this machine may change them
 /// (SPEC 4.3: commands and paths are never settable from the remote page).
@@ -107,7 +109,9 @@ pub fn default_config() -> Value {
         // 设置 → 运行: the scripts around a run, its time limit, no sleep during it (a Mac was always kept awake).
         "run": {
             "script_before": "",
+            "script_before_on": false,
             "script_after": "",
+            "script_after_on": false,
             "script_on_battle": false,
             "script_on_stop": false,
             "limit": false,
@@ -246,7 +250,7 @@ pub fn validate_config(config: &Value) -> ApiResult<()> {
     for key in ["script_before", "script_after"] {
         doc::string(&run[key], &format!("run.{key}"))?;
     }
-    for key in ["script_on_battle", "script_on_stop", "limit", "limit_post_action", "keep_awake", "keep_screen_on"] {
+    for key in ["script_before_on", "script_after_on", "script_on_battle", "script_on_stop", "limit", "limit_post_action", "keep_awake", "keep_screen_on"] {
         doc::boolean(&run[key], &format!("run.{key}"))?;
     }
     if !in_range(&run["limit_minutes"], RUN_LIMIT_MINUTES) {
@@ -307,6 +311,17 @@ pub fn fill_config(raw: &Value) -> Value {
     let old = [json!({"screencap": 16, "mouse": 256, "keyboard": 2}), json!({"screencap": 32, "mouse": 1024, "keyboard": 2})];
     if filled.get("window").is_some_and(|window| old.contains(window)) && raw["connection"]["preset"] != "PC" {
         filled.remove("window");
+    }
+    // A script used to run whenever its line was filled in. Each has a switch of its own now (MAA v6.24.0-beta.1): a
+    // config from before gets it switched on for a line that is filled in, so that what ran goes on running.
+    if let Some(Value::Object(run)) = filled.get_mut("run") {
+        for key in ["script_before", "script_after"] {
+            let on = format!("{key}_on");
+            if !run.contains_key(&on) {
+                let filled_in = run.get(key).and_then(Value::as_str).is_some_and(|line| !line.trim().is_empty());
+                run.insert(on, json!(filled_in));
+            }
+        }
     }
     let defaults = default_config();
     for (key, default) in defaults.as_object().into_iter().flatten() {
@@ -557,9 +572,14 @@ impl Store {
             let _ = doc::write_json(&config_path, &config);
         }
         let mut store = Self { config_path, queue_path, config, tasks: Vec::new(), list_set_aside: false };
+        let mut older = false;
         let raw_tasks = match doc::read_json(&store.queue_path) {
             Ok(document) => match doc::object(&document, "", Some(&["version", "tasks"]), &["tasks"]).and_then(|map| validate_tasks(&map["tasks"], "tasks").map(|tasks| (tasks, map["tasks"].clone()))) {
-                Ok((tasks, raw)) => {
+                Ok((mut tasks, raw)) => {
+                    older = doc::whole(&document["version"]).is_none_or(|version| version < QUEUE_VERSION);
+                    if older {
+                        stages_by_kind(&mut tasks);
+                    }
                     store.tasks = tasks;
                     Some(raw)
                 }
@@ -579,7 +599,8 @@ impl Store {
         if raw_tasks.is_none() {
             store.tasks = seed_tasks(defaults);
         }
-        if raw_tasks.as_ref() != Some(&Value::Array(store.tasks.clone())) {
+        // Also with nothing to change: the version says that what is typed from now on is meant as it reads.
+        if older || raw_tasks.as_ref() != Some(&Value::Array(store.tasks.clone())) {
             let _ = doc::write_json(&store.queue_path, &store.queue_file());
         }
         (store, warnings)
@@ -689,6 +710,24 @@ impl Store {
     }
 }
 
+/// A list from before version 2 names a resource stage as the stage list offered it then, by its highest stage
+/// (`CE-6`), which MaaCore took for "the highest I can auto-deploy". Since MAA v6.24.0-beta.1 that is the kind alone
+/// (`CE`), and `CE-6` is that one stage and nothing else: the five names become their kinds, once, as MAA's GUI moves
+/// its own settings (`ResourceStageMigrationConverter`). 关卡指定 and 候选关卡 of every 理智作战.
+fn stages_by_kind(tasks: &mut [Value]) {
+    const BEFORE: [(&str, &str); 5] = [("CE-6", "CE"), ("LS-6", "LS"), ("CA-5", "CA"), ("AP-5", "AP"), ("SK-5", "SK")];
+    let moved = |stage: &mut Value| {
+        if let Some((_, kind)) = BEFORE.iter().find(|(before, _)| stage.as_str() == Some(before)) {
+            *stage = json!(kind);
+        }
+    };
+    for task in tasks.iter_mut().filter(|task| task["type"] == "Fight") {
+        let Some(params) = task["params"].as_object_mut() else { continue };
+        params.get_mut("stage").map(moved);
+        params.get_mut("candidate_stages").and_then(Value::as_array_mut).into_iter().flatten().for_each(moved);
+    }
+}
+
 fn seed_tasks(defaults: &dyn Fn(&str) -> Value) -> Vec<Value> {
     let tasks: Vec<Value> = DEFAULT_QUEUE.iter().map(|(kind, enabled)| json!({"type": kind, "name": "", "enabled": enabled, "params": defaults(kind)})).collect();
     validate_tasks(&Value::Array(tasks), "tasks").unwrap_or_default()
@@ -724,6 +763,24 @@ mod tests {
         old["connection"]["preset"] = json!("ADB");
         old["window"]["keyboard"] = json!(4);
         assert_eq!(modes(&fill_config(&old)["window"]), modes(&old["window"]), "not those defaults");
+    }
+
+    /// A config from before the scripts had switches: a line that is filled in keeps running.
+    #[test]
+    fn a_script_of_an_older_config_stays_switched_on() {
+        let mut old = default_config();
+        let run = old["run"].as_object_mut().unwrap();
+        run.remove("script_before_on");
+        run.remove("script_after_on");
+        run.insert("script_before".into(), json!("/home/user/1.sh"));
+        run.insert("script_after".into(), json!("  "));
+        let filled = fill_config(&old);
+        assert_eq!((filled["run"]["script_before_on"].clone(), filled["run"]["script_after_on"].clone()), (json!(true), json!(false)));
+        assert!(validate_config(&filled).is_ok());
+        // Switched off by the user since: it stays off.
+        old["run"]["script_before_on"] = json!(false);
+        assert_eq!(fill_config(&old)["run"]["script_before_on"], false);
+        assert_eq!(default_config()["run"]["script_before_on"], false);
     }
 
     #[test]
@@ -849,6 +906,34 @@ mod tests {
         let (again, _) = Store::load(folder.path(), &no_defaults);
         assert_eq!(again.tasks(), store.tasks());
         assert_eq!(again.config(), store.config());
+    }
+
+    /// A list from before version 2: the five names the stage list offered become their kinds, once.
+    #[test]
+    fn a_list_from_before_the_kinds_of_resource_stages() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("queue.json");
+        let tasks = json!([
+            {"id": "a", "type": "Fight", "name": "", "enabled": true, "weekdays": [1, 2, 3, 4, 5, 6, 7], "params": {"stage": "CE-6", "candidate_stages": ["AP-5", "CE-5", "1-7", "LS-6", "ca-5"]}},
+            {"id": "b", "type": "Fight", "name": "", "enabled": true, "weekdays": [1, 2, 3, 4, 5, 6, 7], "params": {"stage": "SK-5"}},
+            {"id": "c", "type": "Custom", "name": "", "enabled": true, "weekdays": [1, 2, 3, 4, 5, 6, 7], "params": {"stage": "CE-6"}},
+        ]);
+        std::fs::write(&file, json!({"version": 1, "tasks": tasks}).to_string()).unwrap();
+        let (store, warnings) = Store::load(folder.path(), &no_defaults);
+        assert!(warnings.is_empty(), "{warnings:?}");
+        assert_eq!(store.tasks()[0]["params"], json!({"stage": "CE", "candidate_stages": ["AP", "CE-5", "1-7", "LS", "ca-5"]}));
+        assert_eq!((store.tasks()[1]["params"]["stage"].clone(), store.tasks()[2]["params"]["stage"].clone()), (json!("SK"), json!("CE-6")), "only 理智作战");
+        let written = doc::read_json(&file).unwrap();
+        assert_eq!((written["version"].clone(), written["tasks"][0]["params"]["stage"].clone()), (json!(2), json!("CE")));
+
+        // From then on a name is meant as it reads: CE-6 is that stage.
+        std::fs::write(&file, json!({"version": 2, "tasks": tasks}).to_string()).unwrap();
+        let (store, _) = Store::load(folder.path(), &no_defaults);
+        assert_eq!(store.tasks()[0]["params"]["stage"], "CE-6");
+        // A list without such a stage takes the version too.
+        std::fs::write(&file, json!({"tasks": [tasks[2].clone()]}).to_string()).unwrap();
+        let _ = Store::load(folder.path(), &no_defaults);
+        assert_eq!(doc::read_json(&file).unwrap()["version"], 2);
     }
 
     #[test]

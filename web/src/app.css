@@ -2467,6 +2467,18 @@ p.field-drops .drop-part {
   width: 100px;
 }
 
+/* 开始前脚本 and 结束后脚本: the switch of the script before its line. */
+.script-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.script-line .input {
+  flex: 1;
+  min-width: 0;
+}
+
 /* The PC client without administrator rights: what is missing, and the button that asks for it. */
 .admin-note {
   display: flex;
@@ -2540,6 +2552,31 @@ p.field-drops .drop-part {
   font-size: 12px;
   color: var(--text-2);
   overflow-wrap: anywhere;
+}
+
+/* 测试 OCR 兼容性: the button with its help and result; under 查看详情 the backends and one row per picture. */
+.ocr-test {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ocr-details > summary {
+  cursor: pointer;
+}
+
+.ocr-details > .version-list,
+.ocr-cases {
+  margin-top: 8px;
+}
+
+.ocr-message {
+  margin: 8px 0 0;
+  white-space: pre-wrap;
+}
+
+.ocr-cases > li > p {
+  margin: 0 0 2px 24px;
 }
 
 .timer-grid {

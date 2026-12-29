@@ -7,16 +7,17 @@
   // config is taken (a `reload`), never while the reader types.
   import {onMount, tick, untrack} from "svelte";
   import {errorText, get, post} from "../../lib/api";
-  import {PLAYCOVER_SCREENCAPS, WINDOW_METHODS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, emulatorPatch, extrasKind, gpuBackends, hasContainerSection, hasStartupSection, onThisMachine, presetChoices, presetHelpKey, recordingNoteKey, touchModes} from "../../lib/device";
+  import {PLAYCOVER_SCREENCAPS, WINDOW_METHODS, addressPlaceholderKey, adminNoteKey, configOption, connectionConfigs, emulatorPatch, extrasKind, TOUCH_MODES, asksToLeaveMaaTouch, gpuBackends, hasContainerSection, hasStartupSection, onThisMachine, presetChoices, presetHelpKey, recordingNoteKey, touchWarningKey} from "../../lib/device";
   import {SHOT_SECONDS} from "../../lib/shot";
   import {formatTime, lang, setLang, t} from "../../lib/i18n.svelte";
   import {chinese} from "../../lib/logtext";
   import {nextId} from "../../lib/ids";
+  import {caseRow, detailFacts, detailMessage, suggestionKey, verdictLine, type OcrReport} from "../../lib/ocrtest";
   import {zonedTime, type LogStore} from "../../lib/log";
   import {getPath} from "../../lib/paths";
   import {configPatch} from "../../lib/schema";
   import {blockedText, hasMaaCli, linkUrl, maaUpdateTargets, noteBlocks, runsActive, stepList, topNotice, updateOutcome, whenParts} from "../../lib/webui";
-  import {confirmDialog} from "../dialogs";
+  import {confirmDialog, openDialog} from "../dialogs";
   import {about, catalog, config, runState} from "../../state/store.svelte";
   import {toast} from "../../state/ui.svelte";
   import AdminNote from "../AdminNote.svelte";
@@ -50,6 +51,20 @@
   const value = (path: string) => getPath(snapshot, path);
   // The setting as it is now, unsaved edits included: for what a control shows or allows by another one.
   const live = (path: string) => (void config.gen, getPath(config.doc, path));
+
+  // MAA's warnings about the touch modes (its GUI since v6.24.0-beta.1).
+  function touchChosen(mode: string) {
+    const key = touchWarningKey(mode, configName);
+    if (key) void openDialog({titleKey: "dialog.warning", message: t(key)});
+  }
+
+  async function configChosen(next: string) {
+    const before = configName;
+    configName = next;
+    if (!asksToLeaveMaaTouch(before, next, live("instance_options.touch_mode"))) return;
+    const message = `${t("settings.connection.touch_ld_warning")}\n\n${t("settings.connection.touch_ld_switch")}`;
+    if (await confirmDialog({titleKey: "dialog.warning", message, okKey: "form.yes"})) set("instance_options.touch_mode", "MiniTouch");
+  }
 
   let content: HTMLDivElement;
   let currentSection = $state("");
@@ -208,6 +223,35 @@
       set("static_options.gpu_ocr", number);
     } else {
       gpuInvalid = true;
+    }
+  }
+
+  // 测试 OCR 兼容性 (MAA's GUI since v6.24.0-beta.1): the server tests with the saved settings, so edits are saved first.
+  // A result stands only for the settings it was made with, as in MAA.
+  let ocrReport: OcrReport | null = $state.raw(null);
+  let ocrError = $state("");
+  let ocrTesting = $state(false);
+  let ocrTestedFor = $state("");
+  const ocrSettings = $derived(JSON.stringify([live("static_options.gpu_ocr"), live("static_options.gpu_backend"), live("client_type")]));
+  // What the page shows of it, in the current language; 查看详情 has nothing for a MaaCore from before the test.
+  const ocrView = $derived.by(() => {
+    lang();
+    if (!ocrReport || ocrTestedFor !== ocrSettings) return null;
+    return {line: verdictLine(ocrReport, t), suggestion: suggestionKey(ocrReport), details: ocrReport.verdict !== "not_available", facts: detailFacts(ocrReport, t), message: detailMessage(ocrReport), rows: ocrReport.cases.map((item) => caseRow(item, t))};
+  });
+
+  async function testOcr() {
+    ocrTesting = true;
+    ocrReport = null;
+    ocrError = "";
+    try {
+      if (!(await config.flush())) return;
+      ocrTestedFor = ocrSettings;
+      ocrReport = await post("/api/ocr-test", {});
+    } catch (error) {
+      ocrError = errorText(error);
+    } finally {
+      ocrTesting = false;
     }
   }
 
@@ -735,7 +779,7 @@
             {#snippet children(id)}{@render text("connection.adb_path", id, undefined, !owner)}{/snippet}
           </Row>
           <Row path="connection.config" labelKey="settings.connection.config" helpKey="settings.connection.config_help" error={errors["connection.config"]}>
-            {#snippet children(id)}{@render select("connection.config", [{value: "", key: "settings.connection.config_auto"}, ...connectionConfigs(runState.system, configName).map(configOption)], id, (next) => (configName = next))}{/snippet}
+            {#snippet children(id)}{@render select("connection.config", [{value: "", key: "settings.connection.config_auto"}, ...connectionConfigs(runState.system, configName).map(configOption)], id, configChosen)}{/snippet}
           </Row>
           {#if configName === "ARPS"}
             <!-- A real phone: its screen before, during and after a run. -->
@@ -772,7 +816,7 @@
           {/if}
           {#if !mumuTouch}
             <Row path="instance_options.touch_mode" labelKey="settings.connection.touch_mode" error={errors["instance_options.touch_mode"]}>
-              {#snippet children(id)}{@render select("instance_options.touch_mode", touchModes(configName, String(live("instance_options.touch_mode"))).map((option) => ({value: option, key: `touch_mode.${option}`})), id)}{/snippet}
+              {#snippet children(id)}{@render select("instance_options.touch_mode", TOUCH_MODES.map((option) => ({value: option, key: `touch_mode.${option}`})), id, touchChosen)}{/snippet}
             </Row>
           {/if}
           {@render box("connection.adb_restart")}
@@ -857,7 +901,12 @@
           <!-- Programs, so only on this computer (SPEC 4.3). -->
           {#each ["script_before", "script_after"] as key}
             <Row path={`run.${key}`} labelKey={`settings.run.${key}`} helpKey={!owner ? LOCAL_ONLY : key === "script_after" ? "settings.run.script_help" : undefined} error={errors[`run.${key}`]}>
-              {#snippet children(id)}{@render text(`run.${key}`, id, `settings.run.${key}_placeholder${runState.system === "windows" ? ".windows" : ""}`, !owner)}{/snippet}
+              {#snippet children(id)}
+                <span class="script-line">
+                  <input type="checkbox" checked={value(`run.${key}_on`) === true} aria-label={t("settings.run.script_on", {name: t(`settings.run.${key}`)})} title={t("settings.run.script_on", {name: t(`settings.run.${key}`)})} data-config-path={`run.${key}_on`} onchange={(event) => set(`run.${key}_on`, event.currentTarget.checked)} />
+                  {@render text(`run.${key}`, id, `settings.run.${key}_placeholder${runState.system === "windows" ? ".windows" : ""}`, !owner)}
+                </span>
+              {/snippet}
             </Row>
           {/each}
           {@render box("run.script_on_battle")}
@@ -924,6 +973,39 @@
               {#snippet children(id)}{@render select("static_options.gpu_backend", gpuBackends(runState.system, String(live("static_options.gpu_backend"))).map((option) => ({value: option, key: `settings.performance.gpu_backend.${option}`})), id)}{/snippet}
             </Row>
           {/if}
+          <div class="ocr-test">
+            <div class="section-actions">
+              <button type="button" class="btn" disabled={ocrTesting} onclick={testOcr}><Icon name="check" size={14} /><span>{t("settings.performance.ocr_test.button")}</span></button>
+            </div>
+            <p class="help">{t("settings.performance.ocr_test.button_help")}</p>
+            <div class="test-result" aria-live="polite">{#if ocrTesting}
+                <p class="muted">{t("settings.performance.ocr_test.testing")}</p>
+              {:else if ocrError}
+                <p class="error-text">{ocrError}</p>
+              {:else if ocrView}
+                <p class={["test-summary", ocrView.line.ok ? "ok" : "bad"]}>{ocrView.line.text}</p>
+                {#if ocrView.suggestion}<p class="help">{t(ocrView.suggestion)}</p>{/if}
+                {#if ocrView.details}
+                  <details class="ocr-details">
+                    <summary>{t("settings.performance.ocr_test.view_details")}</summary>
+                    <dl class="version-list">
+                      {#each ocrView.facts as fact}<dt>{fact.label}</dt><dd>{fact.value}</dd>{/each}
+                    </dl>
+                    {#if ocrView.message}<p class="step-detail ocr-message">{ocrView.message}</p>{/if}
+                    <ol class="steps ocr-cases">
+                      {#each ocrView.rows as row}
+                        <li>
+                          <div class={["step", row.passed ? "ok" : "bad"]}><Icon name={row.passed ? "check" : "x"} size={14} /><span class="step-name">{`${row.status} ${row.id}`}</span><span class="step-detail">{row.meta}</span></div>
+                          {#if row.reason}<p class="error-text">{row.reason}</p>{/if}
+                          <p class="step-detail">{row.expected}</p>
+                          <p class="step-detail">{row.actual}</p>
+                        </li>
+                      {/each}
+                    </ol>
+                  </details>
+                {/if}
+              {/if}</div>
+          </div>
           <Row path="ui.shot_interval" labelKey="settings.performance.shot_interval" helpKey="settings.performance.shot_interval_help" error={errors["ui.shot_interval"]}>
             {#snippet children(id)}<input type="number" class="input input-number" {id} min={SHOT_SECONDS.low} max={SHOT_SECONDS.high} step="1" value={String(value("ui.shot_interval") ?? SHOT_SECONDS.usual)} inputmode="numeric" oninput={wholeInput("ui.shot_interval", SHOT_SECONDS.low, SHOT_SECONDS.high)} />{/snippet}
           </Row>

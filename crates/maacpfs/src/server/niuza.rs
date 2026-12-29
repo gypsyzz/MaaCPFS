@@ -299,6 +299,44 @@ fn fill_defaults(fields: &Value, options: &Map<String, Value>) -> Map<String, Va
     filled
 }
 
+/// 黄票商店's second thing to buy, a step of its own in MAA's resource since v6.24.0-beta.1; the entry's own value is
+/// the step for the 寻访凭证.
+pub const YELLOW_BLOCKS: &str = "YellowTicketModuleDataBlock@Store@Begin";
+/// A step of it that MAA's resource names in full. `…@Store@Begin` itself is made from the shops' common `Store@Begin`
+/// by its name alone, which an older resource would do as well, without knowing what to buy.
+const YELLOW_BLOCKS_CHECK: &str = "YellowTicketModuleDataBlock@Store@ChooseTicketType";
+
+/// The tasks of an entry that is not a 作业, in the order they run. All but 黄票商店 have one. That one has a tick for
+/// each of the two things it buys, and each is a step of MAA's: the 寻访凭证 first, as MAA's GUI runs them. (Its GUI
+/// hands both to one Custom task with `sequential`; two tasks one after the other are the same, as MAA's document on
+/// that field says.) `names`: the task names of the installed resource.
+pub fn build_tasks(entry: &Value, options: &Map<String, Value>, client_type: &str, catalog: &Catalog, names: &HashSet<String>) -> ApiResult<(Vec<Task>, i64)> {
+    if entry["build"] != "yellow_tickets" {
+        return build_task(entry, options, client_type, catalog).map(|(task, count)| (vec![task], count));
+    }
+    let opts = fill_defaults(&entry["fields"], options);
+    let ticked = |key: &str| match opts.get(key) {
+        Some(Value::Bool(ticked)) => Ok(*ticked),
+        _ => Err(ApiError::invalid(format!("options.{key} must be true or false"), format!("options.{key}"))),
+    };
+    let value = entry["value"].as_str().unwrap_or_default();
+    let mut steps = Vec::new();
+    if ticked("headhunting_permit")? {
+        steps.push(value);
+    }
+    if ticked("module_data_block")? {
+        if !names.contains(YELLOW_BLOCKS_CHECK) {
+            return Err(ApiError::invalid(format!("模组数据块 cannot be bought: task '{YELLOW_BLOCKS_CHECK}' is not in the installed resource; update MaaCore"), "options.module_data_block"));
+        }
+        steps.push(YELLOW_BLOCKS);
+    }
+    if steps.is_empty() {
+        return Err(ApiError::invalid("tick at least one thing to exchange", "options"));
+    }
+    let tasks = steps.into_iter().map(|step| Task { id: format!("niuza-{step}"), kind: "Custom".into(), name: String::new(), params: json!({"task_names": [step]}).as_object().cloned().unwrap_or_default() }).collect();
+    Ok((tasks, 0))
+}
+
 /// The one-off task of an entry that is not a 作业 (DESIGN 7); `count`: 合成数量's number, when above 0.
 pub fn build_task(entry: &Value, options: &Map<String, Value>, client_type: &str, catalog: &Catalog) -> ApiResult<(Task, i64)> {
     let value = entry["value"].as_str().unwrap_or_default();
@@ -423,6 +461,36 @@ mod tests {
         let mut unknown = vec![entry("v6.24.0")];
         annotate(&mut unknown, &names, "");
         assert_eq!(unknown[0]["usable"], true);
+    }
+
+    /// 黄票商店 has a tick for each of the two things it buys; 红票商店 is one step.
+    #[test]
+    fn the_shops_of_the_certificates() {
+        let catalog = Catalog::get();
+        let entry = |value: &str| catalog.entry(value).unwrap().clone();
+        let options = |value: Value| value.as_object().unwrap().clone();
+        let new: HashSet<String> = ["Store@Begin", "YellowTicketModuleDataBlock@Store@ChooseTicketType", "Monthly@RedTicket@Store@ChooseTicketType"].map(str::to_owned).into();
+        let old: HashSet<String> = ["Store@Begin".to_owned()].into();
+        let steps = |ticks: Value, names: &HashSet<String>| build_tasks(&entry("YellowTicket@Store@Begin"), &options(ticks), "Official", catalog, names).map(|(tasks, _)| tasks.into_iter().map(|task| (task.kind, Value::Object(task.params))).collect::<Vec<_>>());
+        let step = |name: &str| ("Custom".to_owned(), json!({"task_names": [name]}));
+        assert_eq!(steps(json!({}), &new).unwrap(), [step("YellowTicket@Store@Begin")], "as the form shows it at first: the 寻访凭证 only");
+        assert_eq!(steps(json!({"headhunting_permit": true, "module_data_block": true}), &new).unwrap(), [step("YellowTicket@Store@Begin"), step(YELLOW_BLOCKS)], "the 寻访凭证 first");
+        assert_eq!(steps(json!({"headhunting_permit": false, "module_data_block": true}), &new).unwrap(), [step(YELLOW_BLOCKS)]);
+        assert_eq!(steps(json!({"headhunting_permit": false}), &new).unwrap_err().field.as_deref(), Some("options"), "nothing ticked");
+        assert_eq!(steps(json!({"module_data_block": 1}), &new).unwrap_err().field.as_deref(), Some("options.module_data_block"));
+        // A resource from before the step for the 模组数据块: refused, never the shops' common steps under that name.
+        assert_eq!(steps(json!({"module_data_block": true}), &old).unwrap_err().field.as_deref(), Some("options.module_data_block"));
+        assert_eq!(steps(json!({}), &old).unwrap().len(), 1);
+        let ids: Vec<String> = build_tasks(&entry("YellowTicket@Store@Begin"), &options(json!({"module_data_block": true})), "Official", catalog, &new).unwrap().0.into_iter().map(|task| task.id).collect();
+        assert!(ids[0] != ids[1], "{ids:?}");
+
+        let (red, _) = build_tasks(&entry("Monthly@RedTicket@Store@Begin"), &options(json!({})), "Official", catalog, &new).unwrap();
+        assert_eq!((red.len(), Value::Object(red[0].params.clone())), (1, json!({"task_names": ["Monthly@RedTicket@Store@Begin"]})));
+        let mut entries = vec![entry("Monthly@RedTicket@Store@Begin"), entry("YellowTicket@Store@Begin")];
+        annotate(&mut entries, &old, "v6.23.5");
+        assert_eq!((entries[0]["usable"].clone(), entries[1]["usable"].clone()), (json!(false), json!(true)), "红票商店 needs MAA's steps for it");
+        annotate(&mut entries, &new, "v6.24.0-beta.1");
+        assert_eq!(entries[0]["usable"], true);
     }
 
     #[test]

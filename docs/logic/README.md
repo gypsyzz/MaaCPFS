@@ -16,8 +16,8 @@ wrong, or a case is missing, open an issue with the number.
 |---|---|
 | [timers.md](timers.md) (T) | when a timer fires, what it starts, what happens when something is already running |
 | [device.md](device.md) (D) | the device before a run, 完成后, sleep and shutdown, the time limit |
-| [run.md](run.md) (R) | the kinds of run, what may start beside what, the steps of a start, 暂停, 停止, the scripts, how a run ends |
-| [params.md](params.md) (P) | from the settings to what MaaCore gets: the tasks of the day, the stage of the day, 信用收支, what a run adds, resources and options |
+| [run.md](run.md) (R) | the kinds of run, what may start beside what, the steps of a start, 暂停, 停止, the scripts, how a run ends, the OCR test |
+| [params.md](params.md) (P) | from the settings to what MaaCore gets: the tasks of the day, the stage of the day, 信用收支, 领取奖励's monthly exchange, what a run adds, resources and options |
 | [updates.md](updates.md) (U) | MaaCore and our library, the resources, the automatic update, the program's own update |
 | [saved.md](saved.md) (S) | what is kept and where, a save from the page, broken and older files, users, import and take-over, the logs' limits |
 | [stock.md](stock.md) (K) | 库存合成: its plan, the depot scan, what is crafted and bought; the entries of 牛杂 and where they come from |
@@ -68,3 +68,44 @@ ones that say something else now, or are new.
 - Reworded only, the program is as it was: K5, K15 (who crafts in the workshop), D15. Corrected, the program is as it
   was: K22 said that a 库存合成 whose scan or crafting failed counts as a failed task; MaaCore takes no result from
   our part of it, so it ends as 完成 and only its error line tells.
+
+**2026-12-29**
+
+The program moves to MAA's pre-release v6.24.0-beta.1, by the user's choice; most of what follows came with that
+release.
+
+- MaaCore: the update installs MAA's stable release, or the release the program is made for while the stable one is
+  older, as it is while that release is a pre-release. Later pre-releases are not followed. While no library of ours
+  is published for that release, it waits like any new version (U4, U9). 更新设置 notes a MaaCore that is older than
+  that release (U35, P39).
+- Our library has a level, what it can do, which does not start again with a new MAA release as the patch number
+  does. The program decides by it (U36, new, with K6, K37 and R41).
+- 理智作战: MaaCore takes a resource stage by its kind alone (CE, LS, CA, AP, SK: the highest that is open and can be
+  auto-deployed) or by its full code (exactly that stage), and finds every normal stage of an event through the
+  event's entry (P38, new). The stage list offers the five kinds in place of CE-6, LS-6, CA-5, AP-5 and SK-5 (P11,
+  W17). A resource stage with a number follows its kind's days, and a code such as CE-7 counts as a stage of an event
+  that is over (P11). A stage of a running event that MAA's data does not name, and the event's `SSReopen-XX`, follow
+  that event (P11, P12, W17); the `SSReopen-XX` of an event that keeps a way to its stages of its own is refused by
+  MaaCore and counts as not usable (P38). With a MaaCore from before, a kind alone goes as its highest stage, with a line in the
+  log (P39, new, with P9). A list saved before has those five names moved to their kinds, once (S38, new, with S33).
+- 领取奖励 buys in 绿票商店, 黄票商店 and 红票商店 of 凭证交易所 once a month; a shop that MaaCore reported complete is
+  left out for the rest of the game month while the same boxes are ticked (P40 and P41, new, with P3, P7, W16, S2 and
+  S37, new).
+- 牛杂: 黄票商店 has two boxes, 寻访凭证 and 模组数据块, each a task of its own, and 红票商店 is new (K41, new, with
+  K28, K31, K32, K34, R3 and R12). The field `sequential` that MAA's GUI uses for the two steps of 黄票商店 is not used,
+  and MAA's tutorial levels (牛币) are not built, both by the user's choice (K41, K28).
+- 开始前脚本 and 结束后脚本 each have a switch; a script runs only while it is on, and settings from before get it on
+  for a line that is filled in (R42, new, with S9 and S21).
+- 触控模式: MaaFwAdb is gone, and a stored one becomes MaaTouch (P32, S21). The page shows MAA's warnings for ADB
+  Input and for MaaTouch with 雷电模拟器, and choosing 雷电模拟器 with MaaTouch set asks whether to switch to Minitouch
+  (W42, new).
+- 设置 → 性能设置: 测试 OCR 兼容性, as in MAA's GUI. MaaCore reads its test pictures with the saved GPU settings in a
+  process of its own, beside any run, one test at a time, and the page shows MAA's verdict and advice (R43, R44 and
+  W43, new, with R6, U1 and W5). The pictures come from the resource folder that also holds MaaCore's models (R43).
+- The game's Windows client of a client other than 官服 and B服 also loads that client's own folder in MAA's resource
+  for the PC client, as MAA's Windows GUI does since MAA #19825 (P28).
+- Three fixes that MAA made to its task files after v6.24.0-beta.1 (生息演算's 丰饶灌木林, 自动肉鸽's 指点迷津 in 界园,
+  and 坎诺特 on the Korean client) go into the run's own task files, each only while the installed task lacks it; by
+  the user's choice (P30).
+- The line under a stage field gives MAA's 合成玉 per sanity where MAA's data has it, in place of the event's text
+  and of the drop item that the data names (B36, new, with W17).

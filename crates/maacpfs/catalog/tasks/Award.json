@@ -103,6 +103,136 @@
       "tab": "general",
       "default": false,
       "omit": "never"
+    },
+    {
+      "key": "green_ticket_store",
+      "kind": "bool",
+      "label": {
+        "zh": "每月兑换绿票商店",
+        "en": "Monthly Green Ticket Store exchange"
+      },
+      "tab": "general",
+      "default": false,
+      "omit": "default",
+      "local": true
+    },
+    {
+      "key": "green_ticket_floor1",
+      "kind": "bool",
+      "label": {
+        "zh": "第一层全部购买",
+        "en": "Buy everything on the 1st floor"
+      },
+      "tab": "general",
+      "default": true,
+      "omit": "never",
+      "show_if": {
+        "key": "green_ticket_store",
+        "eq": true
+      }
+    },
+    {
+      "key": "green_ticket_floor2_headhunting_permit",
+      "kind": "bool",
+      "label": {
+        "zh": "第二层寻访凭证",
+        "en": "Headhunting Permits on the 2nd floor"
+      },
+      "tab": "general",
+      "default": true,
+      "omit": "never",
+      "show_if": {
+        "all": [
+          {
+            "key": "green_ticket_store",
+            "eq": true
+          },
+          {
+            "key": "green_ticket_floor1",
+            "eq": true
+          }
+        ]
+      }
+    },
+    {
+      "key": "green_ticket_floor2_recruitment_permit",
+      "kind": "bool",
+      "label": {
+        "zh": "第二层招聘许可",
+        "en": "Recruitment Permits on the 2nd floor"
+      },
+      "tab": "general",
+      "default": true,
+      "omit": "never",
+      "show_if": {
+        "all": [
+          {
+            "key": "green_ticket_store",
+            "eq": true
+          },
+          {
+            "key": "green_ticket_floor1",
+            "eq": true
+          }
+        ]
+      }
+    },
+    {
+      "key": "yellow_ticket_store",
+      "kind": "bool",
+      "label": {
+        "zh": "每月兑换黄票商店",
+        "en": "Monthly Yellow Ticket Store exchange"
+      },
+      "ask": {
+        "zh": "寻访凭证每月买空共需 258 张黄票；模组数据块每个 20 张，每月最多 4 个，共 80 张。\n先兑换寻访凭证，再兑换模组数据块；黄票不足以买空寻访凭证时，两种都不兑换。\n兑换时不会预留黄票。是否开启每月兑换？",
+        "en": "Buying out the Headhunting Permits takes 258 yellow tickets each month. Module Data Blocks cost 20 each, up to 4 per month (80 yellow tickets).\nThe permits are bought first, then the blocks. If there aren’t enough yellow tickets to buy out the permits, neither is bought.\nNo tickets are kept in reserve. Enable monthly exchange?"
+      },
+      "tab": "general",
+      "default": false,
+      "omit": "default",
+      "local": true
+    },
+    {
+      "key": "yellow_ticket_headhunting_permit",
+      "kind": "bool",
+      "label": {
+        "zh": "寻访凭证",
+        "en": "Headhunting Permits"
+      },
+      "tab": "general",
+      "default": true,
+      "omit": "never",
+      "show_if": {
+        "key": "yellow_ticket_store",
+        "eq": true
+      }
+    },
+    {
+      "key": "yellow_ticket_module_data_block",
+      "kind": "bool",
+      "label": {
+        "zh": "模组数据块",
+        "en": "Module Data Blocks"
+      },
+      "tab": "general",
+      "default": true,
+      "omit": "never",
+      "show_if": {
+        "key": "yellow_ticket_store",
+        "eq": true
+      }
+    },
+    {
+      "key": "red_ticket_module_data_block",
+      "kind": "bool",
+      "label": {
+        "zh": "每月兑换红票商店的模组数据块",
+        "en": "Monthly Module Data Block exchange in the Red Ticket Store"
+      },
+      "tab": "general",
+      "default": false,
+      "omit": "default"
     }
   ]
 }

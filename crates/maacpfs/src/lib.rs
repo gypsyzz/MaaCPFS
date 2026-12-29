@@ -5,6 +5,7 @@ pub mod engine;
 pub mod import;
 pub mod lines;
 pub mod mute;
+pub mod ocrtest;
 pub mod platform;
 pub mod pointer;
 pub mod prepare;

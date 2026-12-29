@@ -28,8 +28,11 @@ impl When {
     }
 }
 
-/// The line of the settings; none when it is empty.
+/// The line of the settings; none when it is empty or its script is switched off.
 pub fn line(config: &Value, when: When) -> Option<String> {
+    if config["run"][format!("{}_on", when.key())] != true {
+        return None;
+    }
     let text: String = config["run"][when.key()].as_str()?.chars().filter(|char| !char.is_control()).collect();
     let text = text.trim();
     (!text.is_empty()).then(|| text.to_owned())
@@ -172,9 +175,13 @@ mod tests {
         assert_eq!(read(r#""C:\1.cmd" -minimized"#), (r"C:\1.cmd".into(), String::new(), false, true));
         assert_eq!(read(r#""C:\a b\1.cmd" one -noWindow "two""#), (r"C:\a b\1.cmd".into(), r#"one  "two""#.into(), true, false));
         assert_eq!(read(r"C:\a b\1.cmd one"), (r"C:\a b\1.cmd one".into(), String::new(), false, false), "without quotes all of it is the path");
-        let config = json!({"run": {"script_before": "  \n", "script_after": " a\u{7}b "}});
+        let mut config = json!({"run": {"script_before": "  \n", "script_before_on": true, "script_after": " a\u{7}b ", "script_after_on": true}});
         assert_eq!(line(&config, When::Before), None);
         assert_eq!(line(&config, When::After).as_deref(), Some("ab"));
+        // Switched off: the line stays in the settings and is not run.
+        config["run"]["script_after_on"] = json!(false);
+        assert_eq!(line(&config, When::After), None);
+        assert_eq!(line(&json!({"run": {"script_after": "ab"}}), When::After), None);
     }
 
     #[cfg(unix)]

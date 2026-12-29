@@ -1,4 +1,5 @@
-//! The command line: `maacpfs serve`, `config`, `migrate`, `run`, `core`, and the hidden `worker` the server starts.
+//! The command line: `maacpfs serve`, `config`, `migrate`, `run`, `core`, and the hidden `worker` and `ocr-test` the
+//! server starts.
 
 use std::{io::Write, path::PathBuf, process::ExitCode};
 
@@ -26,6 +27,9 @@ enum Command {
     /// Run one list of tasks; started by the server, never by hand.
     #[command(hide = true)]
     Worker { run_file: PathBuf },
+    /// MaaCore reads its test pictures (设置 → 测试 OCR 兼容性); started by the server, never by hand.
+    #[command(hide = true)]
+    OcrTest { request_file: PathBuf },
     /// Run the list of a maa-cli config folder, as maa-webui writes it, without maa-cli.
     ///
     /// While it runs, a line on the standard input is a command: `pause`, `resume`, `stop`, `click <x> <y>`,
@@ -111,6 +115,8 @@ pub fn main() -> Result<ExitCode> {
     match Cli::parse().command {
         // Without the async runtime: MaaCore has threads of its own.
         Command::Worker { run_file } => worker::leave(worker::run(&run_file)),
+        // It ends as a worker does: MaaCore is loaded in it too.
+        Command::OcrTest { request_file } => worker::leave(crate::ocrtest::child(&request_file)),
         Command::Core { library } => {
             let library = unsafe { maacpfs_core::Library::load(&library) }?;
             println!("MaaCore {}", crate::server::install::full_version(&library.version(), Some(library.patch())));

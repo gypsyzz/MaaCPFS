@@ -54,8 +54,10 @@ impl Installation {
     }
 
     /// The resource folders in MaaCore's order (SPEC 3.1): the common ones, those of the client type, those of the
-    /// platform when the game is not Android's (`iOS` for PlayCover, `PC` for the Windows client), and last our own
-    /// (`own`), so nothing overrides them. Folders that do not exist are left out.
+    /// platform when the game is not Android's (`iOS` for PlayCover, `PC` for the Windows client), then for the Windows
+    /// client of a client type other than Official and Bilibili its own (`platform_diff/PC/global/<client type>`, as
+    /// the Windows GUI loads it since MAA #19825), and last our own (`own`), so nothing overrides them. Folders that do
+    /// not exist are left out.
     pub fn layers(&self, client_type: &str, platform: Option<&str>, own: &[PathBuf]) -> Vec<PathBuf> {
         let bases = [&self.core, &self.hot, &self.changed];
         let mut layers: Vec<PathBuf> = bases.iter().map(|base| base.to_path_buf()).collect();
@@ -64,6 +66,11 @@ impl Installation {
         }
         if let Some(platform) = platform {
             layers.extend(bases.iter().map(|base| base.join("resource").join("platform_diff").join(platform)));
+            if platform == "PC"
+                && let Some(client) = client_resource(client_type)
+            {
+                layers.extend(bases.iter().map(|base| base.join("resource").join("platform_diff").join(platform).join("global").join(client)));
+            }
         }
         layers.extend_from_slice(own);
         layers.retain(|folder| folder.join("resource").is_dir());
@@ -113,6 +120,18 @@ mod tests {
         assert_eq!(installation.layers("Official", None, &own), [at("core"), at("hot"), at("changed"), at("own")]);
         assert_eq!(installation.layers("YoStarJP", None, &own), [at("core"), at("hot"), at("changed"), at("core/resource/global/YoStarJP"), at("changed/resource/global/YoStarJP"), at("own")]);
         assert_eq!(installation.layers("Official", Some("iOS"), &[]), [at("core"), at("hot"), at("changed"), at("core/resource/platform_diff/iOS")]);
+        // The PC client of an overseas server: its own differences right after the PC's, in each base that has them.
+        for path in ["core/resource/platform_diff/PC/resource", "core/resource/platform_diff/PC/global/YoStarJP/resource", "hot/resource/platform_diff/PC/global/YoStarJP/resource", "core/resource/platform_diff/iOS/global/YoStarJP/resource", "core/resource/platform_diff/PC/global/Official/resource"]
+        {
+            std::fs::create_dir_all(at(path)).unwrap();
+        }
+        let japanese = [at("core"), at("hot"), at("changed"), at("core/resource/global/YoStarJP"), at("changed/resource/global/YoStarJP")];
+        let pc = at("core/resource/platform_diff/PC");
+        let japanese_pc = [at("core/resource/platform_diff/PC/global/YoStarJP"), at("hot/resource/platform_diff/PC/global/YoStarJP")];
+        assert_eq!(installation.layers("YoStarJP", Some("PC"), &own), [&japanese[..], &[pc.clone()][..], &japanese_pc[..], &[at("own")][..]].concat());
+        assert_eq!(installation.layers("Official", Some("PC"), &own), [at("core"), at("hot"), at("changed"), pc.clone(), at("own")], "not for the Chinese clients");
+        assert_eq!(installation.layers("YoStarJP", Some("iOS"), &[]), [&japanese[..], &[at("core/resource/platform_diff/iOS")][..]].concat(), "only the PC client's");
+        assert_eq!(installation.layers("YoStarEN", Some("PC"), &[]), [at("core"), at("hot"), at("changed"), pc], "a client type without such a folder");
     }
 
     #[test]

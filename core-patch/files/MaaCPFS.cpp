@@ -18,6 +18,13 @@ uint32_t ASSTAPI AsstMaaCPFSPatch()
     return asst::maacpfs::PatchNumber;
 }
 
+extern "C" uint32_t ASSTAPI AsstMaaCPFSLevel();
+
+uint32_t ASSTAPI AsstMaaCPFSLevel()
+{
+    return asst::maacpfs::FeatureLevel;
+}
+
 // params.maacpfs of a Custom task with MiniGame@MaterialSynthesis@Begin, checked strictly: anything that does not fit
 // refuses the task, never guessed.
 //   {"count": N}                    合成数量: N units of the opened material, 1 to 999

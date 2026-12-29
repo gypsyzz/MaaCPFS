@@ -50,10 +50,12 @@ impl Options {
 #[derive(Clone, Debug)]
 pub enum Event {
     Line(Line),
-    /// MaaCore is loaded; `patch` is the number of our patch, 0 for MaaCore as MAA publishes it.
+    /// MaaCore is loaded; `patch` is the number of our patch, 0 for MaaCore as MAA publishes it, and `level` what it
+    /// can do.
     Ready {
         core: String,
         patch: u32,
+        level: u32,
     },
     Connected {
         uuid: String,
@@ -312,9 +314,9 @@ impl Supervisor {
                 // A stop asked for before the worker answered is in the queue already; the worker then starts nothing.
                 let _ = commands.send(ToWorker::Go);
             }
-            FromWorker::Ready { core, patch } => {
+            FromWorker::Ready { core, patch, level } => {
                 self.line(Line::info(if patch == 0 { format!("MaaCore {core}") } else { format!("MaaCore {core}-patch{patch}") }));
-                self.send(Event::Ready { core, patch });
+                self.send(Event::Ready { core, patch, level });
             }
             FromWorker::Connected { uuid } => self.send(Event::Connected { uuid }),
             FromWorker::Failed { why } => self.line(Line::error(why)),
