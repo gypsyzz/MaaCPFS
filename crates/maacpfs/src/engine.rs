@@ -518,13 +518,21 @@ impl Repeats {
     }
 }
 
-/// What the worker or MaaCore prints, a log line each.
+/// A note of MaaCore's inference library (onnxruntime) that tells the user nothing: with a GPU a few small steps of a
+/// model stay on the CPU, and it says so in two lines for each of the two models at every start of a run (seen with
+/// DirectML on Windows, 2026-12-29). Its other warnings and its errors are not of this kind.
+fn idle_note(text: &str) -> bool {
+    text.contains("[W:onnxruntime:") && text.contains("VerifyEachNodeIsAssignedToAnEp")
+}
+
+/// What the worker or MaaCore prints, a log line each, without the inference library's idle notes.
 async fn read_output(stream: impl AsyncRead + Unpin, output: mpsc::UnboundedSender<Line>) {
     let mut reader = BufReader::new(stream);
     let (mut raw, mut repeats) = (Vec::new(), Repeats::default());
     while matches!(reader.read_until(b'\n', &mut raw).await, Ok(1..)) {
         let text = plain(&String::from_utf8_lossy(&raw));
         if !text.is_empty()
+            && !idle_note(&text)
             && let Some(text) = repeats.pass(text)
         {
             let _ = output.send(Line::info(text));
@@ -579,6 +587,26 @@ mod tests {
         let lines: Vec<String> = (0..500).filter_map(|n| repeats.pass(format!("x: {n}, y: {}, width: 1280", n * 7 + 5))).collect();
         assert_eq!(lines, ["x: 0, y: 5, width: 1280", "x: 1, y: 12, width: 1280", "x: 2, y: 19, width: 1280", "more output of this kind is left out: x: 3, y: 26, width: 1280"]);
         assert_eq!(repeats.pass("something else 4".into()).as_deref(), Some("something else 4"));
+    }
+
+    #[test]
+    fn the_inference_library_s_idle_notes_are_left_out() {
+        // As they came on a PC with DirectML: two lines for each of MaaCore's two models.
+        for line in [
+            "2026-12-29 13:51:14.3236472 [W:onnxruntime:, session_state.cc:1398 onnxruntime::VerifyEachNodeIsAssignedToAnEp] Some nodes were not assigned to the preferred execution providers which may or may not have an negative impact on performance. e.g. ORT explicitly assigns shape related ops to CPU to improve perf.",
+            "2026-12-29 13:51:14.3239646 [W:onnxruntime:, session_state.cc:1400 onnxruntime::VerifyEachNodeIsAssignedToAnEp] Rerunning with verbose output on a non-minimal build will show node assignments.",
+        ] {
+            assert!(idle_note(line), "{line}");
+        }
+        // Its errors, its other warnings and everything else stay.
+        for line in [
+            "2026-12-29 13:51:14.3236472 [E:onnxruntime:, session_state.cc:1398 onnxruntime::VerifyEachNodeIsAssignedToAnEp] failed",
+            "2026-12-29 13:51:14.3236472 [W:onnxruntime:, inference_session.cc:2000 onnxruntime::InferenceSession::Initialize] the session falls back to the CPU",
+            "VerifyEachNodeIsAssignedToAnEp",
+            "Fight Start",
+        ] {
+            assert!(!idle_note(line), "{line}");
+        }
     }
 
     #[test]

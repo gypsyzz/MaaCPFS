@@ -113,6 +113,12 @@ sheet (T), the device and 完成后 theirs (D); how a task's settings become wha
   `mend`, `work`)
 - **R19.** With 运行任务时阻止休眠 ticked the computer is kept awake from the start of a run to its end, the wait for the
   script and the device included; not during an update. If it cannot be kept awake, a warning follows the connection.
+- **R45.** What MaaCore and its libraries print while a run goes on is a line of the log each, without colours. Lines
+  that repeat themselves with other numbers (the library of MuMu writes two for every touch) come three times, then
+  once more with the note that more of their kind are left out. Left out altogether are the two lines in which the
+  inference library says, for each of MaaCore's two models at every start with 使用 GPU 加速推理 on, that a few steps of
+  the model stay on the CPU (`VerifyEachNodeIsAssignedToAnEp`): they tell the user nothing. Its other warnings and
+  its errors stay. (`read_output`, `Repeats`, `idle_note`) **(chosen)**
 
 ## 暂停 and 继续
 

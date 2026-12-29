@@ -107,5 +107,8 @@ release.
 - Three fixes that MAA made to its task files after v6.24.0-beta.1 (生息演算's 丰饶灌木林, 自动肉鸽's 指点迷津 in 界园,
   and 坎诺特 on the Korean client) go into the run's own task files, each only while the installed task lacks it; by
   the user's choice (P30).
+- The run log leaves out the inference library's notes that a few steps of a model stay on the CPU, four lines at
+  every start of a run with 使用 GPU 加速推理 on; by the user's choice (R45, new, which also says what the log does with
+  the other lines MaaCore's libraries print).
 - The line under a stage field gives MAA's 合成玉 per sanity where MAA's data has it, in place of the event's text
   and of the drop item that the data names (B36, new, with W17).
