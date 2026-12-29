@@ -162,6 +162,23 @@ mod tests {
         serde_json::from_str(include_str!("../../tests/data/catalog_expected.json")).unwrap()
     }
 
+    /// Writes `tests/data/catalog_expected.json` anew from the catalog as it loads now, for a change to the catalog's
+    /// files that is meant: `cargo test -p maacpfs --lib -- --ignored write_the_expected_catalog`, then read the diff.
+    #[test]
+    #[ignore = "rewrites the expected catalog"]
+    fn write_the_expected_catalog() {
+        use serde::Serialize;
+        let catalog = Catalog::get();
+        let defaults: Map<String, Value> = expected()["defaults"].as_object().unwrap().keys().map(|kind| (kind.clone(), catalog.task_defaults(kind))).collect();
+        let shared: Map<String, Value> = catalog.shared_entries().into_iter().map(|(kind, entry)| (kind, json!(entry))).collect();
+        let mut weekly = catalog.weekly_types();
+        weekly.sort_unstable();
+        let whole = json!({"api": catalog.to_api(), "defaults": defaults, "shared": shared, "weekly": weekly, "stages": catalog.stages});
+        let mut text = Vec::new();
+        whole.serialize(&mut serde_json::Serializer::with_formatter(&mut text, serde_json::ser::PrettyFormatter::with_indent(b" "))).unwrap();
+        std::fs::write(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/catalog_expected.json"), text).unwrap();
+    }
+
     #[test]
     fn as_maa_webui_loads_it() {
         let catalog = Catalog::get();

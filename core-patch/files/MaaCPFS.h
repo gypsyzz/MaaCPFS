@@ -6,8 +6,8 @@
 #include "Task/ProcessTask.h"
 
 // MaaCPFS's part of MaaCore (docs/SPEC.md, section 9 of the MaaCPFS repository): 合成数量 (crafting a number of the
-// opened material), 库存合成 (crafting items up to their targets, dual chips in a factory) and the look before a task
-// that closes a popup left open. It lives in this folder;
+// opened material), 库存合成 (crafting items up to their targets, dual chips in a factory), the look before a task
+// that closes a popup left open, and the purchases in 情报凭证区 of 凭证交易所. It lives in this folder;
 // MaaCore's own files change in three places only:
 //   - CustomTask::set_params gives MiniGame@MaterialSynthesis@Begin to our plugin when the task's params carry
 //     `maacpfs` (claims_crafting, register_crafting); without it MaaCore's own plugin runs as before;
@@ -19,7 +19,7 @@ namespace asst::maacpfs
 {
 // The number of this patch, which the exported AsstMaaCPFSPatch gives. MaaCore as MAA publishes it has no such
 // function, which tells the MaaCPFS worker that the crafting functions are not there.
-inline constexpr uint32_t PatchNumber = 5;
+inline constexpr uint32_t PatchNumber = 6;
 
 // A Custom task's entry that our crafting takes: MiniGame@MaterialSynthesis@Begin with params.maacpfs.
 bool claims_crafting(const std::string& task_name, const json::value& params);

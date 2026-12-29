@@ -35,6 +35,11 @@ ones that say something else now, or are new.
 - Timers: every user is looked at on their own, so one user's long or failed look holds up no other (T4, T16, T27). The
   next timer is shown with the zone of the computer's clock (T1, T26).
 
+**2026-12-29**
+
+- 紫票商店, new on 牛杂: everything in stock in 情报凭证区 is bought, but what is ticked or typed (K42 to K44, with K28,
+  K31, K32 and K34). It needs patch 6 of our library and is listed for the Chinese client only.
+
 **2026-12-28**
 
 - 理智作战's stage rows: a chip stage shows only the stock of what it drops (B32).

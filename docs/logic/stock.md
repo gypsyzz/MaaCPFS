@@ -2,12 +2,12 @@
 
 Written from the code as of 2026-12-28 (what has changed since the first version: `README.md`); K35 to K37 came with
 patch 4 of our library, and stand after K16 because they belong there; K38 to K40 (自定义材料) stand after K6 for the
-same reason. Code in
+same reason; K42 to K44 (紫票商店) came with patch 6, on 2026-12-29. Code in
 `crates/maacpfs/src/server/`: `stock.rs`; `niuza.rs`; `Depot` in `facts.rs`; `item_table` in `resource.rs`;
 `prepare_stock`, `start_niuza` and `niuza_listing` in `app.rs`. Also `needs_patch` and `for_patch` in
 `crates/maacpfs/src/worker.rs`,
 the forms `catalog/tasks/StockCraft.json` and `catalog/minigames.json`, and the patch to MaaCore: `core-patch/files/`
-(`MaaCPFS.cpp`, `Stock.cpp`, `Craft.cpp`, `DualChip.cpp`, `Rooms.cpp`, `DepotLabels.cpp`) with
+(`MaaCPFS.cpp`, `Stock.cpp`, `Craft.cpp`, `DualChip.cpp`, `Rooms.cpp`, `DepotLabels.cpp`, `Shop.cpp`) with
 `core-patch/patches/maacore.patch`.
 
 Words: **our library** is the patched MaaCore (the U sheet); the crafting of this sheet is code inside it. The
@@ -234,8 +234,10 @@ Words: **our library** is the patched MaaCore (the U sheet); the crafting of thi
 ## 牛杂: the entries
 
 - **K28.** An entry is one thing that MaaCore does from a place in the game that the player has opened; starting it
-  starts no device (D3). 牛杂 lists three groups: 当期活动, from MAA's activity list (K29); 常驻功能 (活动商店, 绿票商店, 黄票商店, 生息演算商店,
-  自动提升潜能, 缺口材料合成, 刷傀影维多利亚皇冠) and 常驻活动 (隐秘战线), which come with the program. 自动战斗 lists entries of the same kind: 作业, and
+  starts no device (D3). 牛杂 lists three groups: 当期活动, from MAA's activity list (K29); 常驻功能 (活动商店, 绿票商店, 黄票商店, 紫票商店,
+  生息演算商店, 自动提升潜能, 缺口材料合成, 刷傀影维多利亚皇冠) and 常驻活动 (隐秘战线), which come with the program. An entry that names its
+  clients is listed for those only: 紫票商店 reads the game's Chinese words, so it is there for 官服 and B服 alone
+  (`for_client`). 自动战斗 lists entries of the same kind: 作业, and
   under 玩法 自动肉鸽, 生息演算 and 卫戍协议 (K33). 识别 on 牛杂 and 作业 are on the B sheet.
 - **K29.** 当期活动 holds the entries that MAA's activity list has for the game's client (B服 uses 官服's) and that are open
   now: after their start and before their expiry. An entry without an expiry never shows. An entry that the program
@@ -248,17 +250,58 @@ Words: **our library** is the patched MaaCore (the U sheet); the crafting of thi
   files of the installed resource (the release's, the hot update's or the changed tasks'; a name of three parts also
   counts without its first), or when nothing is installed. Also when the installed MaaCore is older than the version
   that MAA's list asks for (最低需求), as a stage of such an event is not (P11.4); when either version cannot be read as
-  one, only the resource decides. (`annotate`)
+  one, only the resource decides. An entry of our own code in MaaCore names the first patch of our library that has
+  it (紫票商店: 6): with MAA's own library, or with ours from before that patch, it is not usable and the reason says
+  which is needed. While the patch number is not known yet (U6), the entry can be started and the run ends before it
+  connects, with the same reason. (`annotate`, `is_shop` in `worker.rs`)
 - **K32.** A start is refused while the user has a run (R4), for an entry that is not listed any more (its expiry passed
   while the page stayed open) and for one that is not usable (R12). Otherwise the entry and its options are stored (S13)
   and it runs as one task: without scripts (R30), without 完成后 (D12), without the time limit (D27). The entries that
-  spend something in the game (the four shops, 自动提升潜能, 缺口材料合成) start like the others: nothing asks first.
+  spend something in the game (the five shops, 自动提升潜能, 缺口材料合成) start like the others: nothing asks first.
   (`start_niuza`)
 - **K33.** 自动肉鸽, 生息演算 and 卫戍协议 share their settings with the list. While the list holds a task of that type, the entry
   shows and changes the first such task, and starting the entry is 单次运行 of that task (R2, R3), whatever its tick and its
   周计划. While the list holds none, the entry has settings of its own (S12) and runs a task of its own with them; with
   none stored, with the form's defaults.
 - **K34.** The options of the other entries. 活动商店 does not buy the ticked items, named in the language of the game's
-  client, nor those typed under 其他自定义商品 (separated by `;`). 自动提升潜能 has 中坚信物不足时使用普通信物. 隐秘战线 has 结局 (A unless chosen) and
+  client, nor those typed under 其他自定义商品 (separated by `;`). 紫票商店 has the same two (K43). 自动提升潜能 has 中坚信物不足时使用普通信物. 隐秘战线 has 结局 (A unless chosen) and
   优先系列事件. 缺口材料合成 has 合成数量 (K25). The others have none. An option that is not set counts as its form's default.
   (`build_task`)
+
+## 紫票商店
+
+- **K42.** 紫票商店 buys in 情报凭证区 of 凭证交易所, with the purple certificates (情报凭证). MAA has no task for that
+  zone, so it is our own code in MaaCore, as 库存合成 is, and each of its steps is the one MAA's own shops take
+  **(chosen, 2026-12-29: the same as the other certificate shops)**:
+  - *The way in*: MaaCore's own, as 绿票商店 and 黄票商店 (`Store@Begin`: from the main screen, 采购中心, or any page with
+    the quick menu), then the zone by its name. Of its own: the list of zones is moved up first, because 情报凭证区 is
+    below what it shows, and 关于情报凭证区 at the lower left confirms the zone. Then the cards are moved to their
+    beginning, as 黄票商店 goes back (`SlowlySwipeToTheLeft` six times): the page stays where it was left, also when
+    the shop is entered again.
+  - *Which item*: as 活动商店 with a blacklist (`EventShopTaskPlugin`): of the cards on the page, the upper row from the
+    left and then the lower one, the first whose name holds no word of the blacklist (K43). MAA's certificate shops
+    know their few items by picture; a shop that is bought whole cannot, so the name is read, and with it 剩余N,
+    because a sold-out card stays on the page.
+  - *The purchase*: the card is tapped, 最多, 购买物品, and 获得物资 is closed by a tap at its lower edge
+    (`CreditShop-Bought`). Then the page is read again.
+  - *Too few certificates*: 最多 leaves 0 (`Store@UnderfundedOCR`). The window is closed by a tap beside it and the
+    purchases end there, as in MAA's monthly exchange; items after it are not tried.
+  - *The next cards*: `SlowlySwipeToTheRight`, 10 times at most, as 活动商店. At most 100 purchases a run, as there.
+  - *The end*: the game stays in the shop, as after MAA's shops.
+  (`run_shop`, `buy_card`, `read_cards` in `Shop.cpp`)
+- **K43.** The blacklist **(chosen)**: an item is not bought when its name holds a ticked word (龙门币, 作战记录, 技巧概要)
+  or a part typed under 其他自定义商品 (separated by `;`), compared as 活动商店 compares them. So 技巧概要 leaves out
+  技巧概要·卷3, and 作战记录 leaves out 高级作战记录. Nothing is ticked at first, so everything is bought. Up to 32 words of
+  up to 60 bytes; a ticked word that is none of the form's is dropped. What was left out is named at the end.
+  (`build_task`, `shop_skips`)
+- **K44.** Where it ends. What is in stock comes first in the shop, so a page that shows a sold-out card (售罄, or
+  剩余0) has nothing behind it: with nothing more to buy on it, the run is done. MAA's monthly exchange ends on a
+  sold-out card too. Without such a card the next cards are looked at (K42). It ends early, with a warning and
+  without another tap, when the page cannot be read, when the purchase window does not open, and when no 获得物资
+  shows after 购买物品. A card whose 剩余 cannot be read is left alone. Every step is a line of the log that begins with
+  紫票商店 (certificate shop, in English); the last one says how many purchases were made, what they cost and what is
+  left, or that there was nothing to buy; the certificates and the number bought are read for these lines only. 停止
+  ends it at once and leaves the screen as it is, a purchase window included **(chosen, 2026-12-29)**: nothing looks
+  for such a window at the next start. For the run the task counts as completed, as 库存合成 does (K22). Tried on two
+  accounts on 2026-12-29: a shop bought whole, and one with 20 cards in stock, three of them on the blacklist, where
+  the certificates ran out after 13 purchases and the run ended as K42 says.

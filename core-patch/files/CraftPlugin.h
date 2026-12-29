@@ -7,6 +7,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "Common/AsstTypes.h"
 #include "Task/AbstractTaskPlugin.h"
 
 namespace asst
@@ -37,6 +38,14 @@ struct Want
     int target = 0;
 };
 
+// 情报凭证区 of 凭证交易所 (Shop.cpp): everything in stock is bought but what `skip` names.
+struct ShopSettings
+{
+    bool on = false;
+    std::vector<std::string> skip; // parts of the names of items that are not bought
+    bool dry = false;              // checks on a device: everything opened and read, nothing bought
+};
+
 // What params.maacpfs asks for, checked by register_crafting.
 struct CraftSettings
 {
@@ -50,6 +59,7 @@ struct CraftSettings
     bool bonus_only = false;
     int factory_unit_ms = 1000;
     int factory_margin_ms = 3000;
+    ShopSettings shop;
 };
 
 // MiniGame@MaterialSynthesis@Begin of a Custom task with params.maacpfs, in place of MaaCore's own plugin. Its count
@@ -184,9 +194,36 @@ private:
         int catalyst_each = 1;
     };
 
+    // A card of the shop's page, as it was read.
+    struct Card
+    {
+        std::string name;
+        int stock = -1; // 剩余N; -1: not read
+        Point tap;      // on the card's picture
+        int column = 0; // the middle of the card, for the shop's order
+        int row = 0;
+    };
+
+    enum class Bought
+    {
+        Yes,
+        Dry,       // a dry run: chosen, not bought
+        Short,     // the certificates do not reach for one: the purchases end
+        NotOpened, // no purchase window after the tap
+        Unknown,   // 购买物品 was tapped and no 获得物资 showed
+        Stopped,
+    };
+
     // 合成数量 (MaaCPFS.cpp)
     bool run_count();
     bool run_clear();
+
+    // 情报凭证区 (Shop.cpp)
+    bool run_shop();
+    bool open_intel_zone();
+    std::vector<Card> read_cards(bool& sold_out);
+    bool shop_skips(const std::string& name) const;
+    Bought buy_card(const Card& card, int& units);
 
     // Count logic (Craft.cpp)
     Result craft_opened(int target, const std::string& expected, bool bonus_only = false);
@@ -256,7 +293,7 @@ private:
 
     CraftSettings m_settings;
     Craft m_craft;
-    std::string m_prefix; // "synthesis count" or "stock crafting", the lines' prefix as in maa-webui
+    std::string m_prefix; // "synthesis count", "stock crafting" (as in maa-webui), "before the task", "certificate shop"
     InfrastProcessingTask* m_processing = nullptr;
     bool m_operator_initialized = false;
     Stock* m_stock = nullptr; // while 库存合成 crafts an item: the stock follows the crafts

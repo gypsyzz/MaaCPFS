@@ -47,6 +47,23 @@
 //   MaaCPFSClearClose*          the X of an announcement or an event's popup, as MaaCore's CloseAnno, CloseAnnoTexas and
 //                               CloseAnnoSpecialAccess, which 开始唤醒 closes on the main screen: tapped
 //   MaaCPFSClearNothing         neither: nothing is done
+// 情报凭证区 of 凭证交易所 (Shop.cpp), reached by MaaCore's own Store@Begin; the steps are those of MaaCore's shops:
+//   MaaCPFSShopZoneSwipe        the list of the zones at the left, up: 情报凭证区 is its last entry, out of sight at first
+//   MaaCPFSShopIntel            that entry, by its name: tapped (as ...@Store@ChooseTicketType)
+//   MaaCPFSShopIntelOpen        关于情报凭证区 at the lower left, which only that zone has, without a tap
+//   MaaCPFSShopPageBack         the cards to their beginning: MaaCore's SlowlySwipeToTheLeft six times, as 黄票商店
+//                               goes back (YellowTicket@Store@Swipe). The page stays where it was left, also when the
+//                               shop is entered again, and once (as 绿票商店) reaches the beginning from two columns on
+//                               only (seen on a device: a run started in the middle of the cards)
+//   MaaCPFSShopPageSwipe        the next cards (MaaCore's SlowlySwipeToTheRight, with the wait of SS@Store@Swipe)
+//   MaaCPFSShopMost             最多 of the purchase window: tapped (Store@ChooseMaxAmount, with 绿票商店's region)
+//   MaaCPFSShopUnderfunded      the chosen number is 0: too few certificates (Store@UnderfundedOCR, 绿票商店's region)
+//   MaaCPFSShopCancel           a tap beside the purchase window, which closes it (MonthlyGreenTicketUnderfunded of
+//                               MAA v6.24)
+//   MaaCPFSShopBuy              购买物品: tapped (...@Store@Purchase)
+//   MaaCPFSStockReward          获得物资, closed as MaaCore's CreditShop-Bought does (see above)
+//   MaaCPFSShopAmount           the number chosen in the window, dark on light: for the log only
+//   MaaCPFSShopBalance          the purple certificates, the last number of the top bar: for the log only
 // 双芯片:
 //   MaaCPFSStockBaseSwipeLeft   the base view to its left side, where the factories are
 //   MaaCPFSStockMfgTile(Mini)   a factory's tile by its colour stripe (MaaCore's InfrastMfg, InfrastMfgMini); the tap goes
@@ -96,6 +113,17 @@ constexpr std::string_view OurTasks = R"json({
 "MaaCPFSStockCategoryElite": {"algorithm": "JustReturn", "action": "ClickRect", "specificRect": [105, 209, 30, 30], "postDelay": 1200, "next": []},
 "MaaCPFSStockCategorySkill": {"algorithm": "JustReturn", "action": "ClickRect", "specificRect": [105, 302, 30, 30], "postDelay": 1200, "next": []},
 "MaaCPFSStockListSwipe": {"algorithm": "JustReturn", "action": "Swipe", "specificRect": [660, 550, 1, 1], "rectMove": [660, 200, 1, 1], "specialParams": [200, 3, 37, 1], "postDelay": 1200, "next": []},
+"MaaCPFSShopZoneSwipe": {"algorithm": "JustReturn", "action": "Swipe", "specificRect": [120, 560, 1, 1], "rectMove": [120, 280, 1, 1], "specialParams": [400, 1, 37, 1], "postDelay": 800, "next": []},
+"MaaCPFSShopIntel": {"algorithm": "OcrDetect", "text": ["情报凭证区"], "roi": [10, 130, 240, 530], "action": "ClickSelf", "postDelay": 1000, "next": []},
+"MaaCPFSShopIntelOpen": {"algorithm": "OcrDetect", "text": ["关于情报凭证区"], "roi": [60, 664, 180, 50], "action": "DoNothing", "next": []},
+"MaaCPFSShopPageBack": {"algorithm": "JustReturn", "sub": ["SlowlySwipeToTheLeft*6"], "postDelay": 800, "next": []},
+"MaaCPFSShopPageSwipe": {"baseTask": "SlowlySwipeToTheRight", "postDelay": 1000, "next": []},
+"MaaCPFSShopMost": {"algorithm": "OcrDetect", "text": ["最多"], "roi": [1027, 405, 79, 53], "action": "ClickSelf", "postDelay": 600, "next": []},
+"MaaCPFSShopUnderfunded": {"baseTask": "NumberOcrReplace", "text": ["0"], "fullMatch": true, "roi": [876, 405, 85, 51], "action": "DoNothing", "next": []},
+"MaaCPFSShopCancel": {"algorithm": "JustReturn", "action": "ClickRect", "specificRect": [1210, 680, 1, 1], "postDelay": 1000, "next": []},
+"MaaCPFSShopBuy": {"algorithm": "OcrDetect", "text": ["购买物品"], "roi": [872, 556, 137, 48], "action": "ClickSelf", "postDelay": 1000, "next": []},
+"MaaCPFSShopAmount": {"baseTask": "NumberOcrReplace", "roi": [884, 412, 70, 40], "binThreshold": [0, 120]},
+"MaaCPFSShopBalance": {"baseTask": "NumberOcrReplace", "roi": [1186, 22, 92, 36], "binThreshold": [200, 255]},
 "MaaCPFSStockBaseSwipeLeft": {"algorithm": "JustReturn", "action": "Swipe", "specificRect": [200, 4, 1, 1], "rectMove": [630, 4, 1, 1], "specialParams": [200, 1, 37, 1], "postDelay": 500, "next": []},
 "MaaCPFSStockMfgTile": {"template": "PureColorMfg.png", "method": "RGBCount", "pureColor": true, "colorScales": [[[225, 174, 0], [255, 234, 30]], [[225, 174, 40], [255, 234, 100]]], "templThreshold": 0.95, "roi": [0, 200, 820, 520], "action": "ClickSelf", "rectMove": [40, 20, 60, 30], "postDelay": 3500, "next": []},
 "MaaCPFSStockMfgTileMini": {"template": "PureColorMfgMini.png", "method": "RGBCount", "pureColor": true, "colorScales": [[[225, 174, 0], [255, 234, 30]], [[225, 174, 40], [255, 234, 100]]], "templThreshold": 0.95, "roi": [0, 240, 640, 400], "action": "ClickSelf", "rectMove": [40, 10, 60, 30], "postDelay": 3500, "next": []},

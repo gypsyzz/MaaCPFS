@@ -817,8 +817,8 @@ async fn niuza_listing(app: &Arc<App>, profile: &Profile, force: bool) -> Value 
     let catalog = app.catalog;
     tokio::task::spawn_blocking(move || {
         let fetched = activity.get(force);
-        let (names, core) = install::installed(&data).map(|installed| (niuza::task_names(&installed.installation), installed.version)).unwrap_or_default();
-        niuza::listing(catalog, &fetched, &client_type, &names, &core)
+        let (names, core, patch) = install::installed(&data).map(|installed| (niuza::task_names(&installed.installation), installed.version.clone(), installed.patch())).unwrap_or_default();
+        niuza::listing(catalog, &fetched, &client_type, &names, &core, patch)
     })
     .await
     .unwrap_or_else(|_| json!({"entries": [], "fetched_at": null, "source": "none"}))
@@ -873,7 +873,12 @@ async fn start_niuza(app: &Arc<App>, profile: &Arc<Profile>, value: Option<&Valu
         return Err(ApiError::invalid(format!("合成数量 above 0 is not available: {}", stock_unavailable(&installed).unwrap_or_default()), "options.count"));
     }
     let selected = if entry["page"] == "battle" { "selected_battle" } else { "selected" };
-    let saved = profile.store.lock().await.update_config(&json!({"niuza": {selected: value, "options": {value.as_str(): options}}}), &Value::Null, false)?;
+    // A dry run of 紫票商店 is asked for each time: saved, the next start from the page would buy nothing either.
+    let mut kept = options.clone();
+    if entry["build"] == "intel_shop" {
+        kept.remove(niuza::DRY);
+    }
+    let saved = profile.store.lock().await.update_config(&json!({"niuza": {selected: value, "options": {value.as_str(): kept}}}), &Value::Null, false)?;
     let config = saved.map(|change| change.new).unwrap_or(config);
     // Only `build: task` entries carry the params of a task type; the others are fixed Custom tasks.
     if entry["build"] == "task"

@@ -23,6 +23,10 @@ uint32_t ASSTAPI AsstMaaCPFSPatch()
 //   {"count": N}                    合成数量: N units of the opened material, 1 to 999
 //   {"clear": true}                 the look before a task (since patch 5): on a page without a back arrow, the X of
 //                                   a popup left open is tapped; nothing else is done and nothing is crafted
+//   {"shop": {                      情报凭证区 of 凭证交易所 (since patch 6): everything in stock is bought, the most
+//       "skip": ["<part of a name>", ...],   of each; not the items whose name holds one of these (up to 32, optional)
+//       "dry": false                optional, for checks on a device: opened and read, nothing bought
+//   }}
 //   {"stock": {                     库存合成
 //       "items": {"<id>": {"kind": "gold" | "purple" | "elite" | "skill" | "dualchip" | "other",
 //                          "recipe": {"<ingredient id>": <amount>, ...}}, ...},
@@ -43,6 +47,7 @@ namespace
 constexpr size_t ItemsMax = 160;
 constexpr size_t WantsMax = 64;
 constexpr size_t IngredientsMax = 4;
+constexpr size_t SkipsMax = 32;
 constexpr std::array<std::string_view, 8> DualChips { "3213", "3223", "3233", "3243", "3253", "3263", "3273", "3283" };
 
 std::optional<int> whole(const json::value& value, int least, int most)
@@ -208,6 +213,38 @@ std::optional<asst::maacpfs::CraftSettings> read_stock(const json::value& value,
     return settings;
 }
 
+std::optional<asst::maacpfs::CraftSettings> read_shop(const json::value& value, std::string& problem)
+{
+    asst::maacpfs::CraftSettings settings;
+    settings.shop.on = true;
+    if (!value.is_object() || !only_keys(value.as_object(), { "skip", "dry" }, problem, "shop")) {
+        problem = problem.empty() ? "shop is not an object" : problem;
+        return std::nullopt;
+    }
+    const json::object& shop = value.as_object();
+    if (shop.contains("skip")) {
+        if (!shop.at("skip").is_array() || shop.at("skip").as_array().size() > SkipsMax) {
+            problem = "shop.skip is not a list of up to 32 names";
+            return std::nullopt;
+        }
+        for (const json::value& word : shop.at("skip").as_array()) {
+            if (!word.is_string() || word.as_string().empty() || word.as_string().size() > 60) {
+                problem = "shop.skip holds something that is no name";
+                return std::nullopt;
+            }
+            settings.shop.skip.push_back(word.as_string());
+        }
+    }
+    if (shop.contains("dry")) {
+        if (!shop.at("dry").is_boolean()) {
+            problem = "shop.dry is not true or false";
+            return std::nullopt;
+        }
+        settings.shop.dry = shop.at("dry").as_boolean();
+    }
+    return settings;
+}
+
 std::optional<asst::maacpfs::CraftSettings> read_settings(const json::value& value, std::string& problem)
 {
     if (!value.is_object()) {
@@ -215,12 +252,15 @@ std::optional<asst::maacpfs::CraftSettings> read_settings(const json::value& val
         return std::nullopt;
     }
     const json::object& object = value.as_object();
-    if (!only_keys(object, { "count", "stock", "clear" }, problem, "params.maacpfs")) {
+    if (!only_keys(object, { "count", "stock", "clear", "shop" }, problem, "params.maacpfs")) {
         return std::nullopt;
     }
     if (object.size() != 1) {
-        problem = "needs one of count, stock and clear";
+        problem = "needs one of count, stock, clear and shop";
         return std::nullopt;
+    }
+    if (object.contains("shop")) {
+        return read_shop(object.at("shop"), problem);
     }
     if (object.contains("clear")) {
         if (!object.at("clear").is_boolean() || !object.at("clear").as_boolean()) {
@@ -271,7 +311,11 @@ asst::maacpfs::CraftPlugin::CraftPlugin(
     CraftSettings settings) :
     AbstractTaskPlugin(callback, inst, task_chain),
     m_settings(std::move(settings)),
-    m_prefix(m_settings.clear ? "before the task" : m_settings.count > 0 ? "synthesis count" : "stock crafting")
+    m_prefix(
+        m_settings.shop.on ? "certificate shop"
+        : m_settings.clear ? "before the task"
+        : m_settings.count > 0 ? "synthesis count"
+                               : "stock crafting")
 {
 }
 
@@ -298,13 +342,19 @@ bool asst::maacpfs::CraftPlugin::_run()
         }
     }
     if (!add_tasks(finds)) {
-        if (!m_settings.clear) {
+        if (m_settings.shop.on) {
+            say("ERROR", "MaaCore refused MaaCPFS's tasks (see its log); nothing is bought");
+        }
+        else if (!m_settings.clear) {
             say("ERROR", "MaaCore refused MaaCPFS's tasks (see its log); nothing is crafted");
         }
         return false;
     }
     if (m_settings.clear) {
         return run_clear();
+    }
+    if (m_settings.shop.on) {
+        return run_shop();
     }
     InfrastProcessingTask processing(m_callback, m_inst, m_task_chain);
     processing.set_task_id(m_task_id);
