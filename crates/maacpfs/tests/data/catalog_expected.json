@@ -6588,18 +6588,13 @@
       "en": "Purple Ticket Store"
      },
      "tip": {
-      "zh": "凭证交易所的情报凭证区：有库存的商品全部购买，每种买到最多。\n勾选的商品不买；情报凭证不足时停止购买。\n目前支持官服、B 服和日服。",
-      "en": "The Intelligence Certificate zone of the Certificate Store: buys everything in stock, the largest amount of each.\nTicked items are not bought; the purchases stop when the certificates run out.\nFor the Chinese and the Japanese client for now."
+      "zh": "凭证交易所的情报凭证区：购买全部商品，黑名单商品除外。\n目前支持官服、B 服和日服，其他服未经测试，请谨慎使用。",
+      "en": "The Intelligence Certificate zone of the Certificate Store: buys every item except the blacklisted ones.\nSupports the Chinese and the Japanese client for now; the other clients are untested, use with care."
      },
      "category": "permanent_feature",
      "build": "intel_shop",
      "check_task": "Store@Begin",
      "min_level": 6,
-     "clients": [
-      "Official",
-      "Bilibili",
-      "YoStarJP"
-     ],
      "spends_currency": true,
      "fields": [
       {

@@ -49,10 +49,13 @@
 //   MaaCPFSClearNothing         neither: nothing is done
 // 情报凭证区 of 凭证交易所 (Shop.cpp), reached by MaaCore's own Store@Begin; the steps are those of MaaCore's shops:
 //   MaaCPFSShopZoneSwipe        the list of the zones at the left, up: 情报凭证区 is its last entry, out of sight at first
-//   MaaCPFSShopIntel            that entry, by its name: tapped (as ...@Store@ChooseTicketType). The name as the
-//                               Chinese and the Japanese client write it (情報資格証): MAA's resource has no word for
-//                               this zone, so a client is served once its words are seen and written here
-//   MaaCPFSShopIntelOpen        关于情报凭证区 (情報資格証について) at the lower left, which only that zone has, without a tap
+//   MaaCPFSShopIntel            that entry, by its name: tapped (as ...@Store@ChooseTicketType). MAA's resource has
+//                               no word for this zone, so the name of every client is written here: 情报凭证区, 情報資格証
+//                               (seen on a device), and from the game's own text table 情報憑證區, Intelligence
+//                               Certification (its first word, which no other zone has) and 정보증명서, not yet seen
+//   MaaCPFSShopIntelOpen        关于情报凭证区 at the lower left, which only that zone has, without a tap (情報資格証について,
+//                               關於情報憑證區, About Intelligence Certification Area, 정보증명서 설명); the region is wide
+//                               enough for the English line
 //   MaaCPFSShopPageBack         the cards to their beginning: MaaCore's SlowlySwipeToTheLeft six times, as 黄票商店
 //                               goes back (YellowTicket@Store@Swipe). The page stays where it was left, also when the
 //                               shop is entered again, and once (as 绿票商店) reaches the beginning from two columns on
@@ -118,8 +121,8 @@ constexpr std::string_view OurTasks = R"json({
 "MaaCPFSStockCategorySkill": {"algorithm": "JustReturn", "action": "ClickRect", "specificRect": [105, 302, 30, 30], "postDelay": 1200, "next": []},
 "MaaCPFSStockListSwipe": {"algorithm": "JustReturn", "action": "Swipe", "specificRect": [660, 550, 1, 1], "rectMove": [660, 200, 1, 1], "specialParams": [200, 3, 37, 1], "postDelay": 1200, "next": []},
 "MaaCPFSShopZoneSwipe": {"algorithm": "JustReturn", "action": "Swipe", "specificRect": [120, 560, 1, 1], "rectMove": [120, 280, 1, 1], "specialParams": [400, 1, 37, 1], "postDelay": 800, "next": []},
-"MaaCPFSShopIntel": {"algorithm": "OcrDetect", "text": ["情报凭证区", "情報資格証"], "roi": [10, 130, 240, 530], "action": "ClickSelf", "postDelay": 1000, "next": []},
-"MaaCPFSShopIntelOpen": {"algorithm": "OcrDetect", "text": ["关于情报凭证区", "情報資格証"], "roi": [60, 664, 180, 50], "action": "DoNothing", "next": []},
+"MaaCPFSShopIntel": {"algorithm": "OcrDetect", "text": ["情报凭证区", "情報資格証", "情報憑證區", "Intelligence", "정보증명서"], "roi": [10, 130, 240, 530], "action": "ClickSelf", "postDelay": 1000, "next": []},
+"MaaCPFSShopIntelOpen": {"algorithm": "OcrDetect", "text": ["关于情报凭证区", "情報資格証", "關於情報憑證區", "Intelligence", "정보증명서"], "roi": [60, 664, 460, 50], "action": "DoNothing", "next": []},
 "MaaCPFSShopPageBack": {"algorithm": "JustReturn", "sub": ["SlowlySwipeToTheLeft*6"], "postDelay": 800, "next": []},
 "MaaCPFSShopPageSwipe": {"baseTask": "SlowlySwipeToTheRight", "postDelay": 1000, "next": []},
 "MaaCPFSShopMost": {"baseTask": "GreenTicket@Store@ChooseMaxAmount", "postDelay": 600, "next": []},

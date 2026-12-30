@@ -237,8 +237,9 @@ Words: **our library** is the patched MaaCore (the U sheet); the crafting of thi
 - **K28.** An entry is one thing that MaaCore does from a place in the game that the player has opened; starting it
   starts no device (D3). 牛杂 lists three groups: 当期活动, from MAA's activity list (K29); 常驻功能 (活动商店, 绿票商店, 黄票商店, 红票商店,
   紫票商店, 生息演算商店, 自动提升潜能, 缺口材料合成, 刷傀影维多利亚皇冠) and 常驻活动 (隐秘战线), which come with the program. An entry that names
-  its clients is listed for those only: 紫票商店 needs the zone's name as the client writes it, which MAA's resource
-  does not have, so it is there for 官服, B服 and 日服, whose words were seen on a device (`for_client`). 自动战斗 lists entries of the
+  its clients is listed for those only (`for_client`); none does at present. 紫票商店 needs the zone's name as the client
+  writes it, which MAA's resource does not have: the names of all clients are in our library, those of 官服, B服 and 日服
+  seen on a device, the others (EN, KR, TW) taken from the game's text table and not yet tried, which its tip says. 自动战斗 lists entries of the
   same kind: 作业, and under 玩法 自动肉鸽, 生息演算 and 卫戍协议 (K33). 识别 on 牛杂 and 作业 are on the B sheet. MAA's
   tutorial levels (牛币) are not here. **(chosen)**
 - **K29.** 当期活动 holds the entries that MAA's activity list has for the game's client (B服 uses 官服's) and that are open
@@ -288,7 +289,7 @@ Words: **our library** is the patched MaaCore (the U sheet); the crafting of thi
   zone, so it is our own code in MaaCore, as 库存合成 is, and each of its steps is the one MAA's own shops take
   **(chosen, 2026-12-29: the same as the other certificate shops)**:
   - *The way in*: MaaCore's own, as 绿票商店 and 黄票商店 (`Store@Begin`: from the main screen, 采购中心, or any page with
-    the quick menu), then the zone by its name (情报凭证区, on 日服 情報資格証). Of its own: the list of zones is moved up first, because 情报凭证区 is
+    the quick menu), then the zone by its name (情报凭证区, on 日服 情報資格証; 情報憑證區, Intelligence Certification and 정보증명서 from the game's text table, not yet tried on a device). Of its own: the list of zones is moved up first, because 情报凭证区 is
     below what it shows, and 关于情报凭证区 at the lower left confirms the zone. Then the cards are moved to their
     beginning, as 黄票商店 goes back (`SlowlySwipeToTheLeft` six times): the page stays where it was left, also when
     the shop is entered again.

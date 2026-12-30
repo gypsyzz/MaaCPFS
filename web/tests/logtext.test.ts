@@ -219,6 +219,24 @@ test("every line of the server has its Chinese", () => {
   assert.deepEqual(missing, []);
 });
 
+// Why an entry of 牛杂 cannot be used: the server's words for it are shown under the entry, so each has its Chinese too.
+const NIUZA = (import.meta as any).glob("../../crates/maacpfs/src/server/niuza.rs", {query: "?raw", import: "default", eager: true}) as Record<string, string>;
+
+test("every reason under an entry of 牛杂 has its Chinese", () => {
+  const source = Object.values(NIUZA)[0].split("pub fn annotate(")[1].split('entry["usable"]')[0];
+  const reasons = [...source.matchAll(/=> (?:format!\()?"((?:[^"\\]|\\.)*)"/g)].map((match) => match[1].replace(/\{[^}]*\}/g, "v7"));
+  assert.equal(reasons.length, 6);
+  assert.deepEqual(reasons.filter((reason) => zh(reason) === reason || /[a-z]{3,} [a-z]{2,}/.test(zh(reason))), []);
+  assert.equal(zh("MaaCore v6.24.0 or later is needed; v6.23.5 is installed"), "需要 MaaCore v6.24.0 或更高版本，当前安装的是 v6.23.5");
+  assert.equal(zh("MaaCPFS's patched MaaCore is needed; MaaCore v6.23.5 is MAA's own"), "需要带补丁的 MaaCore，当前的 MaaCore v6.23.5 是 MAA 原版");
+  assert.equal(zh("a newer patched MaaCore than the installed one is needed; update MaaCore"), "需要更新的带补丁 MaaCore；请更新 MaaCore");
+  assert.equal(zh("no MAA resource found"), "未找到 MAA 资源");
+  assert.equal(zh("task 'BlackFlowTemporary@Begin' is not in the installed resource"), "已安装的资源中没有任务 BlackFlowTemporary@Begin");
+  assert.equal(zh("this MaaCore does not know task type 'Nope'"), "当前 MaaCore 不支持任务类型 Nope");
+  // The log's own lines about an installed MaaCore are still theirs.
+  assert.equal(zh("MaaCore v6.24.0-beta.1-patch1 is installed"), "MaaCore v6.24.0-beta.1-patch1 已安装");
+});
+
 // The same for the crafting inside MaaCore, whose lines are put together with +: what is no text is a number, or stands
 // for a part that has its own rules.
 const PATCH = (import.meta as any).glob("../../core-patch/files/*.cpp", {query: "?raw", import: "default", eager: true}) as Record<string, string>;

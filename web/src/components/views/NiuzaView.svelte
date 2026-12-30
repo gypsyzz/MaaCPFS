@@ -6,7 +6,8 @@
   import {onMount, tick, untrack} from "svelte";
   import {ApiError, errorText, get, post} from "../../lib/api";
   import {errorText as copilotError, jobRows} from "../../lib/copilot";
-  import {L, formatTime, t} from "../../lib/i18n.svelte";
+  import {L, formatTime, lang, t} from "../../lib/i18n.svelte";
+  import {chinese} from "../../lib/logtext";
   import {clone, isObject} from "../../lib/paths";
   import {countOfType, sharedTask} from "../../lib/shared";
   import {fieldsOfTab} from "../../lib/schema";
@@ -181,6 +182,9 @@
     }
   }
 
+  // Why an entry cannot be used, in the page's language: the server words it once, in English (lib/logtext.ts).
+  const why = (reason: string | undefined) => (reason && lang() === "zh" ? chinese(reason, () => null) : reason || "");
+
   function select(value: string) {
     if (value === selectedValue) return;
     config.patch({niuza: {[selectedKey]: value}});
@@ -277,9 +281,9 @@
                   {#each group.items as entry (entry.value)}
                     {const isSelected = $derived(entry.value === selectedValue)}
                     <li>
-                      <button type="button" class={["entry", isSelected && "selected", !entry.usable && "unusable"]} aria-pressed={isSelected} title={group.key === "tools" ? undefined : entry.usable ? entry.value : `${entry.value}\n${entry.reason || ""}`} onclick={() => select(entry.value)}>
+                      <button type="button" class={["entry", isSelected && "selected", !entry.usable && "unusable"]} aria-pressed={isSelected} title={group.key === "tools" ? undefined : entry.usable ? entry.value : `${entry.value}\n${why(entry.reason)}`} onclick={() => select(entry.value)}>
                         <span class="entry-label">{L(entry.label, entry.value)}</span>
-                        {#if !entry.usable && entry.reason}<span class="entry-reason">{entry.reason}</span>{:else if entry.expire}<span class="entry-reason">{t("niuza.until", {time: formatTime(entry.expire)})}</span>{/if}
+                        {#if !entry.usable && entry.reason}<span class="entry-reason">{why(entry.reason)}</span>{:else if entry.expire}<span class="entry-reason">{t("niuza.until", {time: formatTime(entry.expire)})}</span>{/if}
                       </button>
                     </li>
                   {/each}
@@ -318,7 +322,7 @@
             {:else}
               {const entry = $derived(detail.entry)}
               <div class="panel-head"><h2 class="panel-title">{L(entry.label, entry.value)}</h2><span class="muted type-tag">{entry.build === "task" ? entry.task_type : entry.value}</span></div>
-              {#if !entry.usable}<p class="notice notice-warn"><Icon name="warn" size={16} /><span>{entry.reason || ""}</span></p>{/if}
+              {#if !entry.usable}<p class="notice notice-warn"><Icon name="warn" size={16} /><span>{why(entry.reason)}</span></p>{/if}
               {const meta = $derived([entry.expire ? t("niuza.until", {time: formatTime(entry.expire)}) : "", entry.minimum_required ? t("niuza.minimum", {version: entry.minimum_required}) : ""].filter(Boolean))}
               {#if meta.length}<p class="muted niuza-meta">{meta.join(" · ")}</p>{/if}
               <!-- An entry without a tip has no box. -->

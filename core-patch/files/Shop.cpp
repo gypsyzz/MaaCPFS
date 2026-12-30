@@ -48,8 +48,9 @@ constexpr int NameToTap = 105;   // from a name down onto the picture of its car
 constexpr int PurchasesMax = 100; // EventShopTaskPlugin::MaxPurchaseTimes
 constexpr int SwipesMax = 10;     // EventShopTaskPlugin::MaxSwipeTimes
 const asst::Rect CardsRoi { 250, 140, 1030, 500 };
-// The band across a card that is sold out: 售罄, 完売 on the Japanese client, and OUT OF STOCK beside either.
-constexpr std::array<std::string_view, 3> SoldOut { "售罄", "完売", "STOCK" };
+// The band across a card that is sold out: 售罄 (also on the Taiwanese client), 完売 on the Japanese one, and OUT OF STOCK
+// beside either; Sold Out and 매진 are the English and the Korean client's words in the game's text table.
+constexpr std::array<std::string_view, 6> SoldOut { "售罄", "完売", "STOCK", "Sold Out", "SOLD OUT", "매진" };
 
 // The last run of digits in `text`; none: nullopt.
 std::optional<int> number_in(const std::string& text)

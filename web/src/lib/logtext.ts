@@ -44,6 +44,13 @@ export const RULES: [string, string][] = [
   ["the task {task:tasks} needs MaaCPFS's patched MaaCore (合成数量, 库存合成); this MaaCore is MAA's own", "任务 {task} 需要带补丁的 MaaCore（合成数量、库存合成），当前是 MAA 原版"],
   ["the task {task:tasks} needs a newer patched MaaCore than the installed one (紫票商店); update MaaCore", "任务 {task} 需要更新的带补丁 MaaCore（紫票商店）；请更新 MaaCore"],
   ["MaaCore refused the task {task:tasks} with the params {params}", "MaaCore 不接受任务 {task}，参数: {params}"],
+  // Why an entry of 牛杂 cannot be used (server/niuza.rs, annotate): shown under the entry, not in the log.
+  ["MaaCore {minimum} or later is needed; {core} is installed", "需要 MaaCore {minimum} 或更高版本，当前安装的是 {core}"],
+  ["MaaCPFS's patched MaaCore is needed; MaaCore {core} is MAA's own", "需要带补丁的 MaaCore，当前的 MaaCore {core} 是 MAA 原版"],
+  ["a newer patched MaaCore than the installed one is needed; update MaaCore", "需要更新的带补丁 MaaCore；请更新 MaaCore"],
+  ["no MAA resource found", "未找到 MAA 资源"],
+  ["task '{name}' is not in the installed resource", "已安装的资源中没有任务 {name}"],
+  ["this MaaCore does not know task type '{kind}'", "当前 MaaCore 不支持任务类型 {kind}"],
   ["{why:line}; the timer switch is off until it is switched on again", "{why}；定时已关闭，需要手动重新开启"],
   ["the list was replaced by the default one, so the timer switch is off until it is switched on again", "任务列表无法使用，已换成默认列表，因此定时已关闭，需要手动重新开启"],
   ["干员识别 found {n} operators, fewer than the {before} on record, so it has missed some; the record stays as it is", "干员识别只识别到 {n} 名干员，少于已记录的 {before} 名，说明有遗漏；保留原有结果"],

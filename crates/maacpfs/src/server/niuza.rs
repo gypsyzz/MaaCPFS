@@ -569,15 +569,18 @@ mod tests {
         assert_eq!(entries[0]["reason"], "no MAA resource found");
     }
 
-    /// 紫票商店 knows the zone's name on the Chinese and the Japanese client: it is not listed for the others.
+    /// An entry that names its clients is for those only, Bilibili as Official. 紫票商店 names none: the zone's name of
+    /// every client is in the library, so it is listed for all of them.
     #[test]
     fn an_entry_for_some_clients_only() {
+        let some = json!({"value": "X", "clients": ["Official", "YoStarJP"]});
+        assert_eq!(["Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR"].map(|client| for_client(&some, client)), [true, true, false, false, true, false]);
         let shop = Catalog::get().entry("MaaCPFS@IntelShop").unwrap();
-        assert_eq!(["Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR"].map(|client| for_client(shop, client)), [true, true, false, false, true, false]);
+        assert!(["Official", "Bilibili", "txwy", "YoStarEN", "YoStarJP", "YoStarKR"].iter().all(|client| for_client(shop, client)));
         assert!(for_client(Catalog::get().entry("GreenTicket@Store@Begin").unwrap(), "YoStarEN"));
         let nothing = Activity { data: None, fetched_at: None, source: "none", error: String::new() };
         let listed = |client: &str| listing(Catalog::get(), &nothing, client, &HashSet::new(), "", None)["entries"].as_array().unwrap().iter().any(|entry| entry["value"] == "MaaCPFS@IntelShop");
-        assert_eq!((listed("Official"), listed("YoStarJP"), listed("YoStarEN")), (true, true, false));
+        assert_eq!((listed("Official"), listed("YoStarJP"), listed("YoStarEN"), listed("YoStarKR"), listed("txwy")), (true, true, true, true, true));
     }
 
     #[test]

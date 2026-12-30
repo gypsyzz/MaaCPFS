@@ -130,8 +130,9 @@ while MAA's stable release is older (`docs/logic/updates.md`, U4).
   name holds one of the words given (`skip`). Its steps are those of MAA's own shops: the way in of 绿票商店 and
   黄票商店, the choice of the item and the blacklist of 活动商店, 最多 and 购买物品, the end of the purchases when 最多
   leaves 0. The page is read as text (each card's name and 剩余N), so no picture of an item is needed and an item the
-  game adds later is bought like the others. For the Chinese and the Japanese client: the zone's name and the word on a
-  sold-out card are written into the library for those two, the other words are MAA's own. `dry` opens and reads
+  game adds later is bought like the others. The zone's name and the word on a sold-out card are written into the library for every client (tried on the Chinese
+  and the Japanese one; the English, Korean and Taiwanese words are from the game's text table and not yet tried on a
+  device), the other words are MAA's own. `dry` opens and reads
   everything and buys nothing, for checks on a device.
 
 ## An older program with a newer library, and the other way round
