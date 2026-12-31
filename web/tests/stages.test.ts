@@ -6,7 +6,7 @@ import assert from "./assert";
 import {test} from "vitest";
 
 import {initI18n} from "../src/lib/i18n.svelte";
-import {EVENT_CODE_RE, dropLine, dropParts, dropStock, resourceKind, stageDrops, stageNote, stockText, tableDrops, visibleStages} from "../src/lib/stages";
+import {EVENT_CODE_RE, dropLine, dropParts, dropStock, resourceKind, shortNumber, stageDrops, stageNote, stockText, tableDrops, visibleStages} from "../src/lib/stages";
 import {matchRows} from "../src/lib/suggest";
 
 const label = (text) => ({zh: text, en: text});
@@ -157,6 +157,29 @@ const withDrops = {
   },
 };
 const strings = {zh: {"stages.inventory": "库存"}, en: {"stages.inventory": "Inv:"}};
+
+test("drop line: CE and LS count what they are fought for in the depot, as MAA's GUI since v6.24.0", () => {
+  initI18n(strings, "zh");
+  const tips = {CE: name("CE: 龙门币", "CE: LMD"), LS: name("LS: 经验", "LS: Battle Record"), AP: name("AP: 红票", "AP: Purchase Certificate")};
+  const records = [["2001", 200], ["2002", 400], ["2003", 1000], ["2004", 2000]];
+  const doc = (items) => ({
+    options: [permanent("CE", [2, 4, 6, 7], true, {tip: tips.CE, drops: [], stock: [["4001", 1]]}), permanent("LS", [], true, {tip: tips.LS, drops: [], stock: records}), permanent("AP", [1, 4, 6, 7], true, {tip: tips.AP, drops: []})],
+    items,
+  });
+  const scanned = doc({4001: {name: {}, count: 3456789}, 2001: {name: {}, count: 3}, 2002: {name: {}, count: 0}, 2003: {name: {}, count: null}, 2004: {name: {}, count: 615}});
+  assert.equal(dropLine(scanned, "CE"), "CE: 龙门币 (库存 3.5M)");
+  // 3 × 200 + 0 × 400 + 615 × 2000, the record the depot does not list left out.
+  assert.equal(dropLine(scanned, "LS"), "LS: 经验 (库存 1.2M)");
+  assert.equal(dropLine(scanned, "AP"), "AP: 红票");
+  assert.deepEqual([dropStock(scanned, "CE"), dropStock(scanned, "LS"), dropStock(scanned, "AP")], ["3.5M", "1.2M", ""]);
+  // No number while the depot knows none of the items; a 0 is a number.
+  const never = doc({4001: {name: {}, count: null}});
+  assert.deepEqual([dropLine(never, "CE"), dropLine(never, "LS"), dropStock(never, "CE")], ["CE: 龙门币", "LS: 经验", ""]);
+  assert.equal(dropLine(doc({4001: {name: {}, count: 0}}), "CE"), "CE: 龙门币 (库存 0)");
+  initI18n(strings, "en");
+  assert.equal(dropLine(scanned, "CE"), "CE: LMD (Inv: 3.5M)");
+  assert.deepEqual([0, 9999, 10000, 12345, 999949, 1000000, 2500000000].map(shortNumber), ["0", "9999", "10k", "12.3k", "999.9k", "1M", "2.5B"]);
+});
 
 test("drop line: one item as the GUI's event tip, in the page's language, no bracket without a count", () => {
   initI18n(strings, "zh");

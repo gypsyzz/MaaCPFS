@@ -27,7 +27,7 @@ The library also exports `AsstMaaCPFSLevel()`, what it can do: `FeatureLevel` in
 grows and is never set back, also not when `base` moves. Raise it with every change that the program has to know
 about: the program asks it before it uses something that not every library of ours has. The libraries for MAA v6.23.5
 had no such function, and for them the level is their patch number, 1 to 5; patch 1 for v6.24.0-beta.1, the first
-with the function, has 5.
+with the function, has 6.
 
 `base` is also the MaaCore the program installs while MAA's stable release is older than it, as it is when `base` is
 one of MAA's pre-releases; the program follows no later pre-release by itself (`docs/logic/updates.md`, U4).

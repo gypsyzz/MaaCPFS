@@ -130,6 +130,25 @@ export function stockText(groups) {
   return groups.map((group) => group.map((item) => (item.count === null ? "--" : String(item.count))).join("&")).join(" / ");
 }
 
+// A large number as MAA's GUI shortens it (its FormatNumber without the short thousands): plain below 10000, then
+// "12.3k", "3.5M", "1.2B", one decimal at most.
+export function shortNumber(number) {
+  const short = (divisor, letter) => `${Math.round(number / (divisor / 10)) / 10}${letter}`;
+  if (number >= 1e9) return short(1e9, "B");
+  if (number >= 1e6) return short(1e6, "M");
+  if (number >= 1e4) return short(1e3, "k");
+  return String(number);
+}
+
+// What a resource stage counts in the depot (the entry's `stock`, pairs of item and what one of it counts: CE the
+// 龙门币, LS the 作战记录 by their 经验), as MAA's GUI adds it to the tip since v6.24.0: the sum over the items the depot
+// knows, shortened; "" for an entry without the rule and while none of the items is known.
+function countedStock(doc, entry) {
+  const parts = entry && Array.isArray(entry.stock) ? entry.stock.filter((part) => Array.isArray(part) && typeof part[0] === "string" && Number.isFinite(part[1])) : [];
+  const known = parts.map((part) => [itemOf(doc, part[0]).count, part[1]]).filter(([count]) => count !== null);
+  return known.length ? shortNumber(known.reduce((sum, [count, weight]) => sum + count * weight, 0)) : "";
+}
+
 // 合成玉 per sanity of an event's stage, when MAA's data gives it (`orundum_efficiency`, since MAA v6.24.0-beta.1).
 function efficiencyOf(entry) {
   return entry && typeof entry.orundum_efficiency === "string" && entry.orundum_efficiency ? entry.orundum_efficiency : null;
@@ -160,6 +179,7 @@ export function dropStock(doc, value) {
   // As the line under the field: not the drop item of a stage that is fought for 玉.
   const entry = value ? entriesOf(doc).find((item) => item.value === value) : null;
   const groups = efficiencyOf(entry) !== null ? [] : stageDrops(doc, value);
+  if (!groups.length && countedStock(doc, entry)) return countedStock(doc, entry);
   return stockText(groups.length ? groups : tableLayout(doc, value).items.map((item) => [item]));
 }
 
@@ -190,7 +210,8 @@ export function dropParts(doc, value) {
       parts[0] = `${value}: ${parts[0]}`;
       return parts.map((part, index) => (index === parts.length - 1 ? part : `${part} ${index < table.items.length - 1 ? "/" : "·"}`));
     }
-    const line = tip || (text ? `${value}: ${text}` : "");
+    const counted = tip ? countedStock(doc, entry) : "";
+    const line = tip ? (counted ? `${tip} (${t("stages.inventory")} ${counted})` : tip) : text ? `${value}: ${text}` : "";
     return line ? [line] : null;
   }
   const single = groups.length === 1 && groups[0].length === 1 ? groups[0][0] : null;
@@ -205,8 +226,9 @@ export function dropParts(doc, value) {
 // chip packs, not all three tiers as in MAA's GUI (the user's choice, 2026-12-28). Without a drop item from MAA's data:
 // the stage table's items, each with its count, and the event stage's text, in the bracket of what 玉 is made from when
 // it is about 玉 ("UR-5: 固源岩 (库存 540，每理智0.7玉) / 糖 (库存 2885)"), else at the end ("XX-1: 糖 (库存 2885) · 代理");
-// else no number: the text ("UR-5: 每理智0.7玉") or the tip alone ("CE: 龙门币"). Null for 当前/上次 (empty) and for
-// stages nothing is known about.
+// else no number: the text ("UR-5: 每理智0.7玉") or the tip alone ("AP: 红票"). CE and LS have what they are fought for
+// in the depot (countedStock): "CE: 龙门币 (库存 3.5M)", "LS: 经验 (库存 1.2M)". Null for 当前/上次 (empty) and for stages
+// nothing is known about.
 export function dropLine(doc, value) {
   const parts = dropParts(doc, value);
   return parts ? parts.join(" ") : null;

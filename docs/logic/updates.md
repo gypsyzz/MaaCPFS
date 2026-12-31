@@ -32,7 +32,8 @@ program** is MaaCPFS itself. MaaCore and the resources together are the **instal
 
 - **U4.** The version to have is the one that MAA's server names as its stable release, or the release the program is
   made for (`core-patch/base`) while the stable one is older than that. It is older while that release is one of MAA's
-  pre-releases: since 0.1.18 the program is made for v6.24.0-beta.1 **(chosen)**. Later pre-releases of MAA are not
+  pre-releases: 0.1.18-beta.1 was made for v6.24.0-beta.1 **(chosen)**; 0.1.18 is made for the stable v6.24.0, so for
+  it the two are the same. Later pre-releases of MAA are not
   followed: the program stays on its own release until a stable one reaches it. When the update goes for the
   program's release instead of the stable one, the log says so: "MAA's stable release is {stable}; this MaaCPFS is
   made for {version} and looks for that one". Whenever the version to have is not the installed version, the update

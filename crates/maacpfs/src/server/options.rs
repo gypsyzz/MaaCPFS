@@ -257,6 +257,9 @@ pub fn stage_options(permanent: &[Value], data: Option<&Value>, client_type: &st
         if stage["hidden"] == true {
             entry["hidden"] = json!(true);
         }
+        if stage["stock"].is_array() {
+            entry["stock"] = stage["stock"].clone();
+        }
         options.push(entry);
     }
     let mut result = json!({"options": options, "game_day": day.to_string(), "weekday": weekday, "resource_collection": collection, "activity": block.is_some(), "own_way": own_way, "no_rerun": no_rerun(names, own_way)});
@@ -265,7 +268,9 @@ pub fn stage_options(permanent: &[Value], data: Option<&Value>, client_type: &st
 }
 
 /// Each entry's `drops`: an event stage its activity's `Drop`, a permanent stage the catalog's `drops`, else MAA's one
-/// main drop; an event stage whose `Drop` is a text gets it as `drop_text`. The stage table only fills gaps.
+/// main drop; an event stage whose `Drop` is a text gets it as `drop_text`. The stage table only fills gaps. A
+/// permanent stage's `stock` (the catalog's: item and what one of it counts, as CE's 龙门币 and LS's 作战记录 by their 经验)
+/// is passed on as it is, and its items are among those the page gets the stock of.
 fn add_drops(result: &mut Value, events: &BTreeMap<String, String>, permanent: &BTreeMap<String, &Value>, drops: &DropData) {
     let mut used: BTreeSet<String> = BTreeSet::new();
     let named = |code: &str| -> Vec<String> { drops.table.get(code).into_iter().flatten().filter(|item| drops.names.contains_key(*item)).cloned().collect() };
@@ -290,6 +295,7 @@ fn add_drops(result: &mut Value, events: &BTreeMap<String, String>, permanent: &
             }
         };
         used.extend(groups.iter().flatten().cloned());
+        used.extend(entry["stock"].as_array().into_iter().flatten().filter_map(|part| part[0].as_str().map(str::to_owned)));
         entry["drops"] = json!(groups);
     }
     let main: BTreeMap<String, String> = drops.main.iter().filter(|(_, item)| drops.names.contains_key(*item)).map(|(code, item)| (code.clone(), item.clone())).collect();
@@ -501,7 +507,13 @@ mod tests {
         drops.main.insert("1-7".into(), "30012".into());
         drops.table.insert("XX-9".into(), vec!["30062".into()]);
         drops.stock.insert("30012".into(), 7);
-        let permanent = vec![json!({"value": "1-7", "label": {"zh": "1-7", "en": "1-7"}, "days": [], "hidden": false}), json!({"value": "CE-6", "label": {"zh": "CE", "en": "CE"}, "days": [2, 4], "hidden": true})];
+        drops.names.insert("2001".into(), json!({"zh": "基础作战记录"}).as_object().unwrap().clone());
+        drops.stock.insert("2001".into(), 3);
+        let permanent = vec![
+            json!({"value": "1-7", "label": {"zh": "1-7", "en": "1-7"}, "days": [], "hidden": false}),
+            json!({"value": "CE-6", "label": {"zh": "CE", "en": "CE"}, "days": [2, 4], "hidden": true}),
+            json!({"value": "LS", "label": {"zh": "经验", "en": "LS"}, "days": [], "stock": [["2001", 200], ["2004", 2000]]}),
+        ];
         let result = stage_options(&permanent, Some(&data), "Official", now, &names, "v6.23.5", &drops);
         let options = result["options"].as_array().unwrap();
         assert_eq!(options[0]["event"], "活动名");
@@ -513,6 +525,9 @@ mod tests {
         assert_eq!(options[3]["drops"], json!([["30012"]]), "the main drop of a permanent stage");
         assert_eq!((options[4]["open"].clone(), options[4]["hidden"].clone()), (json!(true), json!(true)), "2026-12-22 is a Tuesday");
         assert_eq!(result["items"]["30012"], json!({"name": {"zh": "固源岩"}, "count": 7}));
+        // What a stage counts in the depot goes to the page as the catalog has it, with the stock of each item of it.
+        assert_eq!((options[5]["stock"].clone(), options[5]["drops"].clone(), options[3].get("stock")), (json!([["2001", 200], ["2004", 2000]]), json!([]), None));
+        assert_eq!((result["items"]["2001"]["count"].clone(), result["items"]["2004"]["count"].clone()), (json!(3), Value::Null));
         assert_eq!(result["weekday"], 2);
         assert!(table_gaps(&result, &drops.table).is_empty());
         assert_eq!(result["own_way"], false);

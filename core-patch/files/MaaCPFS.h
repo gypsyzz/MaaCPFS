@@ -9,8 +9,8 @@
 // opened material), 库存合成 (crafting items up to their targets, dual chips in a factory), the look before a task
 // that closes a popup left open, the purchases in 情报凭证区 of 凭证交易所, and what a borrowed support unit is asked
 // (Support.h). It lives in this folder; MaaCore's own files change in four places only:
-//   - CustomTask::set_params gives MiniGame@MaterialSynthesis@Begin to our plugin when the task's params carry
-//     `maacpfs` (claims_crafting, register_crafting); without it MaaCore's own plugin runs as before;
+//   - CustomTask::register_task_plugins gives MiniGame@MaterialSynthesis@Begin to our plugin when the task's params
+//     carry `maacpfs` (claims_crafting, register_crafting); without it MaaCore's own plugin runs as before;
 //   - InfrastAbstractTask::read_facility_number passes its reading through room_label;
 //   - DepotImageAnalyzer keeps the items it recognised but could not read the number of (get_unread_item_ids), which it
 //     otherwise only leaves out of its result, and reads a number again whose box is out of line with the others of the
@@ -21,7 +21,7 @@ namespace asst::maacpfs
 {
 // The number of this patch, which the exported AsstMaaCPFSPatch gives. MaaCore as MAA publishes it has no such
 // function, which tells the MaaCPFS worker that the crafting functions are not there.
-inline constexpr uint32_t PatchNumber = 2;
+inline constexpr uint32_t PatchNumber = 1;
 
 // What this library can do, as a number that only grows and never starts again with a new MAA release, which the
 // exported AsstMaaCPFSLevel gives: the program asks it before it uses something that not every library of ours has.
@@ -35,6 +35,10 @@ bool claims_crafting(const std::string& task_name, const json::value& params);
 // Registers our plugin on the Custom task. False, with the reason in the log, when params.maacpfs makes no sense: the
 // task is then refused, never run as MaaCore's own crafting instead.
 bool register_crafting(ProcessTask& task, const json::value& params);
+
+// What the Custom task is told to run in place of a crafting that register_crafting refused: a name no resource has,
+// so that CustomTask::set_params fails on it ("task not found") as it does on any unknown task.
+inline constexpr const char* RefusedTask = "MaaCPFS-Refused";
 
 // While one of our crafts runs, a reading of the label above an operator card that is no room of the base comes back
 // empty, which is MaaCore's own "not stationed"; otherwise the reading as it is. See Rooms.cpp.

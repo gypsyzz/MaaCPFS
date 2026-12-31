@@ -1,7 +1,7 @@
 # 自动战斗 and 识别
 
-Written from the code as of 2026-12-31 (what has changed since the first version: `README.md`); B36 stands after B32
-and B37 to B40 after B16 because they belong there. Code in `crates/maacpfs/src/server/`: `copilot.rs`;
+Written from the code as of 2026-12-31 (what has changed since the first version: `README.md`); B36 and B41 stand
+after B32 and B37 to B40 after B16 because they belong there. Code in `crates/maacpfs/src/server/`: `copilot.rs`;
 `requirements.rs`; `toolbox.rs`; `Depot` in `facts.rs`; `message` in `run.rs`; `run_request`, `start_niuza` and
 `toolbox_get` in `app.rs`; `stage_options` in `options.rs`; and `crates/maacpfs/src/lines.rs` for the log of a battle. In
 `web/src/`: `lib/copilot.ts`, `lib/toolbox.ts`, `lib/stages.ts`, `components/views/CopilotJobs.svelte` and
@@ -107,8 +107,8 @@ top of 牛杂. The **stock** is the number of each item in the depot as the prog
   friend's unit of one of that group's operators, the first three of them. It reads the whole support list of the
   operator's class, and when no unit fits it refreshes the list and reads it again, up to five times for each operator,
   before the squad counts as not made (B39). What a unit is asked depends on the library: MAA's own library, and ours
-  up to patch 1 for v6.24.0-beta.1, take any unit of the name, whatever its 精英 stage and level; ours from patch 2 for
-  v6.24.0-beta.1 on asks of it what the 作业 asks of the operator, as B38 has completed it: the 精英 stage, the level,
+  up to the one for v6.24.0-beta.1, take any unit of the name, whatever its 精英 stage and level; ours from the one for
+  v6.24.0 on asks of it what the 作业 asks of the operator, as B38 has completed it: the 精英 stage, the level,
   the level of the skill and the module, and with 忽略干员属性要求 the 精英 stage alone. That library also says in the
   log what it looks for, and then the unit it borrowed or that none was found. So that the list can be read on a
   device with a hidden navigation bar, the program moves MAA's swipes along it (P30). (`core-patch/files/Support.cpp`,
@@ -198,6 +198,14 @@ top of 牛杂. The **stock** is the number of each item in the depot as the prog
   with its stock: `UR-5: 固源岩 (库存 540，0.7 合成玉/理智) / 糖 (库存 2885)`; when neither of those is among them, the
   合成玉 per sanity stands at the end. Without stage table items the line is `UR-5: 0.7 合成玉/理智`. (`positive`,
   `efficiencyOf`, `eventText`, `dropParts`)
+- **B41.** Under CE and LS the line also says how much of what the stage is fought for is in the depot, as MAA's GUI
+  does since v6.24.0: CE the 龙门币, `CE: 龙门币 (库存 3.5M)`; LS the 经验 that the 作战记录 in the depot are worth
+  together, 200 for a 基础, 400 for a 初级, 1000 for a 中级 and 2000 for a 高级, `LS: 经验 (库存 1.2M)`. A record the depot
+  does not list counts nothing; while the depot knows none of the items (before the first 仓库识别) there is no bracket.
+  From 10000 on the number is shortened as in MAA's GUI, to one decimal at most: `12.3k`, `3.5M`, `1.2B`. The
+  suggestion row of the stage ends with the same number. The other three kinds (AP, CA, SK) are as before: CA has the
+  three 技巧概要 (B32), AP and SK no number. A stage typed with its number (`CE-5`) keeps its own line, the main drop
+  with its plain stock. (`stock` in `catalog/stages.json`, `countedStock`, `shortNumber`)
 
 ## On the page
 

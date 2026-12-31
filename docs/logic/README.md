@@ -122,8 +122,13 @@ release.
   作业 whose stage is too low (B37 and B38, new, with B16 and S36). The log names an operator that 自动编队 passed over
   and the groups left without one (B39, new).
 - 自动战斗: a support unit that 自动编队 borrows must meet what the 作业 asks of the operator; before, MaaCore took any
-  unit of the name. This is in our library from patch 2 for v6.24.0-beta.1 on; the refreshes of the support list are
+  unit of the name. This is in our library from the one for MAA v6.24.0 on; the refreshes of the support list are
   MaaCore's own (B40, new).
 - 借助战 on a device with a hidden navigation bar, such as a redroid container: MAA's swipes along the support list
   made the bar slide in over the game, and MaaCore then recognised no unit and borrowed nobody. The run's own task
   files move those swipes up from the screen's lower edge; by the user's choice (P30).
+- The program moves from MAA's pre-release to its stable v6.24.0 (U4). The three fixes of MAA's task files that were
+  carried since 2026-12-29 are gone, because MAA's package has them; a file in the run's own task folder that the run
+  does not write is removed, as the one a test version left with them (P30).
+- 理智作战: under CE and LS the line says how much 龙门币, or how much 经验 in 作战记录, is in the depot, as MAA's GUI does
+  since v6.24.0 (B41, new).

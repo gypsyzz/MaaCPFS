@@ -6,8 +6,6 @@
 //! - the reading of the recruitment permits: on the 公开招募 page, which every Recruit task passes, MaaCore reads the
 //!   number in the top row without a tap of its own;
 //! - the 获得物资 popup of the mail, closed where MAA's own steps only look for the way home (not in maa-webui);
-//! - MAA's own fixes of its task files that came after the package installed, word for word, each only while the
-//!   installed task is still as it was before the fix (`FIXES`; the user's choice, 2026-12-29);
 //! - MAA's swipes along the support list, moved up from the screen's lower edge (`support_swipes`; the user's choice,
 //!   2026-12-31).
 //!
@@ -82,29 +80,6 @@ pub const SUPPORT_SWIPES: [&str; 3] = ["SupportList-MoveToHead", "SupportList-Mo
 const EDGE_FROM: i64 = 600;
 /// Where such a swipe goes instead, on the cards of the list, which scrolls the same from there (tried on a device).
 pub const SWIPE_ROW: i64 = 420;
-
-/// One of MAA's fixes: the field of one task as MAA corrected it.
-struct Fix {
-    /// The client type whose own layers have the task; None for all.
-    client: Option<&'static str>,
-    task: &'static str,
-    key: &'static str,
-    /// The corrected field, from the task as installed (its fields with those it inherits); None when the task has the
-    /// fix already or does not look as the fix expects.
-    fixed: fn(&Map<String, Value>) -> Option<Value>,
-}
-
-/// MAA's own fixes of its task files, made after the package installed (v6.24.0-beta.1) and taken as MAA made them,
-/// until an installed package of MAA has them; MAA's data is otherwise MAA's to fix, and nothing else of it is changed.
-/// Each is left out by itself as soon as the installed resource has it; delete its entry once MAA's package does.
-const FIXES: &[Fix] = &[
-    // MAA #19836, 生息演算: 丰饶灌木林 read as 饶潜木.
-    Fix { client: None, task: "Tales@RA@ClickShrubberyGalore", key: "ocrReplace", fixed: |task| replace_added(task.get("ocrReplace")?, [".*灌木.*", "丰饶灌木林"], ["^饶潜木$", "丰饶灌木林"]) },
-    // MAA's commit "increase StageGuidance match threshold", 自动肉鸽 界园: 指点迷津.
-    Fix { client: None, task: "JieGarden@Roguelike@StageGuidance", key: "templThreshold", fixed: |task| (task.get("method") == Some(&json!("HSVCount")) && !task.contains_key("templThreshold")).then(|| json!(0.9)) },
-    // MAA #19832, 自动肉鸽 on the Korean client: 坎诺特.
-    Fix { client: Some("YoStarKR"), task: "BlackFlow@Roguelike@EnteredPageClassification", key: "ocrReplace", fixed: |task| replace_changed(task.get("ocrReplace")?, [".*캔.$", "坎诺特"], [".*캔.?$", "坎诺特"]) },
-];
 
 /// A task name as it stands in a list; anything else is an expression (#self, A#next, A*3, A+B, ...).
 fn plain_name(name: &str) -> bool {
@@ -421,40 +396,6 @@ pub fn mail(tasks: &Tasks) -> Tasks {
     generated
 }
 
-/// An `ocrReplace` list with `entry` right after `after`; None when `after` is not in it or `entry`'s pattern is.
-fn replace_added(list: &Value, after: [&str; 2], entry: [&str; 2]) -> Option<Value> {
-    let mut list = list.as_array()?.clone();
-    if list.iter().any(|item| item[0] == entry[0]) {
-        return None;
-    }
-    let at = list.iter().position(|item| *item == json!(after))?;
-    list.insert(at + 1, json!(entry));
-    Some(Value::Array(list))
-}
-
-/// An `ocrReplace` list with `old` changed into `new` in its place; None when `old` is not in it.
-fn replace_changed(list: &Value, old: [&str; 2], new: [&str; 2]) -> Option<Value> {
-    let mut list = list.as_array()?.clone();
-    let at = list.iter().position(|item| *item == json!(old))?;
-    list[at] = json!(new);
-    Some(Value::Array(list))
-}
-
-/// For each of MAA's fixes that the installed task still lacks, the task with only the corrected field: with no
-/// `baseTask`, MaaCore merges it into the installed task.
-pub fn fixes(tasks: &Tasks, client_type: &str) -> Tasks {
-    let mut generated = Tasks::new();
-    for fix in FIXES {
-        if fix.client.is_some_and(|client| client != client_type) || !tasks.contains_key(fix.task) {
-            continue;
-        }
-        if let Some(value) = effective(tasks, fix.task).ok().as_ref().and_then(fix.fixed) {
-            generated.insert(fix.task.to_owned(), Value::Object(Map::from_iter([(fix.key.to_owned(), value)])));
-        }
-    }
-    generated
-}
-
 /// The swipes of SUPPORT_SWIPES that still run along the lower edge, with both their ends moved up to SWIPE_ROW; with
 /// no `baseTask`, MaaCore merges the two fields into the installed task. Nothing for one that is gone, is no swipe, or
 /// lies elsewhere by now.
@@ -490,17 +431,21 @@ pub fn load(installation: &Installation, client_type: &str) -> Result<Tasks, Str
     Ok(tasks)
 }
 
-/// Writes the files of a run into the profile's layer (`generated/resource/tasks/`), removes the ones it does not get,
-/// and the folders when they are left empty. Returns the warning for the log, when the resource could not be read.
+/// Writes the files of a run into the profile's layer (`generated/resource/tasks/`), removes the ones it does not get
+/// and any other file there (one that an earlier version of the program wrote, as `fixes.json` with MAA's fixes from
+/// after v6.24.0-beta.1, which MAA's package has since v6.24.0), and the folders when they are left empty. Returns the
+/// warning for the log, when the resource could not be read.
 pub fn write(layer: &Path, installation: &Installation, client_type: &str, with_permits: bool) -> (bool, Option<String>) {
     let folder = layer.join("resource/tasks");
     let (generated, warning) = match load(installation, client_type) {
-        Ok(tasks) => ([("waits.json", waits(&tasks, WAIT_LOOKS)), ("mail.json", mail(&tasks)), ("permits.json", if with_permits { permits(&tasks) } else { Tasks::new() }), ("fixes.json", fixes(&tasks, client_type)), ("swipes.json", support_swipes(&tasks))], None),
-        Err(reason) => (
-            [("waits.json", Tasks::new()), ("mail.json", Tasks::new()), ("permits.json", Tasks::new()), ("fixes.json", Tasks::new()), ("swipes.json", Tasks::new())],
-            Some(format!("cannot read the resource's tasks, so this run does not wait longer for the game's server nor read the recruitment permits: {reason}")),
-        ),
+        Ok(tasks) => ([("waits.json", waits(&tasks, WAIT_LOOKS)), ("mail.json", mail(&tasks)), ("permits.json", if with_permits { permits(&tasks) } else { Tasks::new() }), ("swipes.json", support_swipes(&tasks))], None),
+        Err(reason) => ([("waits.json", Tasks::new()), ("mail.json", Tasks::new()), ("permits.json", Tasks::new()), ("swipes.json", Tasks::new())], Some(format!("cannot read the resource's tasks, so this run does not wait longer for the game's server nor read the recruitment permits: {reason}"))),
     };
+    for entry in std::fs::read_dir(&folder).into_iter().flatten().flatten() {
+        if entry.path().is_file() && !generated.iter().any(|(name, _)| entry.file_name() == *name) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
     let mut reading = false;
     for (name, tasks) in generated {
         let file = folder.join(name);
@@ -650,59 +595,27 @@ mod tests {
     }
 
     #[test]
-    fn maa_s_later_fixes_only_while_the_installed_task_lacks_them() {
-        let (shrubs, guidance, classification) = ("Tales@RA@ClickShrubberyGalore", "JieGarden@Roguelike@StageGuidance", "BlackFlow@Roguelike@EnteredPageClassification");
-        let before = json!({
-            "Tales@RA@ClickShrubberyGalore": {"doc": "模板任务", "algorithm": "OcrDetect", "text": ["丰饶灌木林"], "ocrReplace": [[".*灌木.*", "丰饶灌木林"], ["x", "y"]], "action": "ClickSelf"},
-            "JieGarden@Roguelike@StageGuidance": {"Doc": "指点迷津 粉色系", "baseTask": "JieGarden@Roguelike@Stage", "method": "HSVCount", "next": ["Next"]},
-            "Roguelike@Stage": {"roi": [0, 0, 1280, 720]},
-            "BlackFlow@Roguelike@EnteredPageClassification": {"ocrReplace": [["[^가-힣]", ""], [".*캔.$", "坎诺特"], ["메커니스트", "机械师"]]},
-        });
-        let made = fixes(&tasks(before.clone()), "YoStarKR");
-        assert_eq!(
-            Value::Object(made.clone()),
-            json!({
-                "Tales@RA@ClickShrubberyGalore": {"ocrReplace": [[".*灌木.*", "丰饶灌木林"], ["^饶潜木$", "丰饶灌木林"], ["x", "y"]]},
-                "JieGarden@Roguelike@StageGuidance": {"templThreshold": 0.9},
-                "BlackFlow@Roguelike@EnteredPageClassification": {"ocrReplace": [["[^가-힣]", ""], [".*캔.?$", "坎诺特"], ["메커니스트", "机械师"]]},
-            })
-        );
-        // MaaCore merges them into the installed tasks, which keep the rest.
-        let mut merged = tasks(before.clone());
-        merge(&mut merged, made);
-        assert_eq!(merged[guidance], json!({"Doc": "指点迷津 粉色系", "baseTask": "JieGarden@Roguelike@Stage", "method": "HSVCount", "next": ["Next"], "templThreshold": 0.9}));
-        assert_eq!(merged[shrubs]["text"], json!(["丰饶灌木林"]));
-        // The Korean client's fix only for the Korean client.
-        assert_eq!(fixes(&tasks(before.clone()), "YoStarJP").keys().collect::<Vec<_>>(), [shrubs, guidance]);
-        assert_eq!(fixes(&tasks(before.clone()), "Official").keys().collect::<Vec<_>>(), [shrubs, guidance]);
-        // With MAA's fixes installed, nothing; nor for tasks that are gone or look different.
-        let changed = |change: &dyn Fn(&mut Value)| {
-            let mut resource = before.clone();
-            change(&mut resource);
-            fixes(&tasks(resource), "YoStarKR")
-        };
-        let fixed = changed(&|all| {
-            all[shrubs]["ocrReplace"] = json!([[".*灌木.*", "丰饶灌木林"], ["^饶潜木$", "丰饶灌木林"]]);
-            all[guidance]["templThreshold"] = json!(0.9);
-            all[classification]["ocrReplace"] = json!([["[^가-힣]", ""], [".*캔.?$", "坎诺特"]]);
-        });
-        assert!(fixed.is_empty(), "{fixed:?}");
-        assert!(changed(&|all| *all = json!({})).is_empty());
-        type Change<'a> = &'a dyn Fn(&mut Value);
-        let cases: [(&str, Change); 9] = [
-            (shrubs, &|all: &mut Value| drop(all.as_object_mut().unwrap().remove("Tales@RA@ClickShrubberyGalore"))),
-            (shrubs, &|all: &mut Value| all["Tales@RA@ClickShrubberyGalore"]["ocrReplace"] = json!([["夢方.?な", "豊かな"]])),
-            (shrubs, &|all: &mut Value| drop(all["Tales@RA@ClickShrubberyGalore"].as_object_mut().unwrap().remove("ocrReplace"))),
-            (guidance, &|all: &mut Value| drop(all.as_object_mut().unwrap().remove("JieGarden@Roguelike@StageGuidance"))),
-            (guidance, &|all: &mut Value| all["JieGarden@Roguelike@StageGuidance"]["templThreshold"] = json!(0.95)),
-            (guidance, &|all: &mut Value| all["Roguelike@Stage"]["templThreshold"] = json!(0.8)),
-            (guidance, &|all: &mut Value| all["JieGarden@Roguelike@StageGuidance"]["method"] = json!("RGBCount")),
-            (classification, &|all: &mut Value| drop(all.as_object_mut().unwrap().remove("BlackFlow@Roguelike@EnteredPageClassification"))),
-            (classification, &|all: &mut Value| all["BlackFlow@Roguelike@EnteredPageClassification"]["ocrReplace"] = json!([[".*캔.+$", "坎诺特"]])),
-        ];
-        for (task, change) in cases {
-            let made = changed(change);
-            assert!(!made.contains_key(task) && made.len() == 2, "{task}: {made:?}");
+    fn a_run_s_files_replace_what_was_there() {
+        let folder = tempfile::tempdir().unwrap();
+        let at = |name: &str| folder.path().join(name);
+        let installation = Installation { library: at("lib"), core: at("core"), hot: at("hot"), changed: at("changed") };
+        std::fs::create_dir_all(at("core/resource/tasks")).unwrap();
+        let swipe = json!({"SupportList-MoveRight": {"action": "Swipe", "specificRect": [800, 680, 20, 20], "rectMove": [400, 680, 20, 20]}});
+        std::fs::write(at("core/resource/tasks/support.json"), swipe.to_string()).unwrap();
+        let tasks = at("own/resource/tasks");
+        std::fs::create_dir_all(&tasks).unwrap();
+        // From an earlier run: a file this run gets nothing for, and one that only an earlier version wrote.
+        for name in ["waits.json", "fixes.json"] {
+            std::fs::write(tasks.join(name), "{}").unwrap();
         }
+        assert_eq!(write(&at("own"), &installation, "Official", false), (false, None));
+        let mut names: Vec<String> = std::fs::read_dir(&tasks).unwrap().flatten().map(|entry| entry.file_name().to_string_lossy().into_owned()).collect();
+        names.sort();
+        assert_eq!(names, ["swipes.json"]);
+        // With nothing to write, the folders go too.
+        std::fs::remove_file(at("core/resource/tasks/support.json")).unwrap();
+        std::fs::write(tasks.join("fixes.json"), "{}").unwrap();
+        write(&at("own"), &installation, "Official", false);
+        assert!(!at("own/resource").exists());
     }
 }

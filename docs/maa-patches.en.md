@@ -29,8 +29,8 @@ it: `docs/logic/stock.md` (库存合成, 紫票商店), `docs/logic/battle.md` (
 - **MAA's resource is not changed.** Our steps are added to MaaCore's task data when one of our runs starts, and they use
   MAA's own template pictures.
 - **MAA's own tasks behave as in MAA**, with two exceptions: since patch 3 for v6.23.5 仓库识别 reads some numbers that
-  MAA's library misses (see that release's patch 3), and since patch 2 for v6.24.0-beta.1 自动编队 does not borrow a
-  support unit that is below what the 作业 asks (see that release's patch 2).
+  MAA's library misses (see that release's patch 3), and since the library for v6.24.0 自动编队 does not borrow a
+  support unit that is below what the 作业 asks (see that release's patch 1).
 
 But for these two, our code runs only when the program asks for it, through `params.maacpfs` of that `Custom` task. The column "Since"
 gives the level (below); for MAA v6.23.5 that is the patch number.
@@ -45,7 +45,7 @@ gives the level (below); for MAA v6.23.5 that is the patch number.
 ## The patch number and the level
 
 The library exports its patch number; MAA's own library has none. Since 0.1.13 the program shows it with MaaCore's
-version: the first line of a run reads `MaaCore v6.23.5-patch5` or `MaaCore v6.24.0-beta.1-patch1`, and 设置 shows the
+version: the first line of a run reads `MaaCore v6.23.5-patch5` or `MaaCore v6.24.0-patch1`, and 设置 shows the
 same. `maacpfs core <library file>` prints it for a file.
 
 The patch number starts at 1 again with every MAA release, so it does not say what a library can do. That is the
@@ -118,13 +118,15 @@ The date is that of the commit that set the number.
 
 ## The patches for MAA v6.24.0-beta.1
 
-One of MAA's pre-releases: the program is made for it since 0.1.18 (the user's choice, 2026-12-29), and installs it
-while MAA's stable release is older (`docs/logic/updates.md`, U4).
+One of MAA's pre-releases: the test version 0.1.18-beta.1 was made for it (the user's choice, 2026-12-29), and
+installed it while MAA's stable release was older (`docs/logic/updates.md`, U4).
 
 | Patch | Level | Date | First program version with it | What it brought |
 |---|---|---|---|---|
-| 1 | 6 | 2026-12-30 | 0.1.18 | what patch 5 for v6.23.5 does, on this release; the level; 紫票商店 |
-| 2 | 6 | 2026-12-31 | not published yet | a borrowed support unit must meet the 作业 |
+| 1 | 6 | 2026-12-30 | 0.1.18-beta.1 | what patch 5 for v6.23.5 does, on this release; the level; 紫票商店 |
+
+A patch 2 was built on it and tried on a device on 2026-12-31 (a borrowed support unit must meet the 作业). It was
+never published: MAA's stable v6.24.0 came out the same day, and the change is in patch 1 for that release.
 
 ### Patch 1
 
@@ -142,10 +144,20 @@ while MAA's stable release is older (`docs/logic/updates.md`, U4).
   device), the other words are MAA's own. `dry` opens and reads
   everything and buys nothing, for checks on a device.
 
-### Patch 2
+## The patches for MAA v6.24.0
 
-Built and tried on a device, not published: it is to go out with the library for MAA's stable v6.24.0.
+| Patch | Level | Date | First program version with it | What it brought |
+|---|---|---|---|---|
+| 1 | 6 | 2026-12-31 | 0.1.18 | what patch 1 for v6.24.0-beta.1 does, on this release; a borrowed support unit must meet the 作业 |
 
+### Patch 1
+
+- **The same functions** as patch 1 for v6.24.0-beta.1.
+- **The `Custom` task**: MAA wrote `CustomTask` anew for its field `sequential` (several tasks of one `Custom` task run
+  one after the other). The place where a task with `params.maacpfs` goes to our code is now
+  `CustomTask::register_task_plugins`, which gives no answer back. Settings in `params.maacpfs` that make no sense are
+  therefore refused through a task name no resource has (`MaaCPFS-Refused`), on which MAA's own check fails; the task
+  is refused as before, never run as MAA's own crafting. The program does not use `sequential`.
 - **A borrowed support unit must meet the 作业.** With 借助战 set and one group left without an operator, MaaCore
   borrows a friend's unit for it. It compares a unit's 精英 stage, level, skill level and module with what it is given
   to ask, but MAA gives it the operator's name and skill alone, so a unit of any stage and level is taken (MAA's open
@@ -166,7 +178,8 @@ Built and tried on a device, not published: it is to go out with the library for
   patch number, though: with a library of a later MAA release, numbered from 1 again, it leaves out what came with
   patches 4 and 5 for v6.23.5 (`bonus_only`, the kind `elite`, the look before a task) while that release's number is
   below 4 or 5, although the library can do it. Such a program installs only MAA's stable releases, so it does not
-  get the libraries for v6.24.0-beta.1.
+  get the libraries for v6.24.0-beta.1. It does get the library for v6.24.0, and leaves those three out with it until
+  the program is updated to 0.1.18.
 - **A newer program with an older library** leaves out what that library does not know, by its level: `bonus_only`
   and the kind `elite` below level 4 (the item is then sent as `purple`, which that library treats the same), the look
   before a task below level 5. The log says so where a setting is not carried out. 紫票商店 is not usable below level 6, and
