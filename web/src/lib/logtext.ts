@@ -231,6 +231,17 @@ export const RULES: [string, string][] = [
   ["StageInfoError", "关卡识别错误"],
   ["BattleFormation {names:none}", "开始编队 {names}"],
   ["BattleFormationSelected {name}", "选择干员: {name}"],
+  ["OperUnavailable {name}: Elite", "干员不可用: {name}, 原因: 精英化不足"],
+  ["OperUnavailable {name}: Level", "干员不可用: {name}, 原因: 等级不足"],
+  ["OperUnavailable {name}: SkillLevel", "干员不可用: {name}, 原因: 技能等级不足"],
+  ["OperUnavailable {name}: Module", "干员不可用: {name}, 原因: 所需模组未解锁"],
+  ["MissingOperators {groups:none}", "以下干员组内的干员均未拥有（每组只需其一）或未达到作业要求: {groups}"],
+  // 自动编队 borrowing a support unit, from our code in MaaCore (core-patch/files/Support.cpp).
+  ["support unit: looking for {names}", "助战: 正在寻找 {names}"],
+  ["support unit: none that meets the 作业 was found, also after refreshing the list", "助战: 多次刷新后仍未找到符合作业要求的助战干员"],
+  ["support unit: {name} borrowed", "助战: 已借用 {name}"],
+  // 自动战斗 completed an operator's requirement before the run (server/copilot.rs, Copilots::files).
+  ["作业 {id}: the 精英 stage is completed from the other requirements: {opers}", "作业 {id}: 已按其他属性要求补全精英等级: {opers}"],
   ["CurrentSteps {action} {target}", "当前步骤: {action} {target}"],
   ["CurrentStage {stage}", "当前关卡: {stage}"],
   ["SSSSettlement {why}", "保全派驻结算: {why}"],

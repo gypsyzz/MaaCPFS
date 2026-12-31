@@ -1,21 +1,22 @@
 # The patch to MaaCore
 
-MaaCrossPlatform's crafting functions (合成数量 and 库存合成, with 双芯片), its look before a task and 紫票商店 (the
-purchases in 情报凭证区) are code inside MaaCore.
+MaaCrossPlatform's crafting functions (合成数量 and 库存合成, with 双芯片), its look before a task, 紫票商店 (the
+purchases in 情报凭证区) and what 自动编队 asks of a borrowed support unit are code inside MaaCore.
 This folder holds that code and the few lines it changes in MAA's own files, to be put on each MAA release and built with
 MAA's own build setup. The design is in `docs/SPEC.md`, section 9; what each published patch number brought, and the
-level, are in `docs/maa-patches.md`.
+level, are in `docs/maa-patches.en.md` (Chinese: `docs/maa-patches.md`).
 
 | Part | Content |
 |---|---|
 | `files/` | our C++ files, copied to `src/MaaCore/Task/MaaCPFS/` of MAA's source |
-| `patches/maacore.patch` | 49 added lines in `CustomTask.cpp`, `InfrastAbstractTask.cpp` and `DepotImageAnalyzer` |
+| `patches/maacore.patch` | 67 added lines in `CustomTask.cpp`, `InfrastAbstractTask.cpp`, `BattleFormationTask.cpp` and `DepotImageAnalyzer` |
 | `base` | the MAA release the patch was last written against; it may be one of MAA's pre-releases |
 | `apply.sh` | puts both on an MAA source folder |
 | `may-publish.sh` | whether a library with this patch number may be published |
 
 Our code runs only for a `Custom` task with `MiniGame@MaterialSynthesis@Begin` whose params carry `maacpfs`. Of the
-other tasks, MAA's own crafting included, only 仓库识别 differs: `files/DepotLabels.cpp` checks where it reads the numbers. The library exports `AsstMaaCPFSPatch()`, the number of
+other tasks, MAA's own crafting included, two differ: 仓库识别, where `files/DepotLabels.cpp` checks where it reads the
+numbers, and 自动编队 of 自动战斗, where `files/Support.cpp` asks of a borrowed support unit what the 作业 asks. The library exports `AsstMaaCPFSPatch()`, the number of
 the patch, which MAA's own library does not have. The number is `PatchNumber` in `files/MaaCPFS.h`: raise it with every change
 that is published, and set it back to 1 when `base` moves to another MAA release. Move `base` before the first library for
 that release is published: the updater takes the highest number of a release, so a library published for it with the old

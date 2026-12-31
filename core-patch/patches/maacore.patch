@@ -39,6 +39,51 @@
          else if (parse_and_register_material_synthesis(task_name)) {
              Log.info("Parsed and registered MaterialSynthesis task: ", task_name);
          }
+--- a/src/MaaCore/Task/Miscellaneous/BattleFormationTask.cpp
++++ b/src/MaaCore/Task/Miscellaneous/BattleFormationTask.cpp
+@@ -10,6 +10,7 @@
+ #include "Config/TaskData.h"
+ #include "Controller/Controller.h"
+ #include "MaaUtils/ImageIo.h"
++#include "Task/MaaCPFS/Support.h"
+ #include "Task/ProcessTask.h"
+ #include "Utils/Logger.hpp"
+ #include "Vision/Matcher.h"
+@@ -127,17 +128,31 @@ bool asst::BattleFormationTask::_run()
+             if (oper.name == m_specific_support_unit.name) {
+                 m_specific_support_unit.skill = oper.skill;
+                 required_opers.clear();
+-                required_opers.emplace_back(m_specific_support_unit);
++                required_opers.emplace_back(
++                    maacpfs::asked_of_support(m_specific_support_unit, oper, m_ignore_requirements));
+                 break;
+             }
+             required_opers.emplace_back(
+-                RequiredOper { .role = BattleData.get_first_role(oper.name), .name = oper.name, .skill = oper.skill });
++                maacpfs::asked_of_support(
++                    RequiredOper { .role = BattleData.get_first_role(oper.name), .name = oper.name, .skill = oper.skill },
++                    oper,
++                    m_ignore_requirements));
+         }
+ 
+         // 先退出去招募助战再回来，好蠢
+         confirm_selection();
+         Log.info(__FUNCTION__, "| Left quick formation scene");
+-        if (auto opt = add_support_unit(required_opers)) {
++        callback(
++            AsstMsg::SubTaskExtraInfo,
++            maacpfs::support_line(basic_info_with_what("MaaCPFSLine"), required_opers, nullptr));
++        const auto opt = add_support_unit(required_opers);
++        if (!need_exit()) {
++            const std::string borrowed = opt ? opt->name : std::string();
++            callback(
++                AsstMsg::SubTaskExtraInfo,
++                maacpfs::support_line(basic_info_with_what("MaaCPFSLine"), required_opers, &borrowed));
++        }
++        if (opt) {
+             m_used_support_unit = true;
+             m_opers_in_formation->emplace(*opt, missing_group->name);
+         }
 --- a/src/MaaCore/Vision/Miscellaneous/DepotImageAnalyzer.cpp
 +++ b/src/MaaCore/Vision/Miscellaneous/DepotImageAnalyzer.cpp
 @@ -5,6 +5,7 @@

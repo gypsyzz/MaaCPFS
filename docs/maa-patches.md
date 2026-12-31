@@ -1,155 +1,149 @@
-# The patches to MaaCore
+简体中文 | [English](maa-patches.en.md)
 
-MaaCrossPlatform runs MAA's own MaaCore with a small addition of ours compiled into it. The addition is kept in
-`core-patch/`, built for each MAA release by `.github/workflows/core.yml`, and published in this repository's release
-`maacore-<MAA version>`. This page says what the addition is, what each published patch number brought, and what the
-level of a library is.
+# MaaCore 补丁
 
-How to build it: `core-patch/README.md`. Why it has this shape: `docs/SPEC.md`, section 9. What the program decides with
-it: `docs/logic/stock.md` (库存合成, 紫票商店), `docs/logic/run.md` (R41) and `docs/logic/updates.md` (U36, the level).
+MaaCrossPlatform 使用 MAA 原版的 MaaCore，并在其中编入了一小部分我们自己的代码。这部分代码放在 `core-patch/`，由
+`.github/workflows/core.yml` 针对每个 MAA 版本构建，发布在本仓库的 release `maacore-<MAA 版本>` 中。本页说明补丁加了什么、
+每个已发布的补丁号带来了什么，以及库的「等级」是什么。
 
-## What is added and what is changed
+构建方法见 `core-patch/README.md`；为什么这样设计见 `docs/SPEC.md` 第 9 节；程序据此做的判断见 `docs/logic/stock.md`
+（库存合成、紫票商店）、`docs/logic/battle.md`（B40，借助战）、`docs/logic/run.md`（R41）和 `docs/logic/updates.md`（U36，等级）。
 
-- **Our own files** go to `src/MaaCore/Task/MaaCPFS/` of MAA's source (`core-patch/files/`): the crafting
-  (`Craft.cpp`), 库存合成 (`Stock.cpp`), 双芯片 (`DualChip.cpp`), the steps they use (`Tasks.cpp`), the reading of the
-  depot's numbers (`DepotLabels.cpp`), the room labels (`Rooms.cpp`), 紫票商店 (`Shop.cpp`) and what the library is asked
-  for (`MaaCPFS.cpp`).
-- **MAA's own files** change in three places, 49 added lines in all (`core-patch/patches/maacore.patch`):
-  - `CustomTask.cpp`: a `Custom` task with `MiniGame@MaterialSynthesis@Begin` whose params carry `maacpfs` goes to our
-    code. Without `maacpfs`, MAA's own crafting runs as before.
-  - `InfrastAbstractTask.cpp`: the room label above an operator card passes through our filter while one of our crafts
-    runs.
-  - `DepotImageAnalyzer`: it keeps the items it recognised but could not read the number of, and reads a number again
-    whose box is out of line with the others of its page.
-- **MAA's resource is not changed.** Our steps are added to MaaCore's task data when one of our runs starts, and they use
-  MAA's own template pictures.
-- **MAA's own tasks behave as in MAA**, with one exception since patch 3 for v6.23.5: 仓库识别 reads some numbers that
-  MAA's library misses (see that release's patch 3).
+## 新增与改动
 
-Our code runs only when the program asks for it, through `params.maacpfs` of that `Custom` task. The column "Since"
-gives the level (below); for MAA v6.23.5 that is the patch number.
+- **我们自己的文件**放进 MAA 源码的 `src/MaaCore/Task/MaaCPFS/`（`core-patch/files/`）：合成（`Craft.cpp`）、库存合成
+  （`Stock.cpp`）、双芯片（`DualChip.cpp`）、它们用到的步骤（`Tasks.cpp`）、仓库数量的读取（`DepotLabels.cpp`）、房间标签
+  （`Rooms.cpp`）、紫票商店（`Shop.cpp`）、对借用的助战干员的要求（`Support.cpp`），以及库接受请求的入口（`MaaCPFS.cpp`）。
+- **MAA 自己的文件**改动四处，共新增 67 行（`core-patch/patches/maacore.patch`）：
+  - `CustomTask.cpp`：参数带有 `maacpfs` 的 `Custom` 任务 `MiniGame@MaterialSynthesis@Begin` 交给我们的代码。不带 `maacpfs`
+    时，MAA 自己的合成照常运行。
+  - `InfrastAbstractTask.cpp`：我们的合成运行期间，干员卡片上方的房间标签先经过我们的过滤。
+  - `DepotImageAnalyzer`：保留识别到了但读不出数量的物品；数量框与同页其他框不对齐时，重新读取该数量。
+  - `BattleFormationTask.cpp`：自动编队借用助战干员时，按作业对该干员的要求筛选，并在日志中写出正在找谁、结果如何。
+- **不改动 MAA 的资源。** 我们的步骤在我们的任务开始时加入 MaaCore 的任务数据，使用的是 MAA 自带的模板图片。
+- **MAA 自己的任务与原版行为一致**，只有两处例外：自 v6.23.5 的补丁 3 起，仓库识别能读出一些原版读不出的数量（见该版本的
+  补丁 3）；自 v6.24.0-beta.1 的补丁 2 起，自动编队不会借用低于作业要求的助战干员（见该版本的补丁 2）。
 
-| Asked for | Since | What it is |
+除这两处外，我们的代码只在程序通过该 `Custom` 任务的 `params.maacpfs` 请求时才运行。「起始」一列是等级（见下）；对
+MAA v6.23.5 而言就是补丁号。
+
+| 请求 | 起始 | 内容 |
 |---|---|---|
-| `{"count": N}` | level 1 | 合成数量: N units of the opened material |
-| `{"stock": {...}}` | level 1 | 库存合成, with 双芯片; `bonus_only` and the kind `elite` from level 4 |
-| `{"clear": true}` | level 5 | the look before a task: a popup left open is closed |
-| `{"shop": {...}}` | level 6 | 紫票商店: the purchases in 情报凭证区 of 凭证交易所 |
+| `{"count": N}` | 等级 1 | 合成数量：合成 N 个当前打开的材料 |
+| `{"stock": {...}}` | 等级 1 | 库存合成，含双芯片；`bonus_only` 和类别 `elite` 自等级 4 起 |
+| `{"clear": true}` | 等级 5 | 任务开始前看一眼画面：关闭遗留的弹窗 |
+| `{"shop": {...}}` | 等级 6 | 紫票商店：凭证交易所情报凭证区的购买 |
 
-## The patch number and the level
+## 补丁号与等级
 
-The library exports its patch number; MAA's own library has none. Since 0.1.13 the program shows it with MaaCore's
-version: the first line of a run reads `MaaCore v6.23.5-patch5` or `MaaCore v6.24.0-beta.1-patch1`, and 设置 shows the
-same. `maacpfs core <library file>` prints it for a file.
+库会导出自己的补丁号；MAA 原版的库没有。自 0.1.13 起，程序把它和 MaaCore 的版本一起显示：每次运行的第一行是
+`MaaCore v6.23.5-patch5` 或 `MaaCore v6.24.0-beta.1-patch1`，「设置」里也一样。`maacpfs core <库文件>` 可以查看某个文件的
+补丁号。
 
-The patch number starts at 1 again with every MAA release, so it does not say what a library can do. That is the
-**level**: a number that only grows and never starts again, raised with every change that the program has to know
-about (`FeatureLevel` in `core-patch/files/MaaCPFS.h`). The libraries export it since the one for MAA v6.24.0-beta.1
-(`AsstMaaCPFSLevel`). The libraries for MAA v6.23.5 have no such function; for them the level is their patch number,
-1 to 5. MAA's own library has 0. Since 0.1.18 the program decides by the level what it may ask a library for; up to
-0.1.17 it decided by the patch number. The level is not shown on the page or in the log.
+补丁号在每个 MAA 版本重新从 1 开始，所以它说明不了一个库能做什么。能说明这一点的是**等级**：只增不减、从不重置的数字，
+每当有程序需要知道的改动时加一（`core-patch/files/MaaCPFS.h` 中的 `FeatureLevel`）。自 MAA v6.24.0-beta.1 的库起，库会导出它
+（`AsstMaaCPFSLevel`）。MAA v6.23.5 的库没有这个函数，它们的等级就是补丁号，1 到 5。MAA 原版的库是 0。自 0.1.18 起，程序按
+等级决定可以向库请求什么；0.1.17 及之前按补丁号决定。等级不在页面或日志中显示。
 
-With MAA's own library a list run leaves 库存合成 out with a warning, a single run of 库存合成 or 合成数量 is refused
-with the reason, there is no look before a task, and 紫票商店 is marked as not usable.
+使用 MAA 原版的库时：列表运行会跳过库存合成并给出警告，单次运行库存合成或合成数量会被拒绝并说明原因，任务开始前不看
+画面，紫票商店标记为不可用。
 
-## The patches for MAA v6.23.5
+## MAA v6.23.5 的补丁
 
-The date is that of the commit that set the number.
+日期是设定该补丁号的提交日期。
 
-| Patch | Date | First program version with it | What it brought |
+| 补丁 | 日期 | 首个包含它的程序版本 | 内容 |
 |---|---|---|---|
-| 1 | 2026-12-22 | 0.1.0 | 合成数量, 库存合成 with 双芯片, the rules for the workshop's operator |
-| 2 | 2026-12-24 | 0.1.12 | an item whose number cannot be read is no longer taken for one the depot does not have |
-| 3 | 2026-12-25 | 0.1.13 | the depot's numbers are read again where their box is out of line |
-| 4 | 2026-12-28 | 0.1.16 | 仅在有对应加成干员时加工, lower tiers for 自定义材料, the way into the depot, an ingredient that has run out |
-| 5 | 2026-12-28 | 0.1.17 | the look before a task that closes a popup left open |
+| 1 | 2026-12-22 | 0.1.0 | 合成数量、库存合成（含双芯片）、加工站干员的规则 |
+| 2 | 2026-12-24 | 0.1.12 | 读不出数量的物品不再被当作仓库里没有 |
+| 3 | 2026-12-25 | 0.1.13 | 数量框不对齐时重新读取仓库数量 |
+| 4 | 2026-12-28 | 0.1.16 | 仅在有对应加成干员时加工、自定义材料的低级材料、进入仓库的路径、用完的原料 |
+| 5 | 2026-12-28 | 0.1.17 | 任务开始前关闭遗留的弹窗 |
 
-### Patch 1
+### 补丁 1
 
-- **合成数量**: crafts a number of the opened material whatever the game's 需加工 number says, with missing ingredients
-  crafted on the way. It is MaaCore's own crafting (`synthesize_material`) with the batch size read back from the page.
-- **库存合成**: scans the depot, then crafts each wanted item up to its target in the workshop, in the order the program
-  gives; 双芯片 are made in a factory, and the line is set back to what it made before.
-- **The workshop's operator**: never a unit with the slot empty or with 超负荷加工; the operator is taken out at the
-  end.
-- **Rested operators are not passed over**: MaaCore reads a label above each operator card to see whether the operator
-  is stationed somewhere, and an operator without a room has only artwork there, which often reads as a few digits.
-  While one of our crafts runs, a reading that is no room of the base counts as no room.
+- **合成数量**：不管游戏里「需加工」的数字是多少，合成指定数量的当前材料，缺少的原料顺路合成。用的是 MaaCore 自己的合成
+  （`synthesize_material`），每批份数从页面读回。
+- **库存合成**：先识别仓库，再按程序给出的顺序，在加工站把每种需要的材料合成到目标数量；双芯片在制造站制作，完成后把
+  生产线改回原来的产物。
+- **加工站的干员**：没有干员进驻或开着「超负荷加工」时，一个也不合成；结束时撤下干员。
+- **休息好的干员不会被漏掉**：MaaCore 通过干员卡片上方的标签判断干员是否已进驻别处，而没有进驻任何房间的干员那里只有
+  立绘，常被读成几个数字。我们的合成运行期间，读到的内容不是基建里的房间时，一律算作没有进驻。
 
-### Patch 2
+### 补丁 2
 
-- **What counts as 0.** The game's depot does not list what the account has none of, so an item the scan did not find
-  is 0. An item the scan found but could not read the number of was left out by MaaCore in the same way and so also
-  counted as 0. It is now kept apart: as a wanted item it is skipped with a warning instead of being crafted from 0.
+- **什么算 0。** 游戏的仓库不显示一个都没有的物品，所以识别不到的物品就是 0。识别到了但读不出数量的物品，MaaCore 同样
+  不放进结果，于是也被算成 0。现在两者分开：这样的物品如果是要合成的，会给出警告并跳过，而不是按 0 去合成。
 
-### Patch 3
+### 补丁 3
 
-- **The depot's numbers.** MaaCore finds the dark label under an item's number and reads what is bright inside one box
-  around it. One wrong spot makes the box too large and the reading fails (RMA70-24 on one emulator was never read).
-  The depot is a table, so every label has the same top, bottom and right edge. A box with an edge outside
-  Q1 - 2.5 IQR to Q3 + 2.5 IQR of its page, the IQR counted as at least 4 px, is looked for again where the others are.
-  This is the one change that MAA's own 仓库识别 also gets.
+- **仓库的数量。** MaaCore 先找到物品数量下方的深色标签，再在围绕它的一个框里读取亮色部分。只要一个点找错，框就会过大，
+  读取失败（某个模拟器上的 RMA70-24 一直读不出来）。仓库是一张表，所有标签的上、下、右边缘都相同。如果一个框的某条边
+  落在同页的 Q1 − 2.5 IQR 到 Q3 + 2.5 IQR 之外（IQR 至少按 4 px 计），就在其他框所在的位置重新找。MAA 自己的仓库识别
+  得到的改动只有这一处。
 
-### Patch 4
+### 补丁 4
 
-- **仅在有对应加成干员时加工** (`bonus_only`): a unit is crafted only while the recipe page shows the green byproduct
-  bonus for the stationed operator. Without it another operator is chosen once; with still none the item ends, and the
-  rest of its group (精英材料, or 技巧概要) is not tried in that run.
-- **The kind `elite`**: a 精英材料 below purple, which only 自定义材料 asks for.
-- **The way into the depot**: each step of MAA's way in waits for its page, and the way is gone up to three times. On a
-  slow device MAA's second tap on the depot's entry opened 保险库, and the scan read that page.
-- **A second scan**: a scan that read nothing is done once more, after going back to the main screen.
-- **The recipe on the page** is looked at up to three times before it counts as not recognised.
-- **An ingredient that has run out and has no recipe of its own** (源岩 for 固源岩): the page then has no label and
-  加工份数 reads 0. The item ends as short of ingredients; before, the greyed-out 开始加工 was pressed and waited on.
+- **仅在有对应加成干员时加工**（`bonus_only`）：只有配方页面显示进驻干员的绿色副产品加成时才合成。没有加成时换一次干员；
+  仍然没有，该材料结束，同组的其余材料（精英材料或技巧概要）本次运行不再尝试。
+- **类别 `elite`**：紫色以下的精英材料，只有自定义材料会用到。
+- **进入仓库的路径**：MAA 进入仓库的每一步都等页面出现，整条路径最多走三次。在较慢的设备上，MAA 对仓库入口的第二次点击
+  会打开「保险库」，识别读到的是那个页面。
+- **第二次识别**：什么都没读到时，返回主界面后再识别一次。
+- **页面上的配方**最多看三次，之后才算未识别。
+- **用完且自身没有配方的原料**（固源岩的源岩）：这时页面上没有标签，「加工份数」读作 0。该材料按原料不足结束；此前会去点
+  灰掉的「开始加工」并一直等待。
 
-### Patch 5
+### 补丁 5
 
-- **The look before a task** (`clear`): one look at the screen. A page with a back button is left as it is; without one,
-  the close button of a popup is tapped, the ones MAA's 开始唤醒 closes (`CloseAnno`, `CloseAnnoTexas`,
-  `CloseAnnoSpecialAccess`), up to three times in a row. It starts nothing and logs in nowhere. The program asks for it
-  before each daily task of a list run, and never in a run started by hand.
+- **任务开始前看一眼画面**（`clear`）：只看一次。有返回键的页面保持原样；没有返回键时，点掉弹窗的关闭按钮（与 MAA 的
+  开始唤醒关闭的相同：`CloseAnno`、`CloseAnnoTexas`、`CloseAnnoSpecialAccess`），最多连续三次。它不启动任何东西，也不登录。
+  程序在列表运行的每个日常任务前请求它，手动开始的运行从不请求。
 
-## The patches for MAA v6.24.0-beta.1
+## MAA v6.24.0-beta.1 的补丁
 
-One of MAA's pre-releases: the program is made for it since 0.1.18 (the user's choice, 2026-12-29), and installs it
-while MAA's stable release is older (`docs/logic/updates.md`, U4).
+这是 MAA 的一个预发布版：程序自 0.1.18 起以它为基础（2026-12-29 的决定），在 MAA 的稳定版比它旧时安装它
+（`docs/logic/updates.md`，U4）。
 
-| Patch | Level | Date | First program version with it | What it brought |
+| 补丁 | 等级 | 日期 | 首个包含它的程序版本 | 内容 |
 |---|---|---|---|---|
-| 1 | 6 | 2026-12-30 | 0.1.18 | what patch 5 for v6.23.5 does, on this release; the level; 紫票商店 |
+| 1 | 6 | 2026-12-30 | 0.1.18 | v6.23.5 补丁 5 的全部功能移到这个版本；等级；紫票商店 |
+| 2 | 6 | 2026-12-31 | 尚未发布 | 借用的助战干员必须满足作业要求 |
 
-### Patch 1
+### 补丁 1
 
-- **The same functions** as patch 5 for v6.23.5. `maacore.patch` holds the same 49 lines at new positions.
-- **The depot scan's swipe**: MAA removed the helper with which our scan swiped to the next page while it read the one
-  before. The swipe is now a step made on the thread of our scan and only run on the other one, as MAA's own scan
-  does since this release.
-- **The level** is new: `AsstMaaCPFSLevel` gives 6.
-- **紫票商店** (`shop`): in 情报凭证区 of 凭证交易所 everything in stock is bought, the most of each, but the items whose
-  name holds one of the words given (`skip`). Its steps are those of MAA's own shops: the way in of 绿票商店 and
-  黄票商店, the choice of the item and the blacklist of 活动商店, 最多 and 购买物品, the end of the purchases when 最多
-  leaves 0. The page is read as text (each card's name and 剩余N), so no picture of an item is needed and an item the
-  game adds later is bought like the others. The zone's name and the word on a sold-out card are written into the library for every client (tried on the Chinese
-  and the Japanese one; the English, Korean and Taiwanese words are from the game's text table and not yet tried on a
-  device), the other words are MAA's own. `dry` opens and reads
-  everything and buys nothing, for checks on a device.
+- **功能相同**：与 v6.23.5 的补丁 5 一致。`maacore.patch` 还是那 49 行，只是位置变了。
+- **仓库识别的滑动**：我们的识别原本一边读当前页、一边滑到下一页，MAA 移除了它所用的辅助函数。现在滑动改为在我们识别的
+  线程上准备、只在另一个线程上执行的一步，与 MAA 自己的识别从这个版本起的做法相同。
+- **等级**是新增的：`AsstMaaCPFSLevel` 返回 6。
+- **紫票商店**（`shop`）：在凭证交易所的情报凭证区购买所有有库存的商品，每种买到最多，名称含有给定词语（`skip`）的除外。
+  步骤与 MAA 自己的商店相同：进入方式同绿票商店和黄票商店，选择商品和黑名单同活动商店，「最多」和「购买物品」，「最多」
+  之后数量为 0 时结束购买。页面按文字读取（每张卡片的名称和「剩余N」），因此不需要商品图片，游戏以后新增的商品也照样
+  购买。分区名称和售罄卡片上的文字已为每个客户端写进库里（官服和日服已试过；英文、韩文和繁中的文字取自游戏文本表，
+  尚未在设备上试过），其余文字用 MAA 自己的。`dry` 会打开并读取全部内容但什么都不买，用于在设备上检查。
 
-## An older program with a newer library, and the other way round
+### 补丁 2
 
-- **A newer library with an older program** works as that program expects: what a later patch brought is either asked
-  for by the program, or makes a step more patient or a reading more careful. A program up to 0.1.17 decides by the
-  patch number, though: with a library of a later MAA release, numbered from 1 again, it leaves out what came with
-  patches 4 and 5 for v6.23.5 (`bonus_only`, the kind `elite`, the look before a task) while that release's number is
-  below 4 or 5, although the library can do it. Such a program installs only MAA's stable releases, so it does not
-  get the libraries for v6.24.0-beta.1.
-- **A newer program with an older library** leaves out what that library does not know, by its level: `bonus_only`
-  and the kind `elite` below level 4 (the item is then sent as `purple`, which that library treats the same), the look
-  before a task below level 5. The log says so where a setting is not carried out. 紫票商店 is not usable below level 6, and
-  says so on the page.
-- **Numbers only go up** within one MAA release, and since 0.1.13 the program takes the highest one published for its
-  MAA version with 更新 MaaCore. Since 0.1.18 that version is MAA's stable release, or the release the program is made
-  for (`core-patch/base`) while the stable one is older; later pre-releases of MAA are not followed. For a new MAA
-  release the count starts at 1 again; the level goes on. Until a patch for it is published the program keeps the
-  patched library it has, says that a newer MaaCore is waiting, and offers MAA's own library, without our functions,
-  to those who want it at once.
+已构建并在设备上试过，尚未发布：将随 MAA 稳定版 v6.24.0 的库一起发布。
+
+- **借用的助战干员必须满足作业要求。** 开启借助战且只有一个干员组缺人时，MaaCore 会为它借一名好友的助战干员。MaaCore
+  会把助战干员的精英阶段、等级、技能等级和模组与要求比较，但 MAA 只把干员名和技能交给它，于是任何精英阶段和等级的同名
+  干员都会被借来（MAA 尚未解决的 #16468）。现在交给它的是作业对该干员的要求：精英阶段、等级、技能等级和模组；勾选
+  「忽略干员属性要求」时只看精英阶段，与玩家自己的干员相同。
+- **寻找过程是 MAA 自己的**：读取该职业的整个助战列表，没有合适的就刷新后再读，每名干员最多刷新五次，只找干员组里的
+  前三名。列表里同一干员有多名时，只打开第一个精英阶段和等级达标的；如果它的技能等级或模组不够，要等刷新后再看。
+- **日志里多两行**：正在找谁（`助战: 正在寻找 银灰 精2 Lv.90`），然后是借到的干员，或者多次刷新后仍未找到。
+- 等级仍为 6：程序没有新的请求。
+
+## 旧程序配新库，以及新程序配旧库
+
+- **新库配旧程序**：按旧程序的预期工作。后来的补丁带来的东西，要么需要程序请求，要么只是让某一步更有耐心、某次读取
+  更仔细。不过 0.1.17 及之前的程序按补丁号判断：遇到编号重新从 1 开始的新 MAA 版本的库，只要该版本的补丁号低于 4 或 5，
+  它就不会使用 v6.23.5 补丁 4 和 5 带来的功能（`bonus_only`、类别 `elite`、任务开始前看画面），尽管库是支持的。这样的
+  程序只安装 MAA 的稳定版，所以拿不到 v6.24.0-beta.1 的库。
+- **新程序配旧库**：按等级略去旧库不支持的部分：等级 4 以下没有 `bonus_only` 和类别 `elite`（该材料改按 `purple` 发送，
+  旧库的处理相同），等级 5 以下任务开始前不看画面。设置没有生效时日志会说明。等级 6 以下紫票商店不可用，页面上会说明。
+- **补丁号只升不降**（同一个 MAA 版本内）。自 0.1.13 起，程序在「更新 MaaCore」时取所用 MAA 版本下已发布的最高补丁号。
+  自 0.1.18 起，这个版本是 MAA 的稳定版，或者在稳定版更旧时是程序所基于的版本（`core-patch/base`）；之后的 MAA 预发布版
+  不会跟进。新的 MAA 版本重新从 1 计数，等级继续累加。在它的补丁发布之前，程序继续使用现有的带补丁的库，提示有更新的
+  MaaCore 在等待，并为想立即更新的人提供不含我们功能的 MAA 原版库。

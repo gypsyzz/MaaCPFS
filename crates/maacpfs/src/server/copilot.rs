@@ -17,9 +17,10 @@ use super::{
     doc,
     error::{ApiError, ApiResult},
     install,
+    log::Level,
     profile::Profile,
     render::{get_path, sent_params, set_path},
-    resource,
+    requirements, resource,
     run::{self, Start},
 };
 use crate::prepare::Installation;
@@ -32,6 +33,8 @@ const MAX_TILE_FILE: u64 = 8 * 1024 * 1024;
 const FETCH_AT_ONCE: usize = 4;
 const MAX_FILES: usize = 200;
 const KEEP_SECONDS: u64 = 3600;
+/// Beside the 作业 files: the copies a run reads.
+const READY: &str = "ready";
 const TITLE_MAX: usize = 120;
 const DETAILS_MAX: usize = 600;
 const NAME_MAX: usize = 40;
@@ -371,6 +374,11 @@ impl Copilots {
         self.folder.join(format!("{number}.json"))
     }
 
+    /// The copy of a 作业 that a run reads, its operators' requirements completed.
+    fn ready_path(&self, number: i64) -> PathBuf {
+        self.folder.join(READY).join(format!("{number}.json"))
+    }
+
     /// One answer of prts.plus, its `status_code` 200 checked.
     fn get(&self, url: &str, number: i64, what: &str) -> ApiResult<Value> {
         let config = ureq::Agent::config_builder().timeout_global(Some(Duration::from_secs(20))).timeout_connect(Some(Duration::from_secs(10))).max_redirects(0).http_status_as_error(false).user_agent(concat!("MaaCPFS/", env!("CARGO_PKG_VERSION"))).build();
@@ -454,6 +462,7 @@ impl Copilots {
             let path = self.folder.join(&name);
             let old = mtime(&path).is_some_and(|(modified, _)| modified.elapsed().is_ok_and(|age| age.as_secs() > KEEP_SECONDS));
             if !keep.contains(&number) && old && std::fs::remove_file(&path).is_ok() {
+                let _ = std::fs::remove_file(self.ready_path(number));
                 removed += 1;
             }
         }
@@ -548,9 +557,13 @@ impl Copilots {
     }
 
     /// The files of a run's 作业; one that is gone is downloaded again; every one must still be of the entry's kind.
-    pub fn files(&self, installation: Option<&Installation>, task_type: &str, numbers: &[i64]) -> ApiResult<HashMap<i64, PathBuf>> {
+    /// 理智作业 and 保全派驻, where MaaCore makes the squad: the run reads a copy with the operators' requirements completed
+    /// (`requirements::complete`), written anew at every start; with the files come the lines about it for the log.
+    pub fn files(&self, installation: Option<&Installation>, task_type: &str, numbers: &[i64]) -> ApiResult<(HashMap<i64, PathBuf>, Vec<String>)> {
         let mut files = HashMap::new();
         let mut kinds = Vec::new();
+        let mut lines = Vec::new();
+        let known = (task_type != "ParadoxCopilot").then(|| requirements::rarities(installation));
         for number in numbers {
             if files.contains_key(number) {
                 continue;
@@ -565,10 +578,24 @@ impl Copilots {
                 }
             };
             kinds.push((*number, self.describe(installation, *number, &content)["kind"].as_str().unwrap_or_default().to_owned()));
-            files.insert(*number, std::path::absolute(self.path(*number)).unwrap_or_else(|_| self.path(*number)));
+            let path = match &known {
+                Some(known) => {
+                    let mut ready = content;
+                    let changed = requirements::complete(&mut ready, known);
+                    if !changed.is_empty() {
+                        lines.push(format!("作业 {number}: the 精英 stage is completed from the other requirements: {}", changed.iter().map(|(name, stage)| format!("{name} 精{stage}")).collect::<Vec<_>>().join(", ")));
+                    }
+                    let path = self.ready_path(*number);
+                    let _one = self.write.lock().expect("copilot write lock");
+                    doc::write_atomic(&path, Value::Object(ready).to_string().as_bytes()).map_err(|error| ApiError::new(500, format!("cannot write the copy of 作业 {number} for the run: {error}")))?;
+                    path
+                }
+                None => self.path(*number),
+            };
+            files.insert(*number, std::path::absolute(&path).unwrap_or(path));
         }
         Self::check_kind(task_type, &kinds)?;
-        Ok(files)
+        Ok((files, lines))
     }
 }
 
@@ -626,11 +653,11 @@ pub async fn start(app: &Arc<App>, profile: &Arc<Profile>, entry: &Value, option
     let jobs = jobs_of(options, &task_type)?;
     let numbers: Vec<i64> = jobs.iter().map(|(id, _)| *id).collect();
     let (copilots, installation, kind) = (profile.copilots.clone(), install::installed(&app.data).map(|installed| installed.installation), task_type.clone());
-    let files = tokio::task::spawn_blocking(move || copilots.files(installation.as_ref(), &kind, &numbers)).await.map_err(|_| ApiError::new(500, "the 作业 files could not be read"))?.map_err(|failure| failure.field("options.jobs"))?;
+    let (files, lines) = tokio::task::spawn_blocking(move || copilots.files(installation.as_ref(), &kind, &numbers)).await.map_err(|_| ApiError::new(500, "the 作业 files could not be read"))?.map_err(|failure| failure.field("options.jobs"))?;
     let fields: Vec<Value> = entry["fields"].as_array().cloned().unwrap_or_default();
     let params = task_params(&task_type, options, &fields, &files)?;
     let task = crate::protocol::Task { id: format!("niuza-{value}"), kind: task_type, name: String::new(), params };
-    run::start(app, profile, &config, Start { kind: "niuza", label: value, tasks: vec![task], after: None, lines: Vec::new() })
+    run::start(app, profile, &config, Start { kind: "niuza", label: value, tasks: vec![task], after: None, lines: lines.into_iter().map(|line| (Level::Info, line)).collect() })
 }
 
 #[cfg(test)]
@@ -673,5 +700,27 @@ mod tests {
         assert_eq!(task_params("SSSCopilot", &options(json!({"jobs": [{"id": 1}, {"id": 2}]})), &[], &files).unwrap_err().message, "保全派驻 runs one 作业");
         assert_eq!(jobs_of(&options(json!({})), "Copilot").unwrap_err().field.as_deref(), Some("options.jobs"));
         assert_eq!(referenced_ids(&json!({"Copilot": {"jobs": [{"id": 3}]}}), &[json!({"params": {"filename": "/x/copilot/12.json"}})]), [3, 12]);
+    }
+
+    #[test]
+    fn a_run_reads_the_completed_copy() {
+        let folder = tempfile::tempdir().unwrap();
+        let copilots = Copilots::new(folder.path().join("copilot"), String::new());
+        let read = |path: &Path| serde_json::from_slice::<Value>(&std::fs::read(path).unwrap()).unwrap();
+        let job = json!({"stage_name": "1-7", "actions": [], "opers": [{"name": "维什戴尔", "skill": 1, "requirements": {"level": 90}}, {"name": "陈", "skill": 3}], "groups": [{"name": "奶", "opers": [{"name": "闪灵", "skill": 2, "requirements": {"elite": 1, "skill_level": 10}}]}]});
+        copilots.store(7, job.as_object().unwrap()).unwrap();
+        copilots.store(8, json!({"stage_name": "mem_amiya_1", "actions": [], "opers": [{"name": "阿米娅", "skill": 3}]}).as_object().unwrap()).unwrap();
+
+        // 理智作业: the copy, with a line for what is compared from now on; not for the stage that only repeats the skill.
+        let (files, lines) = copilots.files(None, "Copilot", &[7, 7]).unwrap();
+        assert_eq!(files[&7], std::path::absolute(folder.path().join("copilot/ready/7.json")).unwrap());
+        assert_eq!(lines, ["作业 7: the 精英 stage is completed from the other requirements: 维什戴尔 精2, 闪灵 精2"]);
+        let ready = read(&files[&7]);
+        assert_eq!((&ready["opers"][0]["requirements"], &ready["opers"][1]["requirements"], &ready["groups"][0]["opers"][0]["requirements"]), (&json!({"level": 90, "elite": 2}), &json!({"elite": 2}), &json!({"elite": 2, "skill_level": 10})));
+        assert_eq!(read(&copilots.path(7)), job, "the 作业 as prts.plus gave it stays");
+        // 悖论模拟 makes no squad: the 作业 itself.
+        let (files, lines) = copilots.files(None, "ParadoxCopilot", &[8]).unwrap();
+        assert_eq!((files[&8].clone(), lines.is_empty(), folder.path().join("copilot/ready/8.json").exists()), (std::path::absolute(copilots.path(8)).unwrap(), true, false));
+        assert_eq!(copilots.files(None, "Copilot", &[8]).unwrap_err().code.as_deref(), Some("wrong_kind"));
     }
 }

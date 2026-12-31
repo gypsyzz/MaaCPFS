@@ -185,6 +185,23 @@ test("the timer switch that the program switched off", () => {
   assert.ok(state.endsWith("；定时已关闭，需要手动重新开启"), state);
 });
 
+test("自动编队: an operator that does not meet the 作业, and a squad that cannot be made", () => {
+  const log = {
+    "BattleFormation 维什戴尔, 输出": "开始编队 维什戴尔, 输出",
+    "BattleFormationSelected 陈": "选择干员: 陈",
+    "OperUnavailable 维什戴尔: Level": "干员不可用: 维什戴尔, 原因: 等级不足",
+    "OperUnavailable 维什戴尔: Elite": "干员不可用: 维什戴尔, 原因: 精英化不足",
+    "OperUnavailable 陈: SkillLevel": "干员不可用: 陈, 原因: 技能等级不足",
+    "OperUnavailable 陈: Module": "干员不可用: 陈, 原因: 所需模组未解锁",
+    "MissingOperators 维什戴尔, 输出 (陈 / 银灰)": "以下干员组内的干员均未拥有（每组只需其一）或未达到作业要求: 维什戴尔, 输出 (陈 / 银灰)",
+    "作业 113189: the 精英 stage is completed from the other requirements: 维什戴尔 精2, 乌尔比安 精2": "作业 113189: 已按其他属性要求补全精英等级: 维什戴尔 精2, 乌尔比安 精2",
+    "support unit: looking for 银灰 精2 Lv.90 / 陈": "助战: 正在寻找 银灰 精2 Lv.90 / 陈",
+    "support unit: 银灰 borrowed": "助战: 已借用 银灰",
+    "support unit: none that meets the 作业 was found, also after refreshing the list": "助战: 多次刷新后仍未找到符合作业要求的助战干员",
+  };
+  for (const [line, text] of Object.entries(log)) assert.equal(zh(line), text, line);
+});
+
 test("what no rule knows stays as it is", () => {
   for (const line of ["something new happened", "Mission Error", "", "{", "  \"address\": \"127.0.0.1:5555\""]) assert.equal(zh(line), line);
 });

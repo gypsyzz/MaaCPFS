@@ -114,3 +114,16 @@ release.
   and of the drop item that the data names (B36, new, with W17).
 - 紫票商店, new on 牛杂: everything in stock in 情报凭证区 is bought, but what is ticked or typed (K42 to K44, with K28,
   K31, K32 and K34). It needs level 6 of our library; tried on the Chinese and the Japanese client, the others' words are in but untried.
+
+**2026-12-31**
+
+- 自动战斗: a 理智作业 and a 保全派驻 run from a copy in which every operator's required 精英 stage is completed from the
+  skill, the skill level, the module and the level, because MaaCore compares a level only beside a stage and refuses a
+  作业 whose stage is too low (B37 and B38, new, with B16 and S36). The log names an operator that 自动编队 passed over
+  and the groups left without one (B39, new).
+- 自动战斗: a support unit that 自动编队 borrows must meet what the 作业 asks of the operator; before, MaaCore took any
+  unit of the name. This is in our library from patch 2 for v6.24.0-beta.1 on; the refreshes of the support list are
+  MaaCore's own (B40, new).
+- 借助战 on a device with a hidden navigation bar, such as a redroid container: MAA's swipes along the support list
+  made the bar slide in over the game, and MaaCore then recognised no unit and borrowed nobody. The run's own task
+  files move those swipes up from the screen's lower edge; by the user's choice (P30).

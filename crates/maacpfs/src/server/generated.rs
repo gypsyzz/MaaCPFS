@@ -7,7 +7,9 @@
 //!   number in the top row without a tap of its own;
 //! - the 获得物资 popup of the mail, closed where MAA's own steps only look for the way home (not in maa-webui);
 //! - MAA's own fixes of its task files that came after the package installed, word for word, each only while the
-//!   installed task is still as it was before the fix (`FIXES`; the user's choice, 2026-12-29).
+//!   installed task is still as it was before the fix (`FIXES`; the user's choice, 2026-12-29);
+//! - MAA's swipes along the support list, moved up from the screen's lower edge (`support_swipes`; the user's choice,
+//!   2026-12-31).
 //!
 //! The tasks are merged as MaaCore's TaskData does it, so a step that an update changes is followed by itself, and one
 //! that no longer qualifies is left out. maa-cli loaded the client's own folders after the web UI's file; ours load
@@ -70,6 +72,16 @@ pub const MAIL_DONE: &str = "ReceivedAllMail";
 /// Closes that popup in the 信用商店: found by the icon above its title, tapped at the button below.
 pub const ITEMS_POPUP: &str = "CreditShop-Bought";
 pub const MAIL_ITEMS: &str = "MaaCPFSMailItems";
+
+/// MAA's swipes along the support list of 借助战: each starts and ends at y 680 of 720, in the strip where a device
+/// with a hidden navigation bar keeps it (a redroid container: the lowest 96 rows at density 320). There the swipe
+/// makes the bar slide in over the game, and MaaCore recognises no support unit under it, so nobody is borrowed (seen
+/// 2026-12-31).
+pub const SUPPORT_SWIPES: [&str; 3] = ["SupportList-MoveToHead", "SupportList-MoveRight", "SupportList-MoveLeft"];
+/// From this row down a swipe counts as one along the lower edge.
+const EDGE_FROM: i64 = 600;
+/// Where such a swipe goes instead, on the cards of the list, which scrolls the same from there (tried on a device).
+pub const SWIPE_ROW: i64 = 420;
 
 /// One of MAA's fixes: the field of one task as MAA corrected it.
 struct Fix {
@@ -443,6 +455,27 @@ pub fn fixes(tasks: &Tasks, client_type: &str) -> Tasks {
     generated
 }
 
+/// The swipes of SUPPORT_SWIPES that still run along the lower edge, with both their ends moved up to SWIPE_ROW; with
+/// no `baseTask`, MaaCore merges the two fields into the installed task. Nothing for one that is gone, is no swipe, or
+/// lies elsewhere by now.
+pub fn support_swipes(tasks: &Tasks) -> Tasks {
+    let mut generated = Tasks::new();
+    for name in SUPPORT_SWIPES {
+        let Some(task) = tasks.contains_key(name).then(|| effective(tasks, name).ok()).flatten() else { continue };
+        if task.get("action") != Some(&json!("Swipe")) {
+            continue;
+        }
+        let moved = |key: &str| {
+            let rect: Vec<i64> = task.get(key)?.as_array()?.iter().map(Value::as_i64).collect::<Option<_>>()?;
+            (rect.len() == 4 && rect[1] >= EDGE_FROM).then(|| json!([rect[0], SWIPE_ROW, rect[2], rect[3]]))
+        };
+        if let (Some(from), Some(to)) = (moved("specificRect"), moved("rectMove")) {
+            generated.insert(name.to_owned(), json!({"specificRect": from, "rectMove": to}));
+        }
+    }
+    generated
+}
+
 /// The tasks as MaaCore has them for the client type: the resource folders in its order, then the client's own.
 pub fn load(installation: &Installation, client_type: &str) -> Result<Tasks, String> {
     let folders = resource::dirs(installation);
@@ -462,8 +495,11 @@ pub fn load(installation: &Installation, client_type: &str) -> Result<Tasks, Str
 pub fn write(layer: &Path, installation: &Installation, client_type: &str, with_permits: bool) -> (bool, Option<String>) {
     let folder = layer.join("resource/tasks");
     let (generated, warning) = match load(installation, client_type) {
-        Ok(tasks) => ([("waits.json", waits(&tasks, WAIT_LOOKS)), ("mail.json", mail(&tasks)), ("permits.json", if with_permits { permits(&tasks) } else { Tasks::new() }), ("fixes.json", fixes(&tasks, client_type))], None),
-        Err(reason) => ([("waits.json", Tasks::new()), ("mail.json", Tasks::new()), ("permits.json", Tasks::new()), ("fixes.json", Tasks::new())], Some(format!("cannot read the resource's tasks, so this run does not wait longer for the game's server nor read the recruitment permits: {reason}"))),
+        Ok(tasks) => ([("waits.json", waits(&tasks, WAIT_LOOKS)), ("mail.json", mail(&tasks)), ("permits.json", if with_permits { permits(&tasks) } else { Tasks::new() }), ("fixes.json", fixes(&tasks, client_type)), ("swipes.json", support_swipes(&tasks))], None),
+        Err(reason) => (
+            [("waits.json", Tasks::new()), ("mail.json", Tasks::new()), ("permits.json", Tasks::new()), ("fixes.json", Tasks::new()), ("swipes.json", Tasks::new())],
+            Some(format!("cannot read the resource's tasks, so this run does not wait longer for the game's server nor read the recruitment permits: {reason}")),
+        ),
     };
     let mut reading = false;
     for (name, tasks) in generated {
@@ -570,6 +606,47 @@ mod tests {
         changed["NumberOcrReplace"]["maxTimes"] = json!(3);
         assert!(permits(&changed).is_empty());
         assert_eq!(permits_problem(&changed).unwrap().unwrap(), "NumberOcrReplace has maxTimes");
+    }
+
+    #[test]
+    fn the_support_list_s_swipes_leave_the_lower_edge() {
+        // As MAA v6.24.0-beta.1 has them (tasks/Copilot/formation.json).
+        let before = json!({
+            "SupportList-MoveToHead": {"algorithm": "JustReturn", "action": "Swipe", "specificRect": [200, 680, 1, 1], "rectMove": [500, 680, 1, 1], "specialParams": [150, 1, 20, 0], "postDelay": 500},
+            "SupportList-MoveRight": {"algorithm": "JustReturn", "action": "Swipe", "specificRect": [500, 680, 1, 1], "rectMove": [200, 680, 1, 1], "specialParams": [150, 1, 20, 0], "postDelay": 500},
+            "SupportList-MoveLeft": {"algorithm": "JustReturn", "action": "Swipe", "specificRect": [200, 680, 1, 1], "rectMove": [500, 680, 1, 1], "specialParams": [150, 1, 20, 0], "postDelay": 500},
+            "SupportList-DetailPanel-SelectModule-MoveRight": {"algorithm": "JustReturn", "action": "Swipe", "specificRect": [1081, 500, 1, 1], "rectMove": [741, 500, 1, 1]},
+        });
+        let made = support_swipes(&tasks(before.clone()));
+        assert_eq!(
+            Value::Object(made.clone()),
+            json!({
+                "SupportList-MoveToHead": {"specificRect": [200, 420, 1, 1], "rectMove": [500, 420, 1, 1]},
+                "SupportList-MoveRight": {"specificRect": [500, 420, 1, 1], "rectMove": [200, 420, 1, 1]},
+                "SupportList-MoveLeft": {"specificRect": [200, 420, 1, 1], "rectMove": [500, 420, 1, 1]},
+            })
+        );
+        // MaaCore merges them into the installed tasks, which keep the rest.
+        let mut merged = tasks(before.clone());
+        merge(&mut merged, made);
+        assert_eq!(merged["SupportList-MoveRight"], json!({"algorithm": "JustReturn", "action": "Swipe", "specificRect": [500, 420, 1, 1], "rectMove": [200, 420, 1, 1], "specialParams": [150, 1, 20, 0], "postDelay": 500}));
+        assert!(support_swipes(&merged).is_empty(), "nothing more once they lie on the cards");
+        // One that MAA moved, took away or made something else is left alone; the others still go.
+        type Change<'a> = &'a dyn Fn(&mut Value);
+        let cases: [Change; 6] = [
+            &|all: &mut Value| all["SupportList-MoveRight"]["specificRect"] = json!([500, 400, 1, 1]),
+            &|all: &mut Value| all["SupportList-MoveRight"]["rectMove"] = json!([200, 599, 1, 1]),
+            &|all: &mut Value| all["SupportList-MoveRight"]["action"] = json!("ClickRect"),
+            &|all: &mut Value| all["SupportList-MoveRight"]["rectMove"] = json!([200, 680, 1]),
+            &|all: &mut Value| drop(all["SupportList-MoveRight"].as_object_mut().unwrap().remove("rectMove")),
+            &|all: &mut Value| drop(all.as_object_mut().unwrap().remove("SupportList-MoveRight")),
+        ];
+        for change in cases {
+            let mut resource = before.clone();
+            change(&mut resource);
+            assert_eq!(support_swipes(&tasks(resource)).keys().collect::<Vec<_>>(), ["SupportList-MoveToHead", "SupportList-MoveLeft"]);
+        }
+        assert!(support_swipes(&Tasks::new()).is_empty());
     }
 
     #[test]

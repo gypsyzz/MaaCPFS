@@ -31,6 +31,7 @@ pub mod power;
 pub mod profile;
 pub mod release;
 pub mod render;
+pub mod requirements;
 pub mod resource;
 pub mod run;
 pub mod scheduler;

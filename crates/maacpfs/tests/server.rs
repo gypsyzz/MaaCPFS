@@ -1401,8 +1401,12 @@ fn niuza_entries_and_copilot() {
     let battle = server.send("POST", &format!("/{slug}/api/run"), json!({"kind": "niuza", "value": "Copilot", "options": {"jobs": [{"id": 101}]}}));
     assert_eq!(battle.status, 200, "{}", battle.body);
     assert_eq!(server.wait_for(&slug, "idle")["exit_code"], 0);
+    // The run reads the copy with the requirements completed (skill 3 needs 精英 2); the 作业 itself stays as loaded.
     let appended = calls().lines().rev().find(|line| line.starts_with("task Copilot")).unwrap().to_owned();
-    assert!(appended.replace("\\\\", "/").contains("copilot/101.json"), "{appended}");
+    assert!(appended.replace("\\\\", "/").contains("copilot/ready/101.json"), "{appended}");
+    let folder = server.data.path().join(format!("profiles/{slug}/copilot"));
+    let file = |name: &str| serde_json::from_slice::<Value>(&std::fs::read(folder.join(name)).unwrap()).unwrap();
+    assert_eq!((file("ready/101.json")["opers"][0]["requirements"].clone(), file("101.json")["opers"][0].get("requirements").cloned()), (json!({"elite": 2}), None));
     assert_eq!(server.get(&format!("/{slug}/api/config")).body["config"]["niuza"]["selected_battle"], "Copilot");
 }
 

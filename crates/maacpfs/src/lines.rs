@@ -196,6 +196,15 @@ impl Reader {
             "RecognizeDrops" => self.error("FailedToRecognizeDrops"),
             "ReportToPenguinStats" => self.error(format!("FailedToReportToPenguinStats, {}", why()?)),
             "CheckStageValid" => self.error("TheEX"),
+            // 自动编队 gave up: the groups without an operator. One of a single operator is that operator's name.
+            "BattleFormationTask" if why() == Some("OperatorMissing") => {
+                let groups = message.get("details")?.get("opers")?.as_object()?;
+                let named = |(group, opers): (&String, &Value)| {
+                    let names: Vec<&str> = opers.as_array().into_iter().flatten().filter_map(|oper| oper.get("name")?.as_str()).collect();
+                    if names.len() > 1 { format!("{group} ({})", names.join(" / ")) } else { group.clone() }
+                };
+                self.error(format!("MissingOperators {}", or_none(groups.iter().map(named).collect())));
+            }
             _ => {}
         }
         Some(())
@@ -411,6 +420,15 @@ impl Reader {
             }
             "BattleFormation" => self.info(format!("BattleFormation {}", or_none(texts(details.get("formation")?)?))),
             "BattleFormationSelected" => self.info(format!("BattleFormationSelected {}", word("selected")?)),
+            // An operator the 作业 asks more of than the card shows. With 忽略干员属性要求 MaaCore takes them all the same,
+            // but for the 精英 stage; the reader does not know the box, so this is a warning either way.
+            "BattleFormationOperUnavailable" => match word("requirement_type")? {
+                "elite" => self.warn(format!("OperUnavailable {}: Elite", word("oper_name")?)),
+                "level" => self.warn(format!("OperUnavailable {}: Level", word("oper_name")?)),
+                "skill_level" => self.warn(format!("OperUnavailable {}: SkillLevel", word("oper_name")?)),
+                "module" => self.warn(format!("OperUnavailable {}: Module", word("oper_name")?)),
+                _ => {}
+            },
             "CopilotAction" => self.info(format!("CurrentSteps {} {}", word("action")?, word("target")?)),
             "SSSStage" => self.info(format!("CurrentStage {}", word("stage")?)),
             "SSSSettlement" => self.info(format!("SSSSettlement {}", word("why")?)),
@@ -492,6 +510,22 @@ mod tests {
         assert_eq!(summary[..2], ["Summary", "----------------------------------------"]);
         assert!(summary[2].starts_with("[活动作战] ") && summary[2].ends_with(" Completed"), "{}", summary[2]);
         assert_eq!(summary[3..], ["Fight UR-5 4 times, used 2 medicine (2 expiring), drops:", "1. 固源岩 × 6, 糖 × 1", "total drops: 固源岩 × 6, 糖 × 1"]);
+    }
+
+    #[test]
+    fn a_squad_that_cannot_be_made() {
+        let mut reader = reader("Copilot", "");
+        let info = |what: &str, details: Value| json!({"taskchain": "Copilot", "what": what, "details": details});
+        assert_eq!(read(&mut reader, 20003, info("BattleFormation", json!({"formation": ["维什戴尔", "输出"]}))), ["Info BattleFormation 维什戴尔, 输出"]);
+        assert_eq!(read(&mut reader, 20003, info("BattleFormationOperUnavailable", json!({"oper_name": "维什戴尔", "requirement_type": "level"}))), ["Warn OperUnavailable 维什戴尔: Level"]);
+        for (kind, word) in [("elite", "Elite"), ("skill_level", "SkillLevel"), ("module", "Module")] {
+            assert_eq!(read(&mut reader, 20003, info("BattleFormationOperUnavailable", json!({"oper_name": "陈", "requirement_type": kind}))), [format!("Warn OperUnavailable 陈: {word}")]);
+        }
+        assert!(read(&mut reader, 20003, info("BattleFormationOperUnavailable", json!({"oper_name": "陈", "requirement_type": "other"}))).is_empty());
+        let missing = json!({"taskchain": "Copilot", "subtask": "BattleFormationTask", "why": "OperatorMissing", "details": {"opers": {"维什戴尔": [{"name": "维什戴尔", "reason": "Unavailable"}], "输出": [{"name": "陈", "reason": "Missing"}, {"name": "银灰", "reason": "Unavailable"}]}}});
+        assert_eq!(read(&mut reader, 20000, missing), ["Error MissingOperators 维什戴尔, 输出 (陈 / 银灰)"]);
+        // The task's own end comes after it, without a reason, and says nothing more.
+        assert!(read(&mut reader, 20000, json!({"taskchain": "Copilot", "subtask": "BattleFormationTask", "details": {}})).is_empty());
     }
 
     #[test]

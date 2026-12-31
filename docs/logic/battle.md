@@ -1,8 +1,9 @@
 # 自动战斗 and 识别
 
-Written from the code as of 2026-12-29 (what has changed since the first version: `README.md`); B36 stands after B32
-because it belongs there. Code in `crates/maacpfs/src/server/`: `copilot.rs`; `toolbox.rs`; `Depot` in `facts.rs`;
-`message` in `run.rs`; `run_request`, `start_niuza` and `toolbox_get` in `app.rs`; `stage_options` in `options.rs`. In
+Written from the code as of 2026-12-31 (what has changed since the first version: `README.md`); B36 stands after B32
+and B37 to B40 after B16 because they belong there. Code in `crates/maacpfs/src/server/`: `copilot.rs`;
+`requirements.rs`; `toolbox.rs`; `Depot` in `facts.rs`; `message` in `run.rs`; `run_request`, `start_niuza` and
+`toolbox_get` in `app.rs`; `stage_options` in `options.rs`; and `crates/maacpfs/src/lines.rs` for the log of a battle. In
 `web/src/`: `lib/copilot.ts`, `lib/toolbox.ts`, `lib/stages.ts`, `components/views/CopilotJobs.svelte` and
 `ToolPanel.svelte`. For the patched depot scan:
 `core-patch/files/DepotLabels.cpp` and the lines for `DepotImageAnalyzer` in `core-patch/patches/maacore.patch`.
@@ -77,8 +78,41 @@ top of 牛杂. The **stock** is the number of each item in the depot as the prog
 - **B16.** The order at a start: the entry and its options are stored in the settings, and stay when the start is then
   refused (S13); the rows are checked (B14); each 作业's file is read, and one that is gone or not usable is fetched from
   prts.plus again; every 作业 must still be of the entry's kind, which follows the installed resource (B5); then the
-  run starts by the R rules, with the files' full paths. A file that cannot be fetched, or a 作业 of another kind,
-  refuses the start. (`copilot::start`, `Copilots::files`)
+  run starts by the R rules, with the full paths of the files it reads (B37). A file that cannot be fetched, or a 作业
+  of another kind, refuses the start. (`copilot::start`, `Copilots::files`)
+- **B37.** (chosen) 理智作业 and 保全派驻 run from a copy of the 作业 in which every operator's required 精英 stage is
+  completed (B38). The reason is in MaaCore: it compares the level on an operator's card only when the 作业 also names
+  the 精英 stage, so with "level 90" alone an operator of any level is taken; and it refuses a whole 作业 whose written
+  stage is lower than the skill needs. The copy is written at every start, so it follows the installed resource; the
+  作业 as prts.plus gave it stays as it is. 悖论模拟 makes no squad and runs from the 作业 itself, and a task that an
+  import put into the list (B19) runs from the file it names, as that file is. (`Copilots::files`,
+  `requirements::complete`)
+- **B38.** The stage an operator's row needs is the highest of four. The skill: skill 2 needs 精英 1, skill 3 精英 2; a
+  skill the operator's rarity cannot have counts for nothing, as MaaCore drops it (skill 3 below six stars, but for
+  阿米娅; skill 2 below four stars; skill 1 below three). The required skill level: 5 to 7 need 精英 1, 8 to 10 精英 2. A
+  required module: 精英 2. The required level, by the highest levels of the rarity (six stars 50 and 80 at 精英 0 and 1,
+  five stars 50 and 70, four stars 45 and 60, three stars 40): above that of 精英 1 it is 精英 2, above that of 精英 0
+  精英 1. For an operator the installed resource does not know, level 81 and up is 精英 2 and 51 and up 精英 1, which
+  holds for every rarity, and the skill counts as written. A written stage is raised to what the row needs, never
+  lowered; where none is written it is filled in. The first three are what MAA's GUI does with a 作业 from prts.plus;
+  the level is this program's own. The log gets one line for each 作业 with the operators whose stage was raised from a
+  written one or filled in beside a level; a stage that only repeats the skill gets no line. (`requirements::needed`,
+  `complete_row`)
+- **B39.** The log of a battle names an operator that 自动编队 passed over, with MaaCore's reason (精英化不足, 等级不足,
+  技能等级不足, 所需模组未解锁), and, when the squad cannot be made, the groups that are left without an operator.
+  MaaCore gives a reason only for a card it has looked at: it goes through the operator list from the highest level
+  down and stops where no card can meet what is still asked, so an operator further down is named among the missing
+  alone. (`Reader::extra_info`, `Reader::sub_task_error`)
+- **B40.** Borrowing is MaaCore's doing: with 借助战 set and exactly one group left without an operator, it looks for a
+  friend's unit of one of that group's operators, the first three of them. It reads the whole support list of the
+  operator's class, and when no unit fits it refreshes the list and reads it again, up to five times for each operator,
+  before the squad counts as not made (B39). What a unit is asked depends on the library: MAA's own library, and ours
+  up to patch 1 for v6.24.0-beta.1, take any unit of the name, whatever its 精英 stage and level; ours from patch 2 for
+  v6.24.0-beta.1 on asks of it what the 作业 asks of the operator, as B38 has completed it: the 精英 stage, the level,
+  the level of the skill and the module, and with 忽略干员属性要求 the 精英 stage alone. That library also says in the
+  log what it looks for, and then the unit it borrowed or that none was found. So that the list can be read on a
+  device with a hidden navigation bar, the program moves MAA's swipes along it (P30). (`core-patch/files/Support.cpp`,
+  `docs/maa-patches.en.md`)
 - **B17.** The program does not look at the single battles of a list. In what way MaaCore goes from one to the next and
   what a failed battle does to the rest is MaaCore's doing; the page's note says that a list stops when 理智 runs out,
   a battle fails or does not end with three stars. The run ends by R37 to R39.

@@ -200,5 +200,5 @@ are the program's own, set on the computer itself.
   files until the next one. Other files in that folder are left alone. (`prune`)
 - **S36.** MaaCore's own log and caches in the user's folder are MaaCore's affair: this program sets no limit on them
   and removes nothing there. 作业 files: when a user has more than 200, loading a 作业 removes those that are older than
-  an hour and that neither the list, the options under 牛杂 and 自动战斗, nor the load itself refers to.
-  (`Copilots::prune`)
+  an hour and that neither the list, the options under 牛杂 and 自动战斗, nor the load itself refers to; the copy a run
+  reads (B37), in `ready` inside that folder, goes with its 作业. (`Copilots::prune`)

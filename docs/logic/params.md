@@ -1,6 +1,6 @@
 # From the settings to what MaaCore gets
 
-Written from the code as of 2026-12-29 (what has changed since the first version: `README.md`). Code in
+Written from the code as of 2026-12-31 (what has changed since the first version: `README.md`). Code in
 `crates/maacpfs/src/server/`: `plan_queue`, `sent_params`, `queue_tasks`, `after` and `plan` in `render.rs`; `today.rs`;
 `mall.rs`; `stage_options`, `own_way` and `resource_kind` in `options.rs`; `fit.rs`; `generated.rs`; `next_plan` and
 `reached_goal` in `facts.rs`; `start_queue_with` and `start_task` in `app.rs`; `message` in `run.rs`. Also
@@ -184,9 +184,13 @@ Apart from the rules of this sheet, a run changes nothing about a form's values:
   fixes that MAA made to its task files after v6.24.0-beta.1, taken as MAA made them, each only while the installed
   task still lacks it and looks as the fix expects, so that it falls away by itself once MAA's resource has it:
   生息演算 also reads 丰饶灌木林 where the text reads 饶潜木 (MAA #19836); 自动肉鸽's 指点迷津 in 界园 matches with the
-  threshold 0.9; and on the Korean client 自动肉鸽 takes one more reading of 坎诺特 (MAA #19832). Nothing else of MAA's
-  data is changed. **(chosen)** When the resource cannot be read: a warning, and the run goes on without them.
-  (`generated::write`, `FIXES`, `fixes`)
+  threshold 0.9; and on the Korean client 自动肉鸽 takes one more reading of 坎诺特 (MAA #19832). One change is the
+  program's own: MAA's three swipes along the support list of 借助战 run at row 680 of 720, and on a device that keeps a
+  hidden navigation bar there (a redroid container) such a swipe makes the bar slide in over the game, under which
+  MaaCore recognises no support unit, so nobody is borrowed; they are moved up to row 420, onto the cards, where the
+  list scrolls the same, each only while MAA's task still swipes from row 600 down. Nothing else of MAA's data is
+  changed. **(chosen)** When the resource cannot be read: a warning, and the run goes on without them.
+  (`generated::write`, `FIXES`, `fixes`, `support_swipes`)
 - **P31.** The connection is the one of the settings. ADB 路径 when it is set; when empty, the `adb` of the system's
   search path, else the one the program downloaded. MaaCore 连接配置 when empty: `Waydroid` for the preset Waydroid,
   otherwise `General` on Windows, `CompatMac` on macOS, `CompatPOSIXShell` on Linux. The Windows client is reached by
