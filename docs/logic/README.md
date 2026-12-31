@@ -132,3 +132,6 @@ release.
   does not write is removed, as the one a test version left with them (P30).
 - 理智作战: under CE and LS the line says how much 龙门币, or how much 经验 in 作战记录, is in the depot, as MAA's GUI does
   since v6.24.0 (B41, new).
+- 双芯片: after the change of the factory's product is confirmed, its dialog gets about 10 seconds to go before the
+  change counts as not taken. One look right after the confirmation was too early on a fast device: the line was
+  changed to the dual chip, nothing was made, and the line was set back (K20).

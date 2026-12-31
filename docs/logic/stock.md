@@ -186,7 +186,11 @@ Words: **our library** is the patched MaaCore (the U sheet); the crafting of thi
   (赤金, 作战记录, 源石碎片 or chips); when that is not recognised, nothing is changed, and this is not a failure. For each class
   the dual chip is chosen from the chip list, the number raised and read back, the change confirmed; then a wait of one
   second a chip and three more, then 收取. A class that the game does not take (an ingredient is short after all), or
-  whose number does not read back as planned, is cancelled and skipped. (`make_chip_class`)
+  whose number does not read back as planned, is cancelled and skipped. So is a change whose dialog is still on the
+  screen about 10 seconds after it was confirmed. The dialog stays until the game's server has answered, so it is
+  looked for up to eight times, a second apart: one look right after the confirmation took a change for not taken on
+  a fast device, although the game had taken it (MuMu on a PC, 2026-12-31; from our library for MAA v6.24.0 on).
+  (`make_chip_class`)
 - **K21.** Afterwards the line is set back to what it made before, with the number at its most, in up to three tries,
   each checked on the page. A line that made chips before is left on dual chips. When it cannot be set back, an error
   line names the product and the task has failed. After 停止 while the line was changed, a warning says that it has to be

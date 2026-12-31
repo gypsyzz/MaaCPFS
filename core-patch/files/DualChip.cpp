@@ -23,7 +23,7 @@
 // flag (赤金, 作战记录, 源石碎片, 芯片); not recognised: nothing is changed. Per class: the product list, the chip tab, the
 // class's dual chip (MaaCore's tasks); the page must show its change dialog (a short ingredient keeps the list open:
 // skipped); + n - 1 times, the number read back (anything but n: the cross, skipped); the check and MaaCore's final
-// confirmation; the page must show a chip product; a wait of 1 s a unit and a margin; 收取. The stock follows: + n dual
+// confirmation; the dialog must go within about 10 s (else the cross, skipped); the page must show a chip product; a wait of 1 s a unit and a margin; 收取. The stock follows: + n dual
 // chips, - 2n 芯片组, - n 芯片助剂, with a crafted line carrying the ids. Afterwards the line is set back to what it
 // made, always (MaaCore's chains, which set the number to the most), up to 3 tries, each checked by the product's flag;
 // a line that made chips is left as it is, as MaaCore does. A line not set back is an ERROR naming the product, and the
@@ -39,6 +39,12 @@ constexpr int RestoreTries = 3;
 // More looks for the 产品 label that opens the product list, about 0.65 s each: after 收取 it is out of sight for some
 // seconds (between 3 and 6 on a device).
 constexpr int ProductListRetries = 10;
+// After the confirmation the 执行更改? dialog stays on screen until the game's server has answered. A look right after
+// it still finds the dialog on a fast device, the change taken all the same (MuMu on a PC, 0.6 s after the tap, seen
+// 2026-12-31). So the dialog gets this many looks to go, with a pause before each further one, about 10 s in all,
+// before the change counts as not taken.
+constexpr int PopupGoneLooks = 8;
+constexpr long PopupGonePauseMs = 1000;
 
 const std::string TaskBaseView = "MaaCPFSStockBaseView";
 const std::string TaskBack = "MaaCPFSStockBack";
@@ -308,7 +314,17 @@ asst::maacpfs::CraftPlugin::ChipClassEnd
     if (need_exit()) {
         return ChipClassEnd::Stopped;
     }
-    if (run_task(TaskPopup, 0)) {
+    bool taken = false;
+    for (int look = 0; look < PopupGoneLooks && !taken; ++look) {
+        if (look > 0 && !wait_ms(PopupGonePauseMs)) {
+            return ChipClassEnd::Stopped;
+        }
+        taken = !run_task(TaskPopup, 0);
+        if (need_exit()) {
+            return ChipClassEnd::Stopped;
+        }
+    }
+    if (!taken) {
         say("WARN", label + ": the change was not taken; cancelled, skipped");
         run_task(TaskCancel, 0);
         return back_to_page() ? ChipClassEnd::Skipped : ChipClassEnd::Lost;

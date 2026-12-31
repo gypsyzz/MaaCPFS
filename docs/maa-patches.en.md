@@ -148,7 +148,7 @@ never published: MAA's stable v6.24.0 came out the same day, and the change is i
 
 | Patch | Level | Date | First program version with it | What it brought |
 |---|---|---|---|---|
-| 1 | 6 | 2026-12-31 | 0.1.18 | what patch 1 for v6.24.0-beta.1 does, on this release; a borrowed support unit must meet the 作业 |
+| 1 | 6 | 2026-12-31 | 0.1.18 | what patch 1 for v6.24.0-beta.1 does, on this release; a borrowed support unit must meet the 作业; 双芯片 waits for the product change's dialog to go |
 
 ### Patch 1
 
@@ -158,6 +158,11 @@ never published: MAA's stable v6.24.0 came out the same day, and the change is i
   `CustomTask::register_task_plugins`, which gives no answer back. Settings in `params.maacpfs` that make no sense are
   therefore refused through a task name no resource has (`MaaCPFS-Refused`), on which MAA's own check fails; the task
   is refused as before, never run as MAA's own crafting. The program does not use `sequential`.
+- **双芯片, the change of the factory's product**: after the confirmation, the dialog gets about 10 seconds to go (eight
+  looks, a second apart) before the change counts as not taken. It stays on screen until the game's server has
+  answered, and the one look right after the confirmation found it still there on a fast device (MuMu on a PC): the
+  line was changed to the dual chip, the step said "the change was not taken", nothing was made and the line was set
+  back. The libraries before this one have that fault.
 - **A borrowed support unit must meet the 作业.** With 借助战 set and one group left without an operator, MaaCore
   borrows a friend's unit for it. It compares a unit's 精英 stage, level, skill level and module with what it is given
   to ask, but MAA gives it the operator's name and skill alone, so a unit of any stage and level is taken (MAA's open
